@@ -43,8 +43,27 @@ class RadialMenuTest {
                 .put("binding", "KEY_I"),
         )
 
+        assertEquals("", slot.wowIconKey)
         assertEquals("Inventory", slot.label)
         assertEquals(BindingCombo.of(Binding.KEY_I), slot.bindingCombo)
+    }
+
+    @Test
+    fun `each menu style restores per-slot icons and can clear them without changing bindings`() {
+        RadialMenu.Style.values().forEach { style ->
+            val menu = RadialMenu().apply {
+                this.style = style
+                addSlot(RadialMenu.Slot("Heal", Binding.KEY_2).apply { wowIconKey = "spell_holy_flashheal" })
+                addSlot(RadialMenu.Slot("Map", Binding.KEY_M))
+            }
+            val slots = RadialMenu.fromJSONObject(menu.toJSONObject()).selectionSlots
+            assertEquals(listOf("spell_holy_flashheal", ""), slots.map { it.wowIconKey })
+            slots[0].wowIconKey = ""
+            val restored = RadialMenu.Slot.fromJSONObject(slots[0].toJSONObject())
+            assertEquals("", restored.wowIconKey)
+            assertEquals("Heal", restored.label)
+            assertEquals(Binding.KEY_2, restored.binding)
+        }
     }
 
     @Test

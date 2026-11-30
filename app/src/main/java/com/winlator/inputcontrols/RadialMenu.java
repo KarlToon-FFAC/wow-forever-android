@@ -22,7 +22,14 @@ public class RadialMenu {
 
     public static class Slot {
         private String label = "";
+        private String wowIconKey = "";
         private BindingCombo bindingCombo = BindingCombo.none();
+
+        public String getWowIconKey() { return wowIconKey; }
+
+        public void setWowIconKey(String key) {
+            wowIconKey = key == null ? "" : key;
+        }
 
         public Slot() {
         }
@@ -72,6 +79,7 @@ public class RadialMenu {
         public JSONObject toJSONObject() throws JSONException {
             JSONObject object = new JSONObject();
             object.put("label", label);
+            if (!wowIconKey.isEmpty()) object.put("wowIcon", wowIconKey);
             object.put("binding", getBinding().name());
             if (!bindingCombo.isSingleBinding()) {
                 bindingCombo.writeToJsonObject(object);
@@ -81,6 +89,7 @@ public class RadialMenu {
 
         public static Slot fromJSONObject(JSONObject object) {
             Slot slot = new Slot();
+            slot.setWowIconKey(object.optString("wowIcon", ""));
             slot.setLabel(object.optString("label", ""));
             if (object.has("bindings")) {
                 slot.setBindingCombo(BindingCombo.fromJsonValue(object));

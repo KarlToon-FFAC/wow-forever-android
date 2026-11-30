@@ -1,5 +1,6 @@
 package app.gamenative.ui.component.dialog
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,17 +42,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.gamenative.R
+import app.gamenative.input.WowButtonIcons
 import app.gamenative.ui.component.NoExtractOutlinedTextField
 import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.theme.settingsTileColors
@@ -200,6 +204,12 @@ private fun RadialMenuEditor(
             }
         }
     }
+    val icons = remember(menu) {
+        mutableStateListOf<String>().apply {
+            repeat(RadialMenu.MAX_SLOTS) { add(initialSlots.getOrNull(it)?.wowIconKey.orEmpty()) }
+        }
+    }
+    var iconSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var bindingSlotToEdit by remember { mutableStateOf<Int?>(null) }
 
     fun updateSlotCount(nextCount: Int) {
@@ -209,6 +219,7 @@ private fun RadialMenuEditor(
     fun applyPreset(preset: List<Pair<String, Binding>>) {
         slotCount = preset.size.coerceIn(1, RadialMenu.MAX_SLOTS)
         for (index in 0 until RadialMenu.MAX_SLOTS) {
+            icons[index] = ""
             labels[index] = preset.getOrNull(index)?.first.orEmpty()
             bindings[index] = BindingCombo.of(preset.getOrNull(index)?.second)
         }
@@ -221,7 +232,7 @@ private fun RadialMenuEditor(
             style = menuStyle
         }
         for (index in 0 until slotCount) {
-            nextMenu.addSlot(RadialMenu.Slot(labels[index], bindings[index]))
+            nextMenu.addSlot(RadialMenu.Slot(labels[index], bindings[index]).apply { wowIconKey = icons[index] })
         }
         onSave(nextMenu)
     }
@@ -310,6 +321,8 @@ private fun RadialMenuEditor(
                     index = index,
                     label = labels[index],
                     binding = bindings[index],
+                    iconKey = icons[index],
+                    onEditIcon = { iconSlotToEdit = index },
                     onLabelChange = { labels[index] = it },
                     onEditBinding = { bindingSlotToEdit = index },
                 )
@@ -320,6 +333,12 @@ private fun RadialMenuEditor(
         }
     }
 
+    iconSlotToEdit?.let { index ->
+        WowButtonIconPicker(onSelect = { key ->
+            icons[index] = key
+            iconSlotToEdit = null
+        }, onClose = { iconSlotToEdit = null })
+    }
     bindingSlotToEdit?.let { slotIndex ->
         ControllerBindingDialog(
             buttonName = stringResource(R.string.radial_menu_slot_binding, slotIndex + 1),
@@ -472,6 +491,8 @@ private fun SlotSetting(
     index: Int,
     label: String,
     binding: BindingCombo,
+    iconKey: String,
+    onEditIcon: () -> Unit,
     onLabelChange: (String) -> Unit,
     onEditBinding: () -> Unit,
 ) {
@@ -492,4 +513,15 @@ private fun SlotSetting(
         },
         onClick = onEditBinding,
     )
+    val context = LocalContext.current
+    val image = remember(context, iconKey) {
+        if (iconKey.isEmpty()) null else WowButtonIcons.bitmap(context, iconKey)?.asImageBitmap()
+    }
+    TextButton(onClick = onEditIcon, modifier = Modifier.padding(start = 16.dp)) {
+        if (image != null) {
+            Image(image, null, Modifier.size(30.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(stringResource(R.string.wow_button_icon))
+    }
 }

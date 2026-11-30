@@ -1,6 +1,7 @@
 package app.gamenative.ui.screen.xserver
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -9,6 +10,7 @@ import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import app.gamenative.R
+import app.gamenative.input.WowButtonIcons
 import com.winlator.inputcontrols.RadialMenu
 import kotlin.math.cos
 import kotlin.math.min
@@ -20,6 +22,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     val innerRadiusPx: Float = 38f * density
     private val textRadiusPx: Float = 86f * density
     private val textSizePx: Float = 12f * density
+    private var icons: List<Bitmap?> = emptyList()
+    private val iconPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val iconBounds = RectF()
     private val arcBounds = RectF()
     private val innerArcBounds = RectF()
     private val slicePath = Path()
@@ -58,6 +63,11 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         this.menu = menu
         gridLayout = grid
         slots = menu.selectionSlots
+        icons = slots.map { slot ->
+            if (slot.isEnabled && slot.wowIconKey.isNotEmpty()) {
+                WowButtonIcons.bitmap(context, slot.wowIconKey)
+            } else null
+        }
         centerX = x
         centerY = y
         selectedIndex = -1
@@ -71,6 +81,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         menu = null
         gridLayout = null
         slots = emptyList()
+        icons = emptyList()
         selectedIndex = -1
         invalidate()
     }
@@ -197,8 +208,18 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.isFakeBoldText = active
         val sliceWidth = 2f * textRadiusPx * sin(Math.toRadians((sweep * 0.5f).toDouble())).toFloat()
         val maxLabelWidth = min(radiusPx * 0.62f, (sliceWidth - 8f * density).coerceAtLeast(24f * density))
+        val iconSize = if (slots.size == 1) 36f * density else min(36f * density, maxLabelWidth)
+        if (drawIcon(canvas, index, textX, textY, iconSize)) return
         val label = fitLabel(slot.displayLabel.take(14), maxLabelWidth)
         canvas.drawText(label, textX, centeredTextBaseline(textY, textPaint), textPaint)
+    }
+
+    private fun drawIcon(canvas: Canvas, index: Int, x: Float, y: Float, side: Float): Boolean {
+        val icon = icons.getOrNull(index) ?: return false
+        val half = side / 2f
+        iconBounds.set(x - half, y - half, x + half, y + half)
+        canvas.drawBitmap(icon, null, iconBounds, iconPaint)
+        return true
     }
 
     private fun fitLabel(label: String, maxWidth: Float): String {
@@ -234,6 +255,8 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             textPaint.color = if (slot.isEnabled) Color.WHITE else Color.argb(150, 255, 255, 255)
             textPaint.textSize = min(textSizePx, grid.cellHeight * 0.27f)
             textPaint.isFakeBoldText = active
+            val iconSize = min(36f * density, min(grid.cellWidth, grid.cellHeight) * .75f)
+            if (drawIcon(canvas, index, cellBounds.centerX(), cellBounds.centerY(), iconSize)) continue
             val label = if (slot.isEnabled) slot.displayLabel else "—"
             canvas.drawText(
                 fitLabel(label, (grid.cellWidth - 8f * density).coerceAtLeast(1f)),
@@ -247,6 +270,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         fillPaint.color = Color.argb(190, 24, 24, 24)
         canvas.drawCircle(centerX, centerY, radius, fillPaint)
         val sweep = 360f / slots.size
+        val iconRadius = radius * .66f
+        val spacing = 2f * iconRadius * sin(Math.PI / slots.size).toFloat()
+        val iconSize = if (slots.size == 1) 20f * density else min(20f * density, spacing * .78f)
         val inset = 4f * density
         arcBounds.set(centerX - radius + inset, centerY - radius + inset, centerX + radius - inset, centerY + radius - inset)
         for (i in slots.indices) {
@@ -258,12 +284,17 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             }
             strokePaint.strokeWidth = (if (active) 5f else 2f) * density
             canvas.drawArc(arcBounds, -90f + (i - 0.5f) * sweep + 3f, sweep - 6f, false, strokePaint)
+            val angle = Math.toRadians(-90.0 + i * sweep)
+            val iconX = centerX + cos(angle).toFloat() * iconRadius
+            val iconY = centerY + sin(angle).toFloat() * iconRadius
+            drawIcon(canvas, i, iconX, iconY, iconSize)
         }
         textPaint.color = Color.WHITE
         textPaint.textSize = textSizePx
         textPaint.isFakeBoldText = selectedIndex >= 0
         val label = slots.getOrNull(selectedIndex)?.displayLabel ?: centerLabel
-        canvas.drawText(fitLabel(label, radius * 1.65f), centerX, centeredTextBaseline(centerY, textPaint), textPaint)
+        val maxLabelWidth = if (icons.any { it != null }) iconRadius * 1.4f else radius * 1.65f
+        canvas.drawText(fitLabel(label, maxLabelWidth), centerX, centeredTextBaseline(centerY, textPaint), textPaint)
     }
 
     private fun scaledAlphaColor(color: Int, factor: Float): Int {

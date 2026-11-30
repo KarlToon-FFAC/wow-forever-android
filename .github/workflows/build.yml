@@ -89,5 +89,11 @@ jobs:
             "$tools/apksigner" verify "$RUNNER_TEMP/check-release/$apk"
             exit 0
           fi
+          release_flags=(--prerelease)
+          notes="竖屏分支提交 $GITHUB_SHA"
+          if git log -1 --format=%s | grep -Fq '[stable]'; then
+            release_flags=(--latest)
+            notes="$(git log -1 --format=%b)"
+          fi
           gh release create "$tag" "$apk" SHA256SUMS.txt --target "$GITHUB_SHA" \
-            --title "魔兽竖屏版 $PORTRAIT_CODE" --notes "竖屏分支提交 $GITHUB_SHA" --prerelease
+            --title "魔兽竖屏版 $PORTRAIT_CODE" --notes "$notes" "${release_flags[@]}"
