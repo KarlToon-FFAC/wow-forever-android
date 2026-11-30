@@ -550,6 +550,14 @@ fun QuickMenu(
                         QuickMenuCloseButton(onClick = onDismiss)
                     }
 
+                    if (displaySizes.isNotBlank()) {
+                        Text(
+                            text = displaySizes,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
@@ -769,7 +777,6 @@ fun QuickMenu(
 
                                     QuickMenuTab.TOOLS -> {
                                         ToolsQuickMenuTab(
-                                            displaySizes = displaySizes,
                                             processes = wineProcesses,
                                             isLoadingProcesses = isWineProcessesLoading,
                                             onEndProcess = onEndWineProcess,
@@ -892,7 +899,6 @@ fun QuickMenu(
 
 @Composable
 private fun ToolsQuickMenuTab(
-    displaySizes: String,
     processes: List<ProcessInfo>,
     isLoadingProcesses: Boolean,
     onEndProcess: (ProcessInfo) -> Unit,
@@ -908,10 +914,6 @@ private fun ToolsQuickMenuTab(
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (displaySizes.isNotBlank()) {
-            QuickMenuSectionHeader(title = "显示尺寸（像素）")
-            Text(displaySizes, modifier = Modifier.padding(horizontal = 16.dp))
-        }
         QuickMenuSectionHeader(
             title = if (isLoadingProcesses) {
                 stringResource(R.string.main_loading)

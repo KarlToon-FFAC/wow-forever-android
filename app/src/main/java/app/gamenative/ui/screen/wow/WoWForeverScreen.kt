@@ -571,7 +571,12 @@ fun WoWForeverScreen(
                             versionStatus = null
                             checkVersionStatus()
                         }
-                        OptionMenu(if (portrait && canvas == PortraitCanvas.NATIVE) "Resolution: 原生" else "Resolution: ${resolution.label}", Icons.Default.AspectRatio, RenderResolution.entries, resolution, { it.label }, !isLaunching && !(portrait && canvas == PortraitCanvas.NATIVE)) {
+                        val fixedSize = if (portrait) when (canvas) {
+                            PortraitCanvas.CLASSIC -> "1280×1024"
+                            PortraitCanvas.NATIVE -> "原生"
+                            else -> null
+                        } else null
+                        OptionMenu("Resolution: ${fixedSize ?: resolution.label}", Icons.Default.AspectRatio, RenderResolution.entries, resolution, { it.label }, !isLaunching && fixedSize == null) {
                             RenderResolution.save(context, it)
                             resolution = it
                         }
@@ -595,9 +600,9 @@ fun WoWForeverScreen(
                             prefs(context).edit().putString("portrait_canvas", it.name).apply()
                         }
                         OptionMenu(
-                            if (zoomSurface) "画面：双指缩放" else "画面：首版直显",
+                            if (canvas == PortraitCanvas.WIDE_PAN || zoomSurface) "画面：双指缩放" else "画面：首版直显",
                             Icons.Default.AspectRatio, listOf(false, true), zoomSurface,
-                            { if (it) "双指缩放" else "首版直显" }, !isLaunching,
+                            { if (it) "双指缩放" else "首版直显" }, !isLaunching && canvas != PortraitCanvas.WIDE_PAN,
                         ) {
                             zoomSurface = it
                             prefs(context).edit().putBoolean("portrait_zoom_surface", it).apply()
@@ -1151,6 +1156,8 @@ fun WoWForeverScreen(
     }
 }
 
+internal fun isWidePanEnabled(context: Context) = prefs(context).getString("portrait_canvas", null) == PortraitCanvas.WIDE_PAN.name
+
 internal fun isPortraitZoomEnabled(context: Context) = prefs(context).getBoolean("portrait_zoom_surface", false)
 
 private fun prefs(context: Context) = context.getSharedPreferences("wow_forever", Context.MODE_PRIVATE)
@@ -1425,7 +1432,7 @@ private data class GpuProfile(val screenSize: String, val label: String, val fam
  * The pixel count stays the same as [baseSize], so GPU cost matches the 16:9 default.
  */
 internal enum class PortraitCanvas(val label: String) {
-    FIT("适配上半屏"), NATIVE("上半屏原生像素"), WIDE("标准宽屏 16:9")
+    FIT("适配上半屏"), NATIVE("上半屏原生像素"), WIDE("标准宽屏 16:9"), WIDE_PAN("宽屏铺满（双指平移）"), CLASSIC("标准 5:4（1280×1024）")
 }
 
 private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean, canvas: PortraitCanvas): String {
@@ -1438,7 +1445,8 @@ private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: 
 }
 
 internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int, portrait: Boolean = false, canvas: PortraitCanvas = PortraitCanvas.FIT): String {
-    if (portrait && canvas == PortraitCanvas.WIDE) return baseSize
+    if (portrait && canvas == PortraitCanvas.CLASSIC) return "1280x1024"
+    if (portrait && (canvas == PortraitCanvas.WIDE || canvas == PortraitCanvas.WIDE_PAN)) return baseSize
     if (windowWidth <= 0 || windowHeight <= 0) return baseSize
     val (baseWidth, baseHeight) = baseSize.split("x").map { it.toInt() }
     val longSide = maxOf(windowWidth, windowHeight).toFloat()
@@ -1634,8 +1642,9 @@ internal fun ensureGameConfig(root: File, screenSize: String, region: GameRegion
     }) + RESOLUTION_KEYS.associateWith { "\"$screenSize\"" }
     val forcedLines = forced.map { (key, value) -> "SET $key $value" }
     val original = configWtf.readLines()
-    if (!original.containsAll(forcedLines)) {
-        val kept = original.filterNot { line -> forced.keys.any { line.startsWith("SET $it ", ignoreCase = true) } }
+    val overrides = original.filter { line -> forced.keys.any { line.startsWith("SET $it ", ignoreCase = true) } }
+    if (overrides.size != forcedLines.size || !overrides.containsAll(forcedLines)) {
+        val kept = original - overrides.toSet()
         configWtf.writeText((kept + forcedLines).joinToString("\n") + "\n")
     }
 }

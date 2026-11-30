@@ -6,7 +6,7 @@ import android.widget.FrameLayout
 import kotlin.math.hypot
 
 /** The rendered surface and its input sibling share one transform. Android maps child touch coordinates back into game space. */
-internal class PortraitZoomHost(context: Context) : FrameLayout(context) {
+internal class PortraitZoomHost(context: Context, val widePan: Boolean = false) : FrameLayout(context) {
     val content = FrameLayout(context).apply { pivotX = 0f; pivotY = 0f }
     private var captured = false
     private var lastSpan = 0f
@@ -14,6 +14,16 @@ internal class PortraitZoomHost(context: Context) : FrameLayout(context) {
     private var lastFocusY = 0f
 
     init { addView(content) }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (widePan) {
+            val w = maxOf(measuredWidth, (measuredHeight * 16 + 8) / 9)
+            val h = (w * 9 + 8) / 16
+            content.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+        }
+    }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
@@ -50,10 +60,11 @@ internal class PortraitZoomHost(context: Context) : FrameLayout(context) {
     }
 
     internal fun transform(oldX: Float, oldY: Float, x: Float, y: Float, ratio: Float) {
-        val scale = (content.scaleX * ratio).coerceIn(1f, 4f)
+        val minScale = if (widePan && content.width > 0) (width.toFloat() / content.width).coerceAtMost(1f) else 1f
+        val scale = (content.scaleX * ratio).coerceIn(minScale, 4f)
         val factor = scale / content.scaleX
-        content.translationX = (x - (oldX - content.translationX) * factor).coerceIn(width * (1f - scale), 0f)
-        content.translationY = (y - (oldY - content.translationY) * factor).coerceIn(height * (1f - scale), 0f)
+        content.translationX = (x - (oldX - content.translationX) * factor).coerceIn(minOf(0f, width - content.width * scale), 0f)
+        content.translationY = (y - (oldY - content.translationY) * factor).coerceIn(minOf(0f, height - content.height * scale), 0f)
         content.scaleX = scale
         content.scaleY = scale
     }
@@ -62,7 +73,7 @@ internal class PortraitZoomHost(context: Context) : FrameLayout(context) {
         super.onSizeChanged(w, h, oldw, oldh)
         content.scaleX = 1f
         content.scaleY = 1f
-        content.translationX = 0f
+        content.translationX = if (widePan) (w - content.measuredWidth) * .5f else 0f
         content.translationY = 0f
         lastSpan = 0f
     }

@@ -1,5 +1,6 @@
 package app.gamenative.ui.screen.xserver
 
+import app.gamenative.ui.screen.wow.isWidePanEnabled
 import app.gamenative.ui.screen.wow.isPortraitZoomEnabled
 import android.app.Activity
 import android.content.Context
@@ -359,7 +360,7 @@ private fun updatePortraitGameHostHeight(
     if (host != null && host.paddingTop != topInset) {
         host.setPadding(host.paddingLeft, topInset, host.paddingRight, host.paddingBottom)
     }
-    val height = portraitGameHostHeight(
+    val height = if (gameHost is PortraitZoomHost && gameHost.widePan) ViewGroup.LayoutParams.MATCH_PARENT else portraitGameHostHeight(
         isPortrait,
         screenWidth,
         ((host?.height ?: 0) - topInset).coerceAtLeast(0),
@@ -1112,6 +1113,23 @@ fun XServerScreen(
         if (SystemClock.uptimeMillis() - quickMenuOpenedAt >= QUICK_MENU_DUPLICATE_BACK_MS) dismissOverlayMenu()
     }
 
+    LaunchedEffect(showQuickMenu, xServerView) {
+        while (showQuickMenu) {
+            displaySizes = xServerView?.let { view ->
+                val server = view.getxServer()
+                val windowSize = server.lock(XServer.Lockable.WINDOW_MANAGER).use {
+                    server.windowManager.focusedWindow?.let { "${it.width}×${it.height}" } ?: "—"
+                }
+                val frame = (view as? android.view.SurfaceView)?.holder?.surfaceFrame
+                val output = frame?.let { "${it.width()}×${it.height()}" } ?: "—"
+                val dims = (view.renderer as? VulkanRenderer)?.lastPixmapDimensions ?: 0
+                val frameSize = if (dims == 0) "—" else "${dims ushr 16}×${dims and 65535}"
+                "最近提交帧 ${frameSize}\n启动目标 ${container.screenSize}　运行桌面 ${server.screenInfo}\n焦点窗口 ${windowSize}　安卓画面 ${output}"
+            }.orEmpty()
+            delay(1000)
+        }
+    }
+
     LaunchedEffect(showQuickMenu, quickMenuToolsVisible, xServerView) {
         if (!showQuickMenu || !quickMenuToolsVisible) {
             quickMenuWineProcesses = emptyList()
@@ -1121,15 +1139,6 @@ fun XServerScreen(
 
         quickMenuWineProcessesLoading = true
         while (showQuickMenu && quickMenuToolsVisible) {
-            displaySizes = xServerView?.let { view ->
-                val server = view.getxServer()
-                val windowSize = server.lock(XServer.Lockable.WINDOW_MANAGER).use {
-                    server.windowManager.focusedWindow?.let { "${it.width}×${it.height}" } ?: "—"
-                }
-                val frame = (view as? android.view.SurfaceView)?.holder?.surfaceFrame
-                val output = frame?.let { "${it.width()}×${it.height()}" } ?: "—"
-                "启动目标 ${container.screenSize}　运行桌面 ${server.screenInfo}\n焦点窗口 ${windowSize}　安卓画面 ${output}"
-            }.orEmpty()
             quickMenuWineProcesses = withContext(Dispatchers.IO) {
                 WineProcessSnapshotHelper.readFromProc()
             }
@@ -2283,8 +2292,9 @@ fun XServerScreen(
             }
             PluviaApp.xServerView = xServerView
 
-            val zoomEnabled = isPortrait && isPortraitZoomEnabled(context)
-            val gameHost = (if (zoomEnabled) PortraitZoomHost(context) else FrameLayout(context)).apply {
+            val widePan = isPortrait && isWidePanEnabled(context)
+            val zoomEnabled = widePan || (isPortrait && isPortraitZoomEnabled(context))
+            val gameHost = (if (zoomEnabled) PortraitZoomHost(context, widePan) else FrameLayout(context)).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     portraitGameHostHeight(

@@ -55,6 +55,16 @@ class GameConfigTest {
         )
     }
 
+    @Test
+    fun staleDuplicateResolutionIsRemovedAfterModeSwitch() {
+        val root = install("us")
+        ensureGameConfig(root, "1440x1440", null)
+        configWtf(root).appendText("SET gxWindowedResolution \"960x960\"\n")
+        ensureGameConfig(root, "1440x1440", null)
+        assertEquals(listOf("SET gxWindowedResolution \"1440x1440\""),
+            configWtf(root).readLines().filter { it.startsWith("SET gxWindowedResolution ") })
+    }
+
     private fun languages(root: File) =
         configWtf(root).readLines().filter { it.contains("Locale ") }
 

@@ -14,6 +14,23 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class PortraitZoomHostTest {
     @Test
+    fun wideGameFillsPanelAndCanPanToEitherSideOrFitTheWholeFrame() {
+        val host = PortraitZoomHost(ApplicationProvider.getApplicationContext(), widePan = true)
+        val exact = View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY)
+        host.measure(exact, exact)
+        host.layout(0, 0, 900, 900)
+        assertEquals(1600, host.content.width)
+        assertEquals(900, host.content.height)
+        assertEquals(-350f, host.content.translationX, .01f)
+        host.transform(0f, 0f, -900f, 0f, 1f)
+        assertEquals(-700f, host.content.translationX, .01f)
+        host.transform(0f, 0f, 900f, 0f, 1f)
+        assertEquals(0f, host.content.translationX, .01f)
+        host.transform(450f, 450f, 450f, 450f, .1f)
+        assertEquals(900f, host.content.width * host.content.scaleX, .01f)
+    }
+
+    @Test
     fun pinchCancelsGameGestureAndMapsNextTapBackToOriginalPixel() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val host = PortraitZoomHost(context)

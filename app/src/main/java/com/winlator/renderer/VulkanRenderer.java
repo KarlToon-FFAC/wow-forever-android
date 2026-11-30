@@ -51,6 +51,13 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     private boolean fullscreen = false;
     private float magnifierZoom = 1.0f;
     private boolean screenOffsetYRelativeToCursor = false;
+    // Latest X11 Present pixmap delivered to this renderer (not the game's internal 3D render target).
+    private volatile int lastPixmapDimensions;
+
+    public int getLastPixmapDimensions() {
+        return lastPixmapDimensions;
+    }
+
     public int surfaceWidth;
     public int surfaceHeight;
     private String[] unviewableWMClasses = null;
@@ -193,6 +200,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                         nativeDestroy(nativeHandle);
                         nativeHandle = 0;
                     } else {
+                        applySurfaceSizeLocked();
                         applyFrameGenerationSettingsLocked();
                         initComplete = true;
                         xServerView.queueEvent(this::updateScene);
@@ -207,7 +215,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
                     nativeSetEffect(nativeHandle, pendingEffectId, pendingSharpness,
                         pendingEffectMask, pendingBrightness, pendingContrast, pendingGamma);
                     applyFrameGenerationSettingsLocked();
-                    updateTransform();
+                    applySurfaceSizeLocked();
                     nativeSetCursorVisible(nativeHandle, cursorVisible);
                     if (nativeMode && !effectsRequireCompositor) {
                         xServerView.post(() -> {
@@ -260,14 +268,19 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     }
 
     public void onSurfaceChanged(int width, int height) {
-        surfaceWidth = width; surfaceHeight = height;
-        viewTransformation.update(width, height, xServer.screenInfo.width, xServer.screenInfo.height);
         synchronized (lock) {
-            if (nativeHandle != 0) {
-                nativeResize(nativeHandle, width, height);
-                updateTransform();
-            }
+            surfaceWidth = width;
+            surfaceHeight = height;
+            applySurfaceSizeLocked();
         }
+    }
+
+    // surfaceChanged may run before async nativeInit, or during a surface reattachment.
+    private void applySurfaceSizeLocked() {
+        if (nativeHandle == 0 || surfaceWidth <= 0 || surfaceHeight <= 0) return;
+        viewTransformation.update(surfaceWidth, surfaceHeight, xServer.screenInfo.width, xServer.screenInfo.height);
+        nativeResize(nativeHandle, surfaceWidth, surfaceHeight);
+        updateTransform();
     }
 
     public void onSurfaceDestroyed() {
@@ -279,6 +292,9 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             initExecutor = null;
         }
         synchronized (lock) {
+            surfaceWidth = 0;
+            surfaceHeight = 0;
+            lastPixmapDimensions = 0;
             if (nativeHandle != 0) {
                 if (nativeMode) {
                     nativeDestroyScanout(nativeHandle);
@@ -472,6 +488,8 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         if (!flatPresentationEnabled) return;
         if (hudRef != null && !nativeMode) hudRef.update();
         if (nativeHandle == 0 || pixmap == null) return;
+        int dimensions = (pixmap.width << 16) | (pixmap.height & 0xffff);
+        if (lastPixmapDimensions != dimensions) lastPixmapDimensions = dimensions;
         Drawable targetDrawable = window.getContent();
         long targetId = did(targetDrawable);
         int rx = window.getRootX() + xOff;
