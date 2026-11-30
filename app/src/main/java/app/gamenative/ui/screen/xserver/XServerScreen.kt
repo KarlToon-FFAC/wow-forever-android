@@ -2272,7 +2272,7 @@ fun XServerScreen(
             }
             PluviaApp.xServerView = xServerView
 
-            val gameHost = FrameLayout(context).apply {
+            val gameHost = (if (isPortrait) PortraitZoomHost(context) else FrameLayout(context)).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     portraitGameHostHeight(
@@ -2284,7 +2284,8 @@ fun XServerScreen(
                 )
             }
             frameLayout.addView(gameHost)
-            gameHost.addView(xServerView as View)
+            val gameContent = (gameHost as? PortraitZoomHost)?.content ?: gameHost
+            gameContent.addView(xServerView as View)
             (mainRoot.tag as? XServerViewReleaseBinding)?.let { binding ->
                 binding.gameHost = gameHost
                 val layoutListener = OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -2308,7 +2309,7 @@ fun XServerScreen(
                     )
                 }
             }
-            val touchpadHost = if (isPortrait) gameHost else frameLayout
+            val touchpadHost = if (isPortrait) gameContent else frameLayout
             touchpadHost.addView(PluviaApp.touchpadView)
 
             PluviaApp.inputControlsManager = InputControlsManager(context)
@@ -2461,7 +2462,7 @@ fun XServerScreen(
                     ExternalDisplaySwapController(
                         context = context,
                         xServerViewProvider = { xServerView as? View },
-                        internalGameHostProvider = { gameHost },
+                        internalGameHostProvider = { gameContent },
                         onGameOnExternalChanged = { gameOnExternal ->
                             if (gameOnExternal) {
                                 PluviaApp.touchpadView?.setBackgroundColor(surfaceBg)

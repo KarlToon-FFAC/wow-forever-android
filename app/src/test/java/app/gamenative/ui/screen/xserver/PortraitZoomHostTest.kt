@@ -1,0 +1,50 @@
+package app.gamenative.ui.screen.xserver
+
+import android.content.Context
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class PortraitZoomHostTest {
+    @Test
+    fun pinchCancelsGameGestureAndMapsNextTapBackToOriginalPixel() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val host = PortraitZoomHost(context)
+        val received = mutableListOf<Pair<Int, Float>>()
+        host.content.addView(View(context).apply {
+            setOnTouchListener { _, e -> received.add(e.actionMasked to e.x); true }
+        })
+        val exact = View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY)
+        host.measure(exact, exact)
+        host.layout(0, 0, 400, 400)
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, vararg xs: Float) {
+            val properties = Array(xs.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+            val coords = Array(xs.size) { i -> MotionEvent.PointerCoords().apply { x = xs[i]; y = 200f; pressure = 1f } }
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, xs.size, properties, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            host.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, 150f)
+        send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 150f, 250f)
+        send(MotionEvent.ACTION_MOVE, 100f, 300f)
+        send(MotionEvent.ACTION_POINTER_UP or (1 shl 8), 100f, 300f)
+        send(MotionEvent.ACTION_UP, 100f)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), received.map { it.first })
+        assertEquals(2f, host.content.scaleX, .001f)
+        send(MotionEvent.ACTION_DOWN, 300f)
+        assertEquals(250f, received.last().second, .01f)
+        send(MotionEvent.ACTION_UP, 300f)
+        host.transform(200f, 200f, 200f, 200f, 0.01f)
+        assertEquals(1f, host.content.scaleX, 0f)
+        assertEquals(0f, host.content.translationX, .001f)
+    }
+}

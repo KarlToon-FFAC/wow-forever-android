@@ -1,0 +1,109 @@
+package com.winlator.inputcontrols;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.view.ViewConfiguration;
+import com.winlator.widget.InputControlsView;
+import com.winlator.xserver.Pointer;
+
+final class NotebookTouchpad {
+    private static final int MOVE = 0, LEFT = 1, RIGHT = 2, WHEEL = 3;
+    private final int[] fingers = {-1, -1, -1, -1};
+    private final InputControlsView view;
+    private final float scrollStep;
+    private final int tapSlop;
+    private float lastX, lastY, wheelY, wheelStartX, wheelStartY, wheelRemainder;
+    private boolean wheelDragged;
+
+    NotebookTouchpad(InputControlsView view) {
+        this.view = view;
+        scrollStep = Math.max(1f, view.getResources().getDisplayMetrics().density * 14f);
+        tapSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
+    }
+
+    private static float wheelLeft(Rect r) { return r.right - r.width() * 0.20f; }
+    private static float buttonTop(Rect r) { return r.bottom - r.height() * 0.27f; }
+    private static float buttonCenter(Rect r) { return (r.left + wheelLeft(r)) * 0.5f; }
+
+    void draw(Canvas canvas, Rect r, Paint paint) {
+        float side = wheelLeft(r), top = buttonTop(r), mid = buttonCenter(r);
+        canvas.drawRoundRect(r.left, r.top, r.right, r.bottom, 6, 6, paint);
+        canvas.drawLine(side, r.top, side, r.bottom, paint);
+        canvas.drawLine(r.left, top, side, top, paint);
+        canvas.drawLine(mid, top, mid, r.bottom, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(r.height() * 0.16f);
+        float baseline = (top + r.bottom - paint.ascent() - paint.descent()) / 2f;
+        canvas.drawText("L", (r.left + mid) / 2f, baseline, paint);
+        canvas.drawText("R", (mid + side) / 2f, baseline, paint);
+        canvas.drawText("↕", (side + r.right) / 2f, r.exactCenterY(), paint);
+    }
+
+    boolean down(Rect r, int id, float x, float y) {
+        if (!r.contains((int)x, (int)y)) return false;
+        int part = x >= wheelLeft(r) ? WHEEL : y < buttonTop(r) ? MOVE : x < buttonCenter(r) ? LEFT : RIGHT;
+        if (fingers[part] != -1) return true;
+        fingers[part] = id;
+        if (part == LEFT || part == RIGHT) setButton(part, true);
+        if (part == MOVE) { lastX = x; lastY = y; }
+        if (part == WHEEL) {
+            wheelY = wheelStartY = y;
+            wheelStartX = x;
+            wheelRemainder = 0;
+            wheelDragged = false;
+        }
+        return true;
+    }
+
+    boolean move(int id, float x, float y) {
+        if (fingers[MOVE] == id) {
+            view.getTouchpadView().movePointerFromLookThrough(x - lastX, y - lastY);
+            lastX = x; lastY = y;
+            return true;
+        }
+        if (fingers[WHEEL] == id) {
+            wheelRemainder += wheelY - y;
+            wheelY = y;
+            wheelDragged |= Math.hypot(x - wheelStartX, y - wheelStartY) > tapSlop;
+            int ticks = (int)(wheelRemainder / scrollStep);
+            wheelRemainder -= ticks * scrollStep;
+            if (ticks != 0) {
+                wheelDragged = true;
+                view.getTouchpadView().sendWheelTicks(ticks);
+            }
+            return true;
+        }
+        return fingers[LEFT] == id || fingers[RIGHT] == id;
+    }
+
+    boolean up(int id) {
+        for (int part = 0; part < fingers.length; part++) {
+            if (fingers[part] != id) continue;
+            fingers[part] = -1;
+            if (part == LEFT || part == RIGHT) setButton(part, false);
+            if (part == WHEEL && !wheelDragged) {
+                view.getTouchpadView().sendMouseButton(Pointer.Button.BUTTON_MIDDLE, true);
+                view.getTouchpadView().sendMouseButton(Pointer.Button.BUTTON_MIDDLE, false);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    boolean cancel() {
+        boolean active = false;
+        for (int part = 0; part < fingers.length; part++) {
+            if (fingers[part] == -1) continue;
+            if (part == LEFT || part == RIGHT) setButton(part, false);
+            fingers[part] = -1;
+            active = true;
+        }
+        return active;
+    }
+
+    private void setButton(int part, boolean down) {
+        view.getTouchpadView().sendMouseButton(part == LEFT ? Pointer.Button.BUTTON_LEFT : Pointer.Button.BUTTON_RIGHT, down);
+    }
+}

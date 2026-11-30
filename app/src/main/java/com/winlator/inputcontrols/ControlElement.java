@@ -38,7 +38,7 @@ public class ControlElement {
     public static final float DEFAULT_BUTTON_STROKE_SCALE = 1.0f;
     public static final boolean DEFAULT_LOOK_THROUGH = false;
     public enum Type {
-        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT;
+        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT, NOTEBOOK_TOUCHPAD;
 
         public static String[] names() {
             Type[] types = values();
@@ -94,6 +94,12 @@ public class ControlElement {
     private String radialMenuId = RadialMenu.DEFAULT_ID;
     private boolean boundingBoxNeedsUpdate = true;
     private String text = "";
+    private NotebookTouchpad notebook;
+    private NotebookTouchpad notebook() {
+        if (notebook == null) notebook = new NotebookTouchpad(inputControlsView);
+        return notebook;
+    }
+
     private byte iconId;
     private String wowIconKey = "";
     private final Rect wowIconBounds = new Rect();
@@ -590,6 +596,10 @@ public class ControlElement {
                 halfHeight = snappingSize * 7;
                 break;
             }
+            case NOTEBOOK_TOUCHPAD:
+                halfWidth = snappingSize * 12;
+                halfHeight = snappingSize * 8;
+                break;
             case TRACKPAD:
             case STICK: {
                 halfWidth = snappingSize * 6;
@@ -1126,6 +1136,9 @@ public class ControlElement {
                 canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius + strokeWidth * 0.5f, paint);
                 break;
             }
+            case NOTEBOOK_TOUCHPAD:
+                notebook().draw(canvas, boundingBox, paint);
+                break;
             case TRACKPAD: {
                 float radius = boundingBox.height() * 0.15f;
                 canvas.drawRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, paint);
@@ -1315,6 +1328,7 @@ public class ControlElement {
     }
 
     public boolean handleTouchDown(int pointerId, float x, float y) {
+        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().down(getBoundingBox(), pointerId, x, y);
         if (currentPointerId == -1 && containsPoint(x, y)) {
             currentPointerId = pointerId;
             currentPointerActivatedButtonBindings = false;
@@ -1354,6 +1368,7 @@ public class ControlElement {
     }
 
     public boolean handleTouchMove(int pointerId, float x, float y) {
+        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().move(pointerId, x, y);
         if (pointerId == currentPointerId && isRadialMenuButton()) {
             inputControlsView.handleRadialMenuTouchMove(pointerId, x, y);
             return true;
@@ -1532,6 +1547,7 @@ public class ControlElement {
     }
 
     public boolean handleTouchUp(int pointerId) {
+        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().up(pointerId);
         if (pointerId == currentPointerId) {
             if (radialMenuTouchActive) {
                 radialMenuTouchActive = false;
@@ -1615,6 +1631,7 @@ public class ControlElement {
     }
 
     public boolean cancelTouch() {
+        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook != null && notebook.cancel();
         if (currentPointerId == -1) return false;
 
         if (radialMenuTouchActive || isRadialMenuButton()) {

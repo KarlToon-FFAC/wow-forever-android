@@ -473,6 +473,7 @@ fun ElementEditorDialog(
                     val types = ControlElement.Type.values()
                     val typeNames = types.map {
                         when (it) {
+                            ControlElement.Type.NOTEBOOK_TOUCHPAD -> stringResource(R.string.notebook_touchpad)
                             ControlElement.Type.SHOOTER_MODE -> "DYNAMIC JOYSTICKS"
                             ControlElement.Type.MODE_SHIFT -> stringResource(R.string.mode_shift_button)
                             else -> it.name.replace("_", " ")
@@ -490,6 +491,7 @@ fun ElementEditorDialog(
                             currentShape = when (newType) {
                                 ControlElement.Type.STICK,
                                 ControlElement.Type.SHOOTER_MODE -> ControlElement.Shape.CIRCLE
+                                ControlElement.Type.NOTEBOOK_TOUCHPAD,
                                 ControlElement.Type.TRACKPAD,
                                 ControlElement.Type.RANGE_BUTTON -> ControlElement.Shape.ROUND_RECT
                                 else -> currentShape
@@ -538,6 +540,7 @@ fun ElementEditorDialog(
                             // Stick is always rendered as CIRCLE
                             listOf(ControlElement.Shape.CIRCLE)
                         }
+                        ControlElement.Type.NOTEBOOK_TOUCHPAD,
                         ControlElement.Type.TRACKPAD,
                         ControlElement.Type.RANGE_BUTTON -> {
                             // Trackpad and Range Button are always rendered as ROUND_RECT
@@ -586,7 +589,7 @@ fun ElementEditorDialog(
 
                 // Bindings Section
                 // Use key() with bindingsRefreshKey to force recomposition when bindings change
-                if (element.type != ControlElement.Type.MODE_SHIFT) key(bindingsRefreshKey) {
+                if (element.type != ControlElement.Type.MODE_SHIFT && element.type != ControlElement.Type.NOTEBOOK_TOUCHPAD) key(bindingsRefreshKey) {
                     SettingsGroup(title = { Text(stringResource(R.string.bindings)) }) {
                         // Quick Presets for directional controls (D-Pad and Stick only)
                         if (element.type == ControlElement.Type.D_PAD || element.type == ControlElement.Type.STICK) {
