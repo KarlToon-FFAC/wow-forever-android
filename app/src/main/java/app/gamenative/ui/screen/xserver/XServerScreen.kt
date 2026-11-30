@@ -1,5 +1,6 @@
 package app.gamenative.ui.screen.xserver
 
+import app.gamenative.ui.screen.wow.isPortraitZoomEnabled
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
@@ -2272,7 +2273,8 @@ fun XServerScreen(
             }
             PluviaApp.xServerView = xServerView
 
-            val gameHost = (if (isPortrait) PortraitZoomHost(context) else FrameLayout(context)).apply {
+            val zoomEnabled = isPortrait && isPortraitZoomEnabled(context)
+            val gameHost = (if (zoomEnabled) PortraitZoomHost(context) else FrameLayout(context)).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     portraitGameHostHeight(

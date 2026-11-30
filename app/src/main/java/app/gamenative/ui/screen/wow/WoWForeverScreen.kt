@@ -118,6 +118,7 @@ fun WoWForeverScreen(
     var showAddonManager by remember { mutableStateOf(false) }
     var addonRefreshKey by remember { mutableStateOf(0) }
     var region by remember(gamePath, files) { mutableStateOf(GameRegion.current(context, gamePath)) }
+    var zoomSurface by remember { mutableStateOf(isPortraitZoomEnabled(context)) }
     var portrait by remember { mutableStateOf(prefs(context).getBoolean("portrait_controls", true)) }
     var resolution by remember { mutableStateOf(RenderResolution.current(context, gpu.screenSize)) }
     var statusText by remember { mutableStateOf(READY_STATUS) }
@@ -580,6 +581,17 @@ fun WoWForeverScreen(
                     ) {
                         portrait = it
                         prefs(context).edit().putBoolean("portrait_controls", it).apply()
+                    }
+
+                    if (portrait) {
+                        OptionMenu(
+                            if (zoomSurface) "画面：双指缩放" else "画面：首版直显",
+                            Icons.Default.AspectRatio, listOf(false, true), zoomSurface,
+                            { if (it) "双指缩放" else "首版直显" }, !isLaunching,
+                        ) {
+                            zoomSurface = it
+                            prefs(context).edit().putBoolean("portrait_zoom_surface", it).apply()
+                        }
                     }
 
                     errorMessage?.let {
@@ -1128,6 +1140,8 @@ fun WoWForeverScreen(
         )
     }
 }
+
+internal fun isPortraitZoomEnabled(context: Context) = prefs(context).getBoolean("portrait_zoom_surface", false)
 
 private fun prefs(context: Context) = context.getSharedPreferences("wow_forever", Context.MODE_PRIVATE)
 
