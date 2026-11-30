@@ -31,6 +31,12 @@ class FitScreenSizeTest {
     }
 
     @Test
+    fun portraitPanel_usesTop45PercentRegardlessOfLauncherOrientation() {
+        assertEquals("960x960", fitScreenSize("1280x720", 1080, 2400, portrait = true))
+        assertEquals("960x960", fitScreenSize("1280x720", 2400, 1080, portrait = true))
+    }
+
+    @Test
     fun unknownWindow_keepsBaseSize() {
         assertEquals("1280x720", fitScreenSize("1280x720", 0, 0))
     }

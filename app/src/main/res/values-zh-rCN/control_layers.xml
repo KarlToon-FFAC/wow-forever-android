@@ -21,4 +21,5 @@
     <string name="radial_menu_style_wheel">轮盘：滑到带名称的扇区</string>
     <string name="radial_menu_style_directional">径向快捷菜单：朝对应方向滑动</string>
     <string name="radial_menu_style_grid">网格菜单：滑入矩形槽位松手执行</string>
+    <string name="portrait_launcher_name">魔兽竖屏版</string>
 </resources>

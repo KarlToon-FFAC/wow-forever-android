@@ -86,6 +86,11 @@ public class InputControlsView extends View {
     private Timer mouseMoveTimer;
     private final PointF mouseMoveOffset = new PointF();
     private boolean showTouchscreenControls = true;
+    private boolean separateGameSurface;
+
+    public void setSeparateGameSurface(boolean separate) {
+        separateGameSurface = separate;
+    }
 
     // Shooter mode state
     private boolean shooterModeActive = false;
@@ -1612,7 +1617,7 @@ public class InputControlsView extends View {
                         );
                     }
                     if (!handled) {
-                        if (!lookThroughPointerState.isActive()) {
+                        if (!separateGameSurface && !lookThroughPointerState.isActive()) {
                             touchpadPointers.down(touchpadView, event);
                         }
                     }

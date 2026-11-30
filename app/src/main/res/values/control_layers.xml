@@ -21,4 +21,5 @@
     <string name="radial_menu_style_wheel">Wheel · Slide to a labeled sector</string>
     <string name="radial_menu_style_directional">Directional · Slide toward a shortcut</string>
     <string name="radial_menu_style_grid">Grid · Release inside a rectangular cell</string>
+    <string name="portrait_launcher_name">WoW Forever Portrait</string>
 </resources>

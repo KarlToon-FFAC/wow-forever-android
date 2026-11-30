@@ -47,7 +47,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.wowforever"
+        applicationId = "app.wowforever.portrait"
 
         minSdk = 26
 

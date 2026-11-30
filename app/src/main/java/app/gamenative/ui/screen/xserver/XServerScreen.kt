@@ -1280,7 +1280,7 @@ fun XServerScreen(
                     PluviaApp.touchpadView?.setGestureConfig(currentGestureConfig)
 
                     // Hide on-screen controls (mirrors startup priority logic)
-                    if (areControlsVisible) {
+                    if (areControlsVisible && !container.isPortraitMode) {
                         hideInputControls()
                         areControlsVisible = false
                     }
@@ -1848,22 +1848,21 @@ fun XServerScreen(
             Timber.i("Creating XServerView and XServer")
             val dm = context.resources.displayMetrics
             val screenWidth = if (isPortrait) minOf(dm.widthPixels, dm.heightPixels) else dm.widthPixels
-            val controlsHeightPortrait = screenWidth * 9 / 16
-            val mainRoot = if (isPortrait) {
+            val mainRoot = FrameLayout(context)
+            val split = if (isPortrait) {
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     setBackgroundColor(Color.TRANSPARENT)
                 }
-            } else {
-                FrameLayout(context)
-            }
-            val frameLayout = if (isPortrait) {
+            } else null
+            if (split != null) mainRoot.addView(split)
+            val frameLayout = if (split != null) {
                 val top = FrameLayout(context)
                 top.setBackgroundColor(Color.BLACK)
-                mainRoot.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                split.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 45f))
                 top
             } else {
-                mainRoot as FrameLayout
+                mainRoot
             }
             performanceHudHost = frameLayout
             val appId = appId
@@ -2131,7 +2130,7 @@ fun XServerScreen(
                             handler.setDInputMapperType(container.dinputMapperType)
                             if (container.isDisableMouseInput()) {
                                 PluviaApp.touchpadView?.setTouchscreenMouseDisabled(true)
-                            } else if (container.isTouchscreenMode()) {
+                            } else if (container.isPortraitMode || container.isTouchscreenMode()) {
                                 PluviaApp.touchpadView?.setTouchscreenMode(true)
                                 // Apply per-game gesture configuration
                                 val gestureConfig = app.gamenative.data.TouchGestureConfig.fromJson(container.getGestureConfig())
@@ -2336,6 +2335,7 @@ fun XServerScreen(
                 // Configure InputControlsView
                 setXServer(xServerView.getxServer())
                 setTouchpadView(PluviaApp.touchpadView)
+                setSeparateGameSurface(isPortrait)
                 setVolumeModeShiftEnabled(container.isVolumeModeShiftEnabled)
                 setGyroSettings(GyroSettings.fromContainer(container))
                 setGyroOverlaySuppressed(gyroOverlaySuppressed)
@@ -2360,7 +2360,8 @@ fun XServerScreen(
                         customProfile
                     } else {
                         // Use Profile 0 (Physical Controller Default) as fallback
-                        val fallback = manager?.getProfile(0) ?: profiles.getOrNull(2) ?: profiles.first()
+                        val portraitProfile = if (isPortrait) profiles.find { it.name == "Portrait Handheld" } else null
+                        val fallback = portraitProfile ?: manager?.getProfile(0) ?: profiles.getOrNull(2) ?: profiles.first()
                         Timber.d("Using DEFAULT profile: ${fallback.name} (ID: ${fallback.id})")
                         fallback
                     }
@@ -2421,11 +2422,11 @@ fun XServerScreen(
             xServerView.getxServer().winHandler.setInputControlsView(PluviaApp.inputControlsView)
 
             // Add InputControlsView (portrait: inside fixed-height container at bottom; landscape: overlay)
-            if (isPortrait) {
+            if (split != null) {
                 val controlsContainer = FrameLayout(context).apply {
                     setBackgroundColor(Color.BLACK)
                 }
-                mainRoot.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, controlsHeightPortrait))
+                split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 55f))
                 controlsContainer.addView(icView)
             } else {
                 frameLayout.addView(icView)
@@ -2524,6 +2525,7 @@ fun XServerScreen(
                         // 3. Else if physical mouse/keyboard detected → hide
                         // 4. Else → show
                         val shouldShowControls = when {
+                            isPortrait -> true
                             container.isTouchscreenMode -> false
                             hasPhysicalController -> false
                             hasPhysicalKeyboard || hasPhysicalMouse -> false

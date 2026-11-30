@@ -118,6 +118,7 @@ fun WoWForeverScreen(
     var showAddonManager by remember { mutableStateOf(false) }
     var addonRefreshKey by remember { mutableStateOf(0) }
     var region by remember(gamePath, files) { mutableStateOf(GameRegion.current(context, gamePath)) }
+    var portrait by remember { mutableStateOf(prefs(context).getBoolean("portrait_controls", true)) }
     var resolution by remember { mutableStateOf(RenderResolution.current(context, gpu.screenSize)) }
     var statusText by remember { mutableStateOf(READY_STATUS) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -240,7 +241,7 @@ fun WoWForeverScreen(
 
         launchJob = scope.launch {
             try {
-                val screenSize = fitScreenSizeToWindow(context, resolution.size)
+                val screenSize = fitScreenSizeToWindow(context, resolution.size, portrait)
                 val effective = withContext(Dispatchers.IO) {
                     DriverCatalog.resolveForLaunch(context, gpu.family)
                 }
@@ -249,7 +250,7 @@ fun WoWForeverScreen(
                     statusText = "所选驱动不可用，已切换为 ${effective.name}"
                 }
                 val containerId = withContext(Dispatchers.IO) {
-                    prepareLaunch(context, File(gamePath), gpu, screenSize, effective) { msg ->
+                    prepareLaunch(context, File(gamePath), gpu, screenSize, effective, portrait) { msg ->
                         scope.launch(Dispatchers.Main) { statusText = msg }
                     }
                 }
@@ -572,6 +573,15 @@ fun WoWForeverScreen(
                         }
                     }
 
+                    OptionMenu(
+                        if (portrait) "布局：竖屏掌机" else "布局：横屏",
+                        Icons.Default.AspectRatio, listOf(true, false), portrait,
+                        { if (it) "竖屏掌机" else "横屏" }, !isLaunching,
+                    ) {
+                        portrait = it
+                        prefs(context).edit().putBoolean("portrait_controls", it).apply()
+                    }
+
                     errorMessage?.let {
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(text = "Error: $it", fontSize = 12.sp, color = WowError, fontWeight = FontWeight.Medium)
@@ -707,7 +717,7 @@ fun WoWForeverScreen(
                             ) {
                                 Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp), tint = WowGold)
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text("LOCATE EXISTING FILES", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WowGold)
+                                Text("选择已有魔兽目录", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WowGold)
                             }
                         }
                         versionStatus?.isOutdated == true -> {
@@ -1390,25 +1400,27 @@ private data class GpuProfile(val screenSize: String, val label: String, val fam
  * non-16:9 screens (e.g. a foldable's near-square inner display) instead of being letterboxed.
  * The pixel count stays the same as [baseSize], so GPU cost matches the 16:9 default.
  */
-private fun fitScreenSizeToWindow(context: Context, baseSize: String): String {
+private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean): String {
     val (windowWidth, windowHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds.let { it.width() to it.height() }
     } else {
         context.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
     }
-    return fitScreenSize(baseSize, windowWidth, windowHeight)
+    return fitScreenSize(baseSize, windowWidth, windowHeight, portrait)
 }
 
-internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int): String {
+internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int, portrait: Boolean = false): String {
     if (windowWidth <= 0 || windowHeight <= 0) return baseSize
     val (baseWidth, baseHeight) = baseSize.split("x").map { it.toInt() }
-    val aspect = maxOf(windowWidth, windowHeight).toFloat() / minOf(windowWidth, windowHeight)
+    val longSide = maxOf(windowWidth, windowHeight).toFloat()
+    val shortSide = minOf(windowWidth, windowHeight).toFloat()
+    val aspect = if (portrait) shortSide / (longSide * 0.45f) else longSide / shortSide
     val height = sqrt(baseWidth * baseHeight / aspect)
     val width = height * aspect
     return "${(width / 2).roundToInt() * 2}x${(height / 2).roundToInt() * 2}"
 }
 
-private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, screenSize: String, driver: DriverEntry, onStatus: (String) -> Unit): String {
+private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, screenSize: String, driver: DriverEntry, portrait: Boolean, onStatus: (String) -> Unit): String {
     installBundledComponents(context, onStatus)
 
     check(File(gameRoot, BUILD_INFO).exists()) { "Missing $BUILD_INFO in $gameRoot. Copy it from your WoW install." }
@@ -1437,6 +1449,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     onStatus("正在配置容器（${gpu.label}）…")
     val containerManager = ContainerManager(context)
     val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context), PerfMode.load(context), driver)
+    config.put("portraitMode", portrait)
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
         onStatus("首次创建运行环境…")
@@ -1492,7 +1505,7 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, screenSize: String,
         put("wineVersion", "$PROTON_VERSION-1")
         put("containerVariant", "bionic")
         put("fexcoreVersion", "2609-0")
-        put("drives", "D:/storage/emulated/0/DownloadE:/data/data/app.wowforever/storageG:${gameRoot.path}")
+        put("drives", "D:/storage/emulated/0/DownloadE:/data/data/${BuildConfig.APPLICATION_ID}/storageG:${gameRoot.path}")
         put("executablePath", "G:\\$FLAVOR_DIR\\$EXE_NAME")
         put("execArgs", "-d3d11")
         put("showFPS", true)
