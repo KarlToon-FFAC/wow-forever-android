@@ -306,7 +306,7 @@ class RadialMenuCoordinator(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 if (event.getPointerId(event.actionIndex) != activeTouchPointerId) return false
                 updateSelection(pointFromEventPointer(event, event.actionIndex))
-                close(commit = true)
+                close(commit = (event.flags and MotionEvent.FLAG_CANCELED) == 0)
                 true
             }
             MotionEvent.ACTION_CANCEL -> {

@@ -15,6 +15,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -224,6 +225,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
     public void setDefaultRadialMenu(RadialMenu menu) {
         getDefaultRadialMenu();
         radialMenus.set(0, menu != null ? menu : RadialMenu.createDefault());
+        ensureDistinctMenuIds();
     }
 
     public void setRadialMenus(List<RadialMenu> menus) {
@@ -231,7 +233,27 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         radialMenus.clear();
         radialMenus.addAll(replacement);
         if (radialMenus.isEmpty()) radialMenus.add(RadialMenu.createDefault());
+        ensureDistinctMenuIds();
         radialMenusLoaded = true;
+    }
+
+    /** Imported layouts can contain several older menus that all use the default ID. */
+    private void ensureDistinctMenuIds() {
+        if (radialMenus.size() < 2) return;
+        HashSet<String> reserved = new HashSet<>();
+        for (RadialMenu menu : radialMenus) reserved.add(menu.getId());
+        HashSet<String> used = new HashSet<>();
+        used.add(RadialMenu.DEFAULT_ID);
+        used.add(radialMenus.get(0).getId());
+        int suffix = 1;
+        for (int i = 1; i < radialMenus.size(); i++) {
+            RadialMenu menu = radialMenus.get(i);
+            if (used.add(menu.getId())) continue;
+            String id;
+            do { id = "menu-" + suffix++; } while (reserved.contains(id));
+            menu.setId(id);
+            used.add(id);
+        }
     }
 
     public boolean isTemplate() {
@@ -261,6 +283,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                     if (radialMenuJSONObject != null) radialMenus.add(RadialMenu.fromJSONObject(radialMenuJSONObject));
                 }
                 if (radialMenus.isEmpty()) radialMenus.add(RadialMenu.createDefault());
+                ensureDistinctMenuIds();
             }
             radialMenusLoaded = true;
         }

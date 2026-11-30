@@ -18,6 +18,23 @@ class ControlLayerProfileTest {
     val temp = TemporaryFolder()
 
     @Test
+    fun importedMenusWithoutUniqueIdsStayIndependentlyAddressable() {
+        val context = mock<Context>()
+        whenever(context.filesDir).thenReturn(temp.root)
+        val file = ControlsProfile.getProfileFile(context, 2)
+        file.writeText("""{"elements":[],"radialMenus":[{"name":"One"},{"name":"Two"},{"name":"Three","id":"menu-1"}]}""")
+        val profile = ControlsProfile(context, 2)
+        val ids = profile.radialMenus.map { it.id }
+        assertEquals(3, ids.toSet().size)
+        assertEquals("One", profile.getRadialMenu("default").name)
+        assertEquals("Two", profile.getRadialMenu(ids[1]).name)
+        assertEquals("Three", profile.getRadialMenu("menu-1").name)
+        assertEquals(ids, profile.loadRadialMenus().map { it.id })
+        profile.save()
+        assertEquals(ids, ControlsProfile(context, 2).radialMenus.map { it.id })
+    }
+
+    @Test
     fun oldSharedControlsAndNewLayerAssignmentsSurviveSavingAndLoading() {
         val context = mock<Context>()
         whenever(context.filesDir).thenReturn(temp.root)
