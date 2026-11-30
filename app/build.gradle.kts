@@ -54,8 +54,8 @@ android {
         manifestPlaceholders["screenOrientation"] = "unspecified"
         buildConfigField("boolean", "XR_BUILD", "false")
 
-        versionCode = 248
-        versionName = "2.4.5"
+        versionCode = providers.gradleProperty("portraitVersionCode").orNull?.toInt() ?: 249
+        versionName = "2.4.5-portrait.$versionCode"
 
         buildConfigField("boolean", "GOLD", "false")
         val iconValue = "@mipmap/ic_launcher"

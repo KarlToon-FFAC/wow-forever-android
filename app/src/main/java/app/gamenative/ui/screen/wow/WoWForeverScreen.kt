@@ -532,11 +532,11 @@ fun WoWForeverScreen(
                         )
                         appUpdate?.let {
                             CheckItem(
-                                label = "应用版本：v${BuildConfig.VERSION_NAME}（有新版 v${it.version}）",
+                                label = "竖屏版版本：v${BuildConfig.VERSION_NAME}（有新版 v${it.version}）",
                                 ready = false,
                             )
                         } ?: CheckItem(
-                            label = "应用版本：v${BuildConfig.VERSION_NAME}",
+                            label = "竖屏版版本：v${BuildConfig.VERSION_NAME}",
                             ready = true,
                         )
                         versionStatus?.let { version ->
@@ -645,7 +645,7 @@ fun WoWForeverScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Refresh, contentDescription = null, tint = WowGold, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            SectionTitle("应用有新版本（v${update.version}）", WowGold)
+                            SectionTitle("竖屏版有新版本（v${update.version}）", WowGold)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(

@@ -10,17 +10,17 @@ class AppUpdaterTest {
 
     @Test
     fun isNewer_tagWithHigherVersionCode_returnsTrue() {
-        assertTrue(AppUpdater.isNewer("build-85-1-vc333", 332))
+        assertTrue(AppUpdater.isNewer("portrait-vc333", 332))
     }
 
     @Test
     fun isNewer_sameVersionCode_returnsFalse() {
-        org.junit.Assert.assertFalse(AppUpdater.isNewer("build-85-1-vc332", 332))
+        org.junit.Assert.assertFalse(AppUpdater.isNewer("portrait-vc332", 332))
     }
 
     @Test
     fun isNewer_lowerVersionCode_returnsFalse() {
-        org.junit.Assert.assertFalse(AppUpdater.isNewer("build-84-1-vc331", 332))
+        org.junit.Assert.assertFalse(AppUpdater.isNewer("portrait-vc331", 332))
     }
 
     @Test
@@ -34,13 +34,13 @@ class AppUpdaterTest {
     fun parseRelease_newBuildWithApk_parsesSuccessfully() {
         val json = """
             {
-                "tag_name": "build-85-1-vc333",
+                "tag_name": "portrait-vc333",
                 "name": "WoW Forever build 85",
                 "body": "Bug fixes and improvements",
                 "assets": [
                     {
-                        "name": "WoW-Forever.apk",
-                        "browser_download_url": "https://github.com/hyylanlian/wow-forever-android/releases/download/build-85-1-vc333/WoW-Forever.apk",
+                        "name": "WoW-Forever-Portrait-arm64.apk",
+                        "browser_download_url": "https://github.com/KarlToon-FFAC/wow-forever-android/releases/download/portrait-vc333/WoW-Forever-Portrait-arm64.apk",
                         "size": 160000000
                     }
                 ]
@@ -49,11 +49,14 @@ class AppUpdaterTest {
 
         val release = AppUpdater.parseRelease(json, 332)
 
+        assertNull(AppUpdater.parseRelease(json.replace("portrait-vc333", "build-85-1-vc333"), 332))
+        assertNull(AppUpdater.parseRelease(json.replace("KarlToon-FFAC", "hyylanlian"), 332))
+        assertNull(AppUpdater.parseRelease(json.replace("WoW-Forever-Portrait-arm64.apk", "WoW-Forever.apk"), 332))
         assertNotNull(release)
-        assertEquals("build-85-1-vc333", release?.version)
+        assertEquals("portrait-vc333", release?.version)
         assertEquals("WoW Forever build 85", release?.name)
         assertEquals("Bug fixes and improvements", release?.notes)
-        assertEquals("https://github.com/hyylanlian/wow-forever-android/releases/download/build-85-1-vc333/WoW-Forever.apk", release?.downloadUrl)
+        assertEquals("https://github.com/KarlToon-FFAC/wow-forever-android/releases/download/portrait-vc333/WoW-Forever-Portrait-arm64.apk", release?.downloadUrl)
         assertEquals(160000000L, release?.sizeBytes)
     }
 
@@ -61,13 +64,13 @@ class AppUpdaterTest {
     fun parseRelease_sameOrOlderBuild_returnsNull() {
         val json = """
             {
-                "tag_name": "build-84-1-vc332",
+                "tag_name": "portrait-vc332",
                 "name": "WoW Forever build 84",
                 "body": "Existing release",
                 "assets": [
                     {
-                        "name": "WoW-Forever.apk",
-                        "browser_download_url": "https://github.com/hyylanlian/wow-forever-android/releases/download/build-84-1-vc332/WoW-Forever.apk",
+                        "name": "WoW-Forever-Portrait-arm64.apk",
+                        "browser_download_url": "https://github.com/KarlToon-FFAC/wow-forever-android/releases/download/portrait-vc332/WoW-Forever-Portrait-arm64.apk",
                         "size": 160000000
                     }
                 ]
@@ -81,7 +84,7 @@ class AppUpdaterTest {
     fun parseRelease_noApkAsset_returnsNull() {
         val json = """
             {
-                "tag_name": "build-85-1-vc333",
+                "tag_name": "portrait-vc333",
                 "name": "WoW Forever build 85",
                 "body": "Source only release",
                 "assets": [

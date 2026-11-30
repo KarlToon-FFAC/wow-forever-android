@@ -15,8 +15,9 @@ import org.json.JSONObject
 import timber.log.Timber
 
 object AppUpdater {
-    // Our CI publishes every build as a prerelease, so /releases/latest would miss them.
-    private const val RELEASES_URL = "https://api.github.com/repos/hyylanlian/wow-forever-android/releases?per_page=5"
+    private const val REPOSITORY = "KarlToon-FFAC/wow-forever-android"
+    private const val APK_NAME = "WoW-Forever-Portrait-arm64.apk"
+    private val portraitTag = Regex("portrait-vc([0-9]+)")
 
     data class Release(
         val version: String,
@@ -26,24 +27,24 @@ object AppUpdater {
         val sizeBytes: Long,
     )
 
-    // Release tags embed the versionCode: build-<run>-<attempt>-vc<code>. That integer is what matters
-    // (versionCode grows monotonically with every CI run), not the human-readable versionName.
+    private fun versionCode(tag: String) = portraitTag.matchEntire(tag)?.groupValues?.get(1)?.toIntOrNull()
+
     fun isNewer(tag: String, currentCode: Int = BuildConfig.VERSION_CODE): Boolean {
-        val code = Regex("-vc(\\d+)").find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: return false
+        val code = versionCode(tag) ?: return false
         return code > currentCode
     }
 
     fun parseRelease(jsonString: String, currentCode: Int = BuildConfig.VERSION_CODE): Release? = runCatching {
         val json = JSONObject(jsonString)
         val tag = json.optString("tag_name")
-        if (!isNewer(tag, currentCode)) return null
+        if (json.optBoolean("draft") || !isNewer(tag, currentCode)) return null
 
         val assets = json.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val name = asset.optString("name")
             val url = asset.optString("browser_download_url")
-            if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
+            if (name == APK_NAME && url == "https://github.com/$REPOSITORY/releases/download/$tag/$APK_NAME") {
                 return Release(
                     version = tag.trimStart('v', 'V'),
                     name = json.optString("name", tag),
@@ -58,21 +59,28 @@ object AppUpdater {
 
     suspend fun check(currentCode: Int = BuildConfig.VERSION_CODE): Release? = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(RELEASES_URL)
-                .header("User-Agent", "WoW-Forever-Android")
-                .header("Accept", "application/vnd.github+json")
-                .build()
-            Net.http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string() ?: return@withContext null
-                val array = JSONArray(body)
-                for (i in 0 until array.length()) {
-                    val release = parseRelease(array.getJSONObject(i).toString(), currentCode)
-                    if (release != null) return@withContext release
+            var page = 1
+            var newest: Release? = null
+            var bestCode = currentCode
+            do {
+                val request = Request.Builder()
+                    .url("https://api.github.com/repos/$REPOSITORY/releases?per_page=100&page=$page")
+                    .header("User-Agent", "WoW-Forever-Portrait")
+                    .header("Accept", "application/vnd.github+json")
+                    .build()
+                val hasNext = Net.http.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext newest
+                    val releases = JSONArray(response.body?.string() ?: return@withContext newest)
+                    for (i in 0 until releases.length()) {
+                        val release = parseRelease(releases.getJSONObject(i).toString(), bestCode) ?: continue
+                        newest = release
+                        bestCode = versionCode(release.version)!!
+                    }
+                    response.header("Link").orEmpty().contains("rel=\"next\"")
                 }
-                null
-            }
+                page++
+            } while (hasNext)
+            newest
         }.getOrElse {
             Timber.w(it, "AppUpdater check failed")
             null

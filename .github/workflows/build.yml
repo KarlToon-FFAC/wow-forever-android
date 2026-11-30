@@ -1,15 +1,16 @@
-name: Build APK
+name: Publish portrait APK
 
 on:
   workflow_dispatch: {}
   push:
-    branches: [ main, master ]
+    branches: [ feat/portrait-handheld ]
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/feat/portrait-handheld'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -41,16 +42,8 @@ jobs:
       - name: Write local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      - name: Bump version (auto-increment)
-        run: |
-          sed -i "s/versionCode = [0-9]*/versionCode = $(( 248 + ${{ github.run_number }} ))/" app/build.gradle.kts
-          sed -i 's/versionName = "[^"]*"/versionName = "2.4.5-ci.${{ github.run_number }}"/' app/build.gradle.kts
-          grep -E 'versionCode|versionName' app/build.gradle.kts
-
-      - name: Set up stable debug keystore
-        run: |
-          mkdir -p ~/.android
-          cp keystores/debug.keystore ~/.android/debug.keystore
+      - name: Select portrait version
+        run: echo "PORTRAIT_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 
       - name: Build browser-login helper (ARM64 PE)
         env:
@@ -76,34 +69,25 @@ jobs:
       - name: Unit tests
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testModernDebugUnitTest
+          ./gradlew --no-daemon -PportraitVersionCode="$PORTRAIT_CODE" :app:testModernDebugUnitTest :app:assembleModernDebug
 
-      - name: Build
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleModernDebug
-          cp app/build/outputs/apk/modern/debug/app-modern-debug.apk WoW-Forever.apk
-
-      - name: Checksum and signature
-        run: |
-          sha256sum WoW-Forever.apk > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs WoW-Forever.apk
-
-      - name: Publish release
+      - name: Verify APK and publish portrait release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION_CODE=$(( 248 + ${{ github.run_number }} ))
-          TAG="build-${{ github.run_number }}-${{ github.run_attempt }}-vc$VERSION_CODE"
-          {
-            echo '校验：`sha256sum -c SHA256SUMS.txt`'
-            echo
-            echo "版本：2.4.5-ci.${{ github.run_number }}（versionCode $VERSION_CODE）"
-            echo
-            echo "签名：pinned debug keystore。本渠道构建之间可覆盖升级，不能覆盖使用其它签名的安装。"
-          } > notes.md
-          gh release create "$TAG" WoW-Forever.apk SHA256SUMS.txt \
-            --title "WoW Forever（Battle.net 登录）build ${{ github.run_number }}" \
-            --notes-file notes.md \
-            --prerelease
+          set -euo pipefail
+          apk=WoW-Forever-Portrait-arm64.apk
+          cp app/build/outputs/apk/modern/debug/app-modern-debug.apk "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='app.wowforever.portrait' versionCode='$PORTRAIT_CODE'" badging.txt
+          sha256sum "$apk" > SHA256SUMS.txt
+          tag="portrait-vc$PORTRAIT_CODE"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" -p "$apk" --dir "$RUNNER_TEMP/check-release"
+            "$tools/apksigner" verify "$RUNNER_TEMP/check-release/$apk"
+            exit 0
+          fi
+          gh release create "$tag" "$apk" SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "魔兽竖屏版 $PORTRAIT_CODE" --notes "竖屏分支提交 $GITHUB_SHA" --prerelease
