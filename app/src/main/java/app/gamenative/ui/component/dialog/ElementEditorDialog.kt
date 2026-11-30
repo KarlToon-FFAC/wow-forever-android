@@ -28,11 +28,21 @@ import app.gamenative.ui.theme.settingsTileColorsAlt
 import com.alorma.compose.settings.ui.SettingsGroup
 import com.alorma.compose.settings.ui.SettingsMenuLink
 import com.alorma.compose.settings.ui.SettingsSwitch
+import com.winlator.inputcontrols.Binding
 import com.winlator.inputcontrols.BindingCombo
 import com.winlator.inputcontrols.ControlElement
+import com.winlator.inputcontrols.ControlLayer
+import com.winlator.inputcontrols.RadialMenu
 import com.winlator.widget.InputControlsView
 import java.util.Locale
 import kotlin.math.roundToInt
+
+internal fun ControlLayer.labelResource(): Int = when (this) {
+    ControlLayer.SHARED -> R.string.control_layer_shared
+    ControlLayer.BASE -> R.string.control_layer_base
+    ControlLayer.A -> R.string.control_layer_a
+    ControlLayer.B -> R.string.control_layer_b
+}
 
 /**
  * Normalise a [Binding]'s [toString] into the short label that appears on
@@ -77,6 +87,15 @@ fun ElementEditorDialog(
     val originalText by remember { mutableStateOf(element.text) } // Keep null as null
     val originalType by remember { mutableStateOf(element.type) }
     val originalShape by remember { mutableStateOf(element.shape) }
+    val originalLayer = remember(element) { element.controlLayer }
+    var controlLayer by remember(element) { mutableStateOf(originalLayer) }
+    var targetLayer by remember(element) { mutableStateOf(element.modeShiftTarget) }
+    var radialMenuId by remember(element) { mutableStateOf(element.radialMenuId) }
+    var menus by remember(element) { mutableStateOf(view.profile?.radialMenus.orEmpty().toList()) }
+    var menuListEdited by remember(element) { mutableStateOf(false) }
+    var editingMenu by remember(element) { mutableStateOf<RadialMenu?>(null) }
+    val selectedMenu = if (radialMenuId == RadialMenu.DEFAULT_ID) menus.firstOrNull()
+        else menus.find { it.id == radialMenuId }
 
     // Store original bindings for restore on cancel
     val originalBindings by remember {
@@ -253,6 +272,10 @@ fun ElementEditorDialog(
             element.setTypeWithoutReset(selectedType)
         }
         element.setShape(currentShape)
+        element.controlLayer = if (selectedType == ControlElement.Type.MODE_SHIFT) ControlLayer.SHARED else controlLayer
+        element.modeShiftTarget = targetLayer
+        element.radialMenuId = radialMenuId
+        if (menuListEdited) view.profile?.setRadialMenus(menus)
 
         if (selectedType == ControlElement.Type.SHOOTER_MODE) {
             element.shooterMovementType = movementTypeOptions[currentMovementTypeIndex]
@@ -404,13 +427,19 @@ fun ElementEditorDialog(
             ) {
                 // Appearance Section
                 SettingsGroup(title = { Text(stringResource(R.string.appearance)) }) {
-                    // Text/Label - only for BUTTON type
-                    if (element.type == ControlElement.Type.BUTTON) {
+                    if (element.type == ControlElement.Type.BUTTON || element.type == ControlElement.Type.MODE_SHIFT) {
+                        val displaysMenuName = (0..1).any { element.getBindingComboAt(it).contains(Binding.OPEN_RADIAL_MENU) }
+                        val label = when {
+                            currentTextEdited || !originalText.isNullOrEmpty() -> currentText
+                            element.type == ControlElement.Type.MODE_SHIFT -> targetLayer.name
+                            displaysMenuName -> selectedMenu?.name.orEmpty()
+                            else -> currentText
+                        }
                         SettingsTextField(
                             colors = settingsTileColors(),
                             title = { Text(stringResource(R.string.label_text)) },
                             subtitle = { Text(stringResource(R.string.label_text_subtitle)) },
-                            value = currentText,
+                            value = label,
                             onValueChange = {
                                 currentText = it
                                 currentTextEdited = true
@@ -439,8 +468,11 @@ fun ElementEditorDialog(
                     // Element Type
                     val types = ControlElement.Type.values()
                     val typeNames = types.map {
-                        if (it == ControlElement.Type.SHOOTER_MODE) "DYNAMIC JOYSTICKS"
-                        else it.name.replace("_", " ")
+                        when (it) {
+                            ControlElement.Type.SHOOTER_MODE -> "DYNAMIC JOYSTICKS"
+                            ControlElement.Type.MODE_SHIFT -> stringResource(R.string.mode_shift_button)
+                            else -> it.name.replace("_", " ")
+                        }
                     }
                     SettingsListDropdown(
                         colors = settingsTileColors(),
@@ -473,6 +505,30 @@ fun ElementEditorDialog(
                     // STICK, TRACKPAD, RANGE_BUTTON have fixed rendering shapes
                     // D_PAD uses custom cross-shaped path and doesn't respect shape
                     val selectedType = types[currentTypeIndex]
+                    if (selectedType == ControlElement.Type.MODE_SHIFT) {
+                        val targets = listOf(ControlLayer.A, ControlLayer.B)
+                        SettingsListDropdown(
+                            title = { Text(stringResource(R.string.mode_shift_target)) },
+                            subtitle = { Text(stringResource(R.string.mode_shift_target_hint)) },
+                            value = targets.indexOf(targetLayer),
+                            items = targets.map { stringResource(it.labelResource()) },
+                            onItemSelected = {
+                                targetLayer = targets[it]
+                                hasUnsavedChanges = true
+                            },
+                        )
+                    } else {
+                        val layers = ControlLayer.values()
+                        SettingsListDropdown(
+                            title = { Text(stringResource(R.string.control_layer)) },
+                            value = layers.indexOf(controlLayer),
+                            items = layers.map { stringResource(it.labelResource()) },
+                            onItemSelected = {
+                                controlLayer = layers[it]
+                                hasUnsavedChanges = true
+                            },
+                        )
+                    }
                     val availableShapes = when (selectedType) {
                         ControlElement.Type.STICK -> {
                             // Stick is always rendered as CIRCLE
@@ -492,7 +548,7 @@ fun ElementEditorDialog(
                             // Shooter Mode is always rendered as CIRCLE
                             listOf(ControlElement.Shape.CIRCLE)
                         }
-                        ControlElement.Type.BUTTON -> {
+                        ControlElement.Type.MODE_SHIFT, ControlElement.Type.BUTTON -> {
                             // Buttons fully support all shapes
                             ControlElement.Shape.values().toList()
                         }
@@ -526,7 +582,7 @@ fun ElementEditorDialog(
 
                 // Bindings Section
                 // Use key() with bindingsRefreshKey to force recomposition when bindings change
-                key(bindingsRefreshKey) {
+                if (element.type != ControlElement.Type.MODE_SHIFT) key(bindingsRefreshKey) {
                     SettingsGroup(title = { Text(stringResource(R.string.bindings)) }) {
                         // Quick Presets for directional controls (D-Pad and Stick only)
                         if (element.type == ControlElement.Type.D_PAD || element.type == ControlElement.Type.STICK) {
@@ -603,6 +659,44 @@ fun ElementEditorDialog(
                                         bindingSlotToEdit = Pair(i, slotLabel)
                                     }
                                 )
+                            }
+
+                            val opensRadialMenu = (0 until bindingCount).any {
+                                element.getBindingComboAt(it).contains(Binding.OPEN_RADIAL_MENU)
+                            }
+                            if (opensRadialMenu) {
+                                SettingsListDropdown(
+                                    colors = settingsTileColors(),
+                                    title = { Text(stringResource(R.string.radial_menu)) },
+                                    value = menus.indexOfFirst { it === selectedMenu },
+                                    fallbackDisplay = stringResource(R.string.radial_menu_missing),
+                                    items = menus.map { it.name },
+                                    onItemSelected = {
+                                        radialMenuId = menus[it].id
+                                        hasUnsavedChanges = true
+                                    },
+                                )
+                                val nextName = stringResource(R.string.radial_menu_new_name, menus.size + 1)
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                    TextButton(
+                                        enabled = selectedMenu != null,
+                                        onClick = { editingMenu = selectedMenu },
+                                    ) { Text(stringResource(R.string.radial_menu_edit_selected)) }
+                                    TextButton(onClick = { editingMenu = newRadialMenu(nextName) }) {
+                                        Text(stringResource(R.string.radial_menu_create))
+                                    }
+                                }
+                            } else if (element.type == ControlElement.Type.BUTTON &&
+                                (0 until bindingCount).all { element.getBindingComboAt(it).isEmpty }
+                            ) {
+                                TextButton(onClick = {
+                                    element.setBindingAt(0, Binding.OPEN_RADIAL_MENU)
+                                    hasUnsavedChanges = true
+                                    bindingsRefreshKey++
+                                    view.invalidate()
+                                }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    Text(stringResource(R.string.radial_menu_use_button))
+                                }
                             }
 
                             // Helper text for buttons
@@ -1031,6 +1125,20 @@ fun ElementEditorDialog(
         }
     }
 
+    editingMenu?.let { menu ->
+        RadialMenuEditorDialog(
+            menu = menu,
+            onDismiss = { editingMenu = null },
+            onSave = { updated ->
+                menus = replaceRadialMenu(menus, updated)
+                radialMenuId = updated.id
+                menuListEdited = true
+                hasUnsavedChanges = true
+                editingMenu = null
+            },
+        )
+    }
+
     // Show binding selector dialog
     bindingSlotToEdit?.let { (slotIndex, slotLabel) ->
         val currentBinding = element.getBindingAt(slotIndex)
@@ -1112,6 +1220,7 @@ fun ElementEditorDialog(
                     // Discard changes and close
                     element.setScale(originalScale)
                     element.setTypeWithoutReset(originalType)
+                    element.controlLayer = originalLayer
                     element.shape = originalShape
                     // Restore original range button properties before bindings; setBindingCount resets bindings.
                     if (originalType == ControlElement.Type.RANGE_BUTTON) {

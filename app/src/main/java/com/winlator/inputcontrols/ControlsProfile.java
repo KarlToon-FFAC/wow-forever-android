@@ -206,10 +206,31 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         return radialMenus.get(0);
     }
 
+    public List<RadialMenu> getRadialMenus() {
+        getDefaultRadialMenu();
+        return Collections.unmodifiableList(radialMenus);
+    }
+
+    public RadialMenu getRadialMenu(String menuId) {
+        RadialMenu defaultMenu = getDefaultRadialMenu();
+        if (RadialMenu.DEFAULT_ID.equals(menuId)) return defaultMenu;
+        for (RadialMenu menu : radialMenus) {
+            if (menu.getId().equals(menuId)) return menu;
+        }
+        // A removed menu must never fire another menu's actions.
+        return null;
+    }
+
     public void setDefaultRadialMenu(RadialMenu menu) {
-        if (!radialMenusLoaded) loadRadialMenus();
+        getDefaultRadialMenu();
+        radialMenus.set(0, menu != null ? menu : RadialMenu.createDefault());
+    }
+
+    public void setRadialMenus(List<RadialMenu> menus) {
+        List<RadialMenu> replacement = new ArrayList<>(menus);
         radialMenus.clear();
-        radialMenus.add(menu != null ? menu : RadialMenu.createDefault());
+        radialMenus.addAll(replacement);
+        if (radialMenus.isEmpty()) radialMenus.add(RadialMenu.createDefault());
         radialMenusLoaded = true;
     }
 
@@ -335,6 +356,8 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                     Log.w("ControlsProfile", "Skipping element with unknown type: " + elementJSONObject.getString("type"));
                     continue;
                 }
+                element.setControlLayer(ControlLayer.fromProfile(elementJSONObject.optString("controlLayer"), ControlLayer.SHARED));
+                element.setModeShiftTarget(ControlLayer.fromProfile(elementJSONObject.optString("modeShiftTarget"), ControlLayer.A));
                 if (elementJSONObject.has("lookThrough")) {
                     element.setLookThroughSetting(elementJSONObject.getBoolean("lookThrough"));
                 }
@@ -348,6 +371,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 element.setScale((float)elementJSONObject.getDouble("scale"));
                 element.setText(elementJSONObject.getString("text"));
                 element.setIconId(elementJSONObject.getInt("iconId"));
+                element.setRadialMenuId(elementJSONObject.optString("radialMenuId", RadialMenu.DEFAULT_ID));
                 if (elementJSONObject.has("range")) element.setRange(ControlElement.Range.valueOf(elementJSONObject.getString("range")));
                 if (elementJSONObject.has("orientation")) element.setOrientation((byte)elementJSONObject.getInt("orientation"));
                 if (elementJSONObject.has("scrollLocked")) element.setScrollLocked(elementJSONObject.getBoolean("scrollLocked"));

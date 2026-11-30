@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_layer">显示此控件的层</string>
+    <string name="control_layer_preview">预览操作层</string>
+    <string name="control_layer_shared">共享层</string>
+    <string name="control_layer_base">基础层</string>
+    <string name="control_layer_a">A 层</string>
+    <string name="control_layer_b">B 层</string>
+    <string name="mode_shift_button">按住切层按钮</string>
+    <string name="mode_shift_target">按住时显示</string>
+    <string name="mode_shift_target_hint">所有操作层都显示这个按钮，松开即返回。</string>
+    <string name="radial_menu_use_button">设为菜单按钮</string>
+    <string name="radial_menu_create">新建菜单</string>
+    <string name="radial_menu_new_name">菜单 %1$d</string>
+    <string name="radial_menu_edit_selected">编辑所选菜单</string>
+    <string name="radial_menu_missing">菜单已删除，请重新选择</string>
+    <string name="radial_menu_default_hint">手势、手柄和原有菜单按钮默认打开此菜单</string>
+    <string name="radial_menu_delete_title">删除“%1$s”？</string>
+    <string name="radial_menu_delete_hint">指向此菜单的按钮需要重新选择菜单。</string>
+    <string name="radial_menu_style">菜单样式</string>
+    <string name="radial_menu_style_wheel">轮盘：滑到带名称的扇区</string>
+    <string name="radial_menu_style_directional">径向快捷菜单：朝对应方向滑动</string>
+</resources>

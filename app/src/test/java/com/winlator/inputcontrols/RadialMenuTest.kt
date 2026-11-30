@@ -7,6 +7,35 @@ import org.junit.Test
 
 class RadialMenuTest {
     @Test
+    fun `old menus open as wheels and new directional menus retain their id`() {
+        assertEquals(RadialMenu.Style.WHEEL, RadialMenu.fromJSONObject(JSONObject()).style)
+        val menu = RadialMenu().apply {
+            id = "mounts"
+            style = RadialMenu.Style.DIRECTIONAL
+            addSlot(RadialMenu.Slot("Mount", Binding.KEY_7))
+        }
+        val restored = RadialMenu.fromJSONObject(menu.toJSONObject())
+        assertEquals("mounts", restored.id)
+        assertEquals(RadialMenu.Style.DIRECTIONAL, restored.style)
+        assertEquals("Mount", restored.enabledSlots.single().label)
+    }
+
+    @Test
+    fun `empty quick directions keep the other skills at their configured angles`() {
+        val menu = RadialMenu().apply {
+            addSlot(RadialMenu.Slot("Up", Binding.KEY_1))
+            addSlot(RadialMenu.Slot())
+            addSlot(RadialMenu.Slot("Down", Binding.KEY_2))
+            addSlot(RadialMenu.Slot())
+        }
+        assertEquals(2, menu.selectionSlots.size)
+        menu.style = RadialMenu.Style.DIRECTIONAL
+        assertEquals(4, menu.selectionSlots.size)
+        assertEquals(Binding.NONE, menu.selectionSlots[1].binding)
+        assertEquals(Binding.KEY_2, menu.selectionSlots[2].binding)
+    }
+
+    @Test
     fun `legacy single binding still loads`() {
         val slot = RadialMenu.Slot.fromJSONObject(
             JSONObject()

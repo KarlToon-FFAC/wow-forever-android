@@ -1,0 +1,73 @@
+package app.gamenative.ui.screen.xserver
+
+import android.content.Context
+import android.view.View
+import android.widget.FrameLayout
+import androidx.test.core.app.ApplicationProvider
+import com.winlator.inputcontrols.Binding
+import com.winlator.inputcontrols.ControlsProfile
+import com.winlator.inputcontrols.RadialMenu
+import com.winlator.widget.InputControlsView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class RadialMenuCoordinatorTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val host = FrameLayout(context).apply { layout(0, 0, 1400, 1000) }
+    private val controls = mock<InputControlsView>()
+    private val profile = ControlsProfile(context, 1199).apply {
+        setRadialMenus(listOf(
+            RadialMenu().apply { addSlot(RadialMenu.Slot("Default", Binding.KEY_1)) },
+            RadialMenu().apply {
+                id = "mounts"
+                style = RadialMenu.Style.DIRECTIONAL
+                addSlot(RadialMenu.Slot("Mount", Binding.KEY_7))
+            },
+        ))
+    }
+    private val menu = RadialMenuCoordinator(
+        context, host, host, mock(), mock(), { "Test" }, { _, _ -> }, {}, {},
+    ).also {
+        whenever(controls.profile).thenReturn(profile)
+        it.bindInputControlsView(controls)
+    }
+
+    @Test
+    fun onlyTheOwningFingerCanCommitTheChosenMenu() {
+        assertFalse(menu.onRadialMenuTouchStart(3, 500f, 450f, "removed"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "mounts"))
+        assertFalse(menu.onRadialMenuTouchStart(4, 100f, 100f, RadialMenu.DEFAULT_ID))
+        menu.onRadialMenuTouchMove(3, 500f, 60f)
+        menu.onRadialMenuTouchEnd(4, true)
+        menu.onRadialMenuButtonStateChanged(false)
+        verify(controls, never()).handleInputEvent(Binding.KEY_7, true, 0f)
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).handleInputEvent(Binding.KEY_7, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+        menu.onRadialMenuInputCancelled()
+        verify(controls).handleInputEvent(Binding.KEY_7, false, 0f)
+    }
+
+    @Test
+    fun stationaryEdgeTapAndFocusLossBothCancel() {
+        assertTrue(menu.onRadialMenuTouchStart(3, 1f, 1f, RadialMenu.DEFAULT_ID))
+        menu.onRadialMenuTouchMove(3, 1f, 1f)
+        menu.onRadialMenuTouchEnd(3, true)
+        menu.onRadialMenuButtonStateChanged(true)
+        assertEquals(View.VISIBLE, host.getChildAt(0).visibility)
+        menu.onRadialMenuVectorChanged(1f, 0f)
+        menu.onRadialMenuInputCancelled()
+        menu.onRadialMenuButtonStateChanged(false)
+        assertEquals(View.GONE, host.getChildAt(0).visibility)
+        verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+    }
+}

@@ -22,7 +22,6 @@ import android.view.ViewGroup;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import android.util.SparseArray;
-import android.util.SparseBooleanArray;
 
 import androidx.compose.ui.input.pointer.PointerIcon;
 import androidx.core.graphics.ColorUtils;
@@ -33,6 +32,7 @@ import app.gamenative.data.ShooterModeConfig;
 import com.winlator.inputcontrols.Binding;
 import com.winlator.inputcontrols.BindingCombo;
 import com.winlator.inputcontrols.ControlElement;
+import com.winlator.inputcontrols.ControlLayer;
 import com.winlator.inputcontrols.ControlsProfile;
 import com.winlator.inputcontrols.ExternalController;
 import com.winlator.inputcontrols.ExternalControllerBinding;
@@ -59,16 +59,19 @@ public class InputControlsView extends View {
     public static final float DEFAULT_OVERLAY_OPACITY = 0.4f;
     private static final int SEQUENCE_PRESS_MS = 80;
     private boolean editMode = false;
+    private ControlLayer editorLayer = ControlLayer.BASE;
+    private final MomentaryControlLayers modeLayers = new MomentaryControlLayers();
+    private final SparseArray<ControlElement> modePointers = new SparseArray<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final ColorFilter colorFilter = new PorterDuffColorFilter(0xffffffff, PorterDuff.Mode.SRC_IN);
     private final Point cursor = new Point();
     private boolean readyToDraw = false;
     private boolean moveCursor = false;
-    private final Set<BindingCombo> activeSequenceCombos = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Object> activeSequenceOwners = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<Binding, Integer> activeSequenceBindings = new EnumMap<>(Binding.class);
     private final Map<Object, Binding> activeSequenceSources = new IdentityHashMap<>();
-    private int sequenceGeneration = 0;
+    private final Map<Object, Object> sequenceStepOwners = new IdentityHashMap<>();
     private int snappingSize;
     private float offsetX;
     private float offsetY;
@@ -102,8 +105,7 @@ public class InputControlsView extends View {
     private final SparseArray<PendingButtonLook> pendingButtonLooks = new SparseArray<>();
     // General look-through owns one movement-only pointer and quarantines background pointers.
     private final LookThroughPointerState lookThroughPointerState = new LookThroughPointerState();
-    // Pointers whose DOWN event was delivered to TouchpadView's normal gesture system.
-    private final SparseBooleanArray touchpadPointers = new SparseBooleanArray();
+    private final TouchpadPointerRouter touchpadPointers = new TouchpadPointerRouter();
     private final int lookThroughTouchSlop;
     // Right dynamic joystick (for gamepad_right_stick look type)
     private int rightJoystickPointerId = -1;
@@ -146,10 +148,11 @@ public class InputControlsView extends View {
     private int radialMenuTouchPointerId = MotionEvent.INVALID_POINTER_ID;
 
     public interface RadialMenuListener {
-        void onRadialMenuTouchStart(int pointerId, float x, float y);
+        boolean onRadialMenuTouchStart(int pointerId, float x, float y, String menuId);
         void onRadialMenuTouchMove(int pointerId, float x, float y);
         void onRadialMenuTouchEnd(int pointerId, boolean commit);
         void onRadialMenuButtonStateChanged(boolean isDown);
+        void onRadialMenuInputCancelled();
     }
 
     private static class PendingButtonLook {
@@ -206,9 +209,109 @@ public class InputControlsView extends View {
         invalidate(); // Trigger redraw to show/hide grid background immediately
     }
 
+    public ControlLayer getEditorLayer() {
+        return editorLayer;
+    }
+
+    public void setEditorLayer(ControlLayer layer) {
+        if (layer == null || layer == editorLayer) return;
+        editorLayer = layer;
+        if (editMode && selectedElement != null && !isInCurrentLayer(selectedElement)) selectElement(null);
+        invalidate();
+    }
+
+    private boolean isVisibleIn(ControlElement element, ControlLayer layer) {
+        ControlLayer elementLayer = element.getControlLayer();
+        return elementLayer == ControlLayer.SHARED || elementLayer == layer;
+    }
+
+    private boolean isInCurrentLayer(ControlElement element) {
+        return isVisibleIn(element, editMode ? editorLayer : modeLayers.active());
+    }
+
+    public boolean isModeShiftHeld(ControlElement element) {
+        return modePointers.indexOfValue(element) >= 0;
+    }
+
+    private void onLayerChanged(ControlLayer previous) {
+        ControlLayer current = modeLayers.active();
+        if (profile == null || current == previous) return;
+        for (ControlElement element : profile.getElements()) {
+            if (!isVisibleIn(element, previous) || isVisibleIn(element, current)) continue;
+            int pointer = element.getCurrentPointerId();
+            element.cancelForLayerChange();
+            if (pointer < 0) continue;
+            pendingButtonLooks.remove(pointer);
+            lookThroughPointerState.release(pointer);
+            if (pointer == lookPointerId) releaseShooterLook();
+            if (pointer == joystickPointerId) releaseShooterJoystick();
+            if (pointer == rightJoystickPointerId) releaseRightJoystick();
+        }
+        commitGamepadState();
+        invalidate();
+    }
+
+    public void onVolumeModeShiftSettingChanged() {
+        if (isVolumeModeShiftEnabled()) return;
+        ControlLayer previous = modeLayers.active();
+        modeLayers.releaseVolumeKeys();
+        onLayerChanged(previous);
+    }
+
+    public boolean handleVolumeModeShift(KeyEvent event, boolean gameplay) {
+        int code = event.getKeyCode();
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false;
+        long key = ((long)event.getDeviceId() << 32) | code;
+        ControlLayer previous = modeLayers.active();
+        boolean handled;
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            handled = modeLayers.volumeUp(key, event.getDownTime());
+        } else if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            boolean enabled = gameplay && !editMode && profile != null && showTouchscreenControls
+                    && isShown() && hasWindowFocus() && isVolumeModeShiftEnabled();
+            ControlLayer target = code == KeyEvent.KEYCODE_VOLUME_UP ? ControlLayer.A : ControlLayer.B;
+            handled = modeLayers.volumeDown(key, event.getDownTime(), event.getRepeatCount() > 0, enabled, target);
+        } else {
+            return false;
+        }
+        onLayerChanged(previous);
+        return handled;
+    }
+
+    private void resetModeHolds() {
+        ControlLayer previous = modeLayers.active();
+        modeLayers.clear();
+        modePointers.clear();
+        onLayerChanged(previous);
+    }
+
+    private boolean captureMenuOrMode(int pointerId, float x, float y) {
+        ControlElement menu = null;
+        for (ControlElement element : profile.getElements()) {
+            if (!isInCurrentLayer(element) || !element.containsPoint(x, y)) continue;
+            if (element.getType() == ControlElement.Type.MODE_SHIFT) {
+                ControlLayer previous = modeLayers.active();
+                modePointers.put(pointerId, element);
+                modeLayers.pressTouch(pointerId, element.getModeShiftTarget());
+                onLayerChanged(previous);
+                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                invalidate();
+                return true;
+            }
+            if (menu == null && element.isRadialMenuButton()) menu = element;
+        }
+        if (menu == null) return false;
+        if (!radialMenuTouchActive && menu.handleTouchDown(pointerId, x, y)) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        }
+        return true;
+    }
+
     private void cancelTouchRouting() {
+        resetModeHolds();
         cancelBindingSequences();
         if (radialMenuTouchActive) handleRadialMenuTouchUp(radialMenuTouchPointerId, false);
+        if (radialMenuListener != null) radialMenuListener.onRadialMenuInputCancelled();
         if (profile != null) {
             for (ControlElement element : profile.getElements()) element.cancelTouch();
         }
@@ -263,7 +366,7 @@ public class InputControlsView extends View {
             if (showTouchscreenControls) {
                 for (ControlElement element : profile.getElements()) {
                     // Hide STICK elements replaced by container shooter mode
-                    if (isStickHiddenByShooterMode(element)) continue;
+                    if (!isInCurrentLayer(element) || isStickHiddenByShooterMode(element)) continue;
                     element.draw(canvas);
                 }
             }
@@ -330,6 +433,7 @@ public class InputControlsView extends View {
     public synchronized boolean addElement() {
         if (editMode && profile != null) {
             ControlElement element = new ControlElement(this);
+            element.setControlLayer(editorLayer);
             // Calculate center position, snapped to grid
             int centerX = (int)Mathf.roundTo(getMaxWidth() * 0.5f, snappingSize);
             int centerY = (int)Mathf.roundTo(getMaxHeight() * 0.5f, snappingSize);
@@ -372,6 +476,18 @@ public class InputControlsView extends View {
             selectedElement.setSelected(true);
         }
         invalidate();
+    }
+
+    private boolean volumeModeShiftEnabled;
+
+    public boolean isVolumeModeShiftEnabled() {
+        return volumeModeShiftEnabled;
+    }
+
+    public void setVolumeModeShiftEnabled(boolean enabled) {
+        if (volumeModeShiftEnabled == enabled) return;
+        volumeModeShiftEnabled = enabled;
+        onVolumeModeShiftSettingChanged();
     }
 
     public synchronized ControlsProfile getProfile() {
@@ -449,6 +565,7 @@ public class InputControlsView extends View {
     }
 
     public void setShowTouchscreenControls(boolean showTouchscreenControls) {
+        if (!showTouchscreenControls && this.showTouchscreenControls) cancelTouchRouting();
         this.showTouchscreenControls = showTouchscreenControls;
     }
 
@@ -489,15 +606,29 @@ public class InputControlsView extends View {
     }
 
     public void setGyroOverlaySuppressed(boolean suppressed) {
+        if (suppressed) cancelTransientControls();
         gyroController.setOverlaySuppressed(suppressed);
     }
 
     public void setGyroGameplayActive(boolean active) {
+        if (!active) cancelTransientControls();
         gyroController.setGameplayActive(active);
     }
 
     public void setGyroForeground(boolean foreground) {
+        if (!foreground) cancelTransientControls();
         gyroController.setForeground(foreground);
+    }
+
+    private void cancelTransientControls() {
+        if (modeLayers.active() != ControlLayer.BASE || radialMenuTouchActive) cancelTouchRouting();
+        else if (radialMenuListener != null) radialMenuListener.onRadialMenuInputCancelled();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus) cancelTransientControls();
     }
 
     public int getPrimaryColor() {
@@ -511,7 +642,7 @@ public class InputControlsView extends View {
     private synchronized ControlElement intersectElement(float x, float y) {
         if (profile != null) {
             for (ControlElement element : profile.getElements()) {
-                if (element.containsPoint(x, y)) return element;
+                if (isInCurrentLayer(element) && !isStickHiddenByShooterMode(element) && element.containsPoint(x, y)) return element;
             }
         }
         return null;
@@ -665,6 +796,9 @@ public class InputControlsView extends View {
     }
 
     public void setRadialMenuListener(RadialMenuListener listener) {
+        if (radialMenuListener != listener && radialMenuTouchActive) {
+            handleRadialMenuTouchUp(radialMenuTouchPointerId, false);
+        }
         this.radialMenuListener = listener;
     }
 
@@ -672,10 +806,12 @@ public class InputControlsView extends View {
         if (showKeyboardCallback != null) showKeyboardCallback.run();
     }
 
-    public void handleRadialMenuTouchDown(int pointerId, float x, float y) {
-        radialMenuTouchActive = true;
-        radialMenuTouchPointerId = pointerId;
-        if (radialMenuListener != null) radialMenuListener.onRadialMenuTouchStart(pointerId, x, y);
+    public void handleRadialMenuTouchDown(int pointerId, float x, float y, String menuId) {
+        if (radialMenuTouchActive || radialMenuListener == null) return;
+        if (radialMenuListener.onRadialMenuTouchStart(pointerId, x, y, menuId)) {
+            radialMenuTouchActive = true;
+            radialMenuTouchPointerId = pointerId;
+        }
     }
 
     public void handleRadialMenuTouchMove(int pointerId, float x, float y) {
@@ -1254,7 +1390,8 @@ public class InputControlsView extends View {
 
         for (ControlElement element : profile.getElements()) {
             // Skip hidden sticks in container shooter mode
-            if (isStickHiddenByShooterMode(element)) continue;
+            if (!showTouchscreenControls || !isInCurrentLayer(element) || isStickHiddenByShooterMode(element)
+                    || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
             if (element.handleTouchDown(pointerId, x, y)) {
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 handled = true;
@@ -1435,6 +1572,8 @@ public class InputControlsView extends View {
                     float x = event.getX(actionIndex);
                     float y = event.getY(actionIndex);
 
+                    if (showTouchscreenControls && captureMenuOrMode(pointerId, x, y)) break;
+
                     // Shooter mode intercept (use containerShooterMode so toggle button is always reachable)
                     if ((shooterModeActive || containerShooterMode)
                             && handleShooterTouchDown(pointerId, x, y, !touchscreenMode)) {
@@ -1445,6 +1584,8 @@ public class InputControlsView extends View {
                     touchpadView.setPointerButtonRightEnabled(true);
                     boolean lookThroughCandidate = false;
                     for (ControlElement element : profile.getElements()) {
+                        if (!showTouchscreenControls || !isInCurrentLayer(element) || isStickHiddenByShooterMode(element)
+                                || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
                         if (element.handleTouchDown(pointerId, x, y)) {
                             performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                             handled = true;
@@ -1467,13 +1608,12 @@ public class InputControlsView extends View {
                                 pointerId,
                                 x,
                                 y,
-                                touchpadPointers.size() > 0
+                                touchpadPointers.hasPointers()
                         );
                     }
                     if (!handled) {
                         if (!lookThroughPointerState.isActive()) {
-                            touchpadPointers.put(pointerId, true);
-                            touchpadView.onTouchEvent(event);
+                            touchpadPointers.down(touchpadView, event);
                         }
                     }
                     break;
@@ -1512,9 +1652,7 @@ public class InputControlsView extends View {
                             }
                         }
                     }
-                    if (!(shooterModeActive || containerShooterModeRuntime) && touchpadPointers.size() > 0) {
-                        touchpadView.onTouchEvent(event);
-                    }
+                    if (!(shooterModeActive || containerShooterModeRuntime)) touchpadPointers.move(touchpadView, event);
                     break;
                 }
                 case MotionEvent.ACTION_UP:
@@ -1524,6 +1662,23 @@ public class InputControlsView extends View {
                         cancelTouchRouting();
                         handled = true;
                         break;
+                    }
+                    if (modePointers.get(pointerId) != null) {
+                        ControlLayer previous = modeLayers.active();
+                        modePointers.remove(pointerId);
+                        modeLayers.releaseTouch(pointerId);
+                        onLayerChanged(previous);
+                        invalidate();
+                        break;
+                    }
+                    if ((event.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
+                        // Android can reject just one pointer (e.g. palm detection) during a multi-touch stream.
+                        for (ControlElement element : profile.getElements()) {
+                            if (element.getCurrentPointerId() == pointerId) element.cancelTouch();
+                        }
+                    } else {
+                        // The final UP can carry a newer position than the last MOVE.
+                        handleRadialMenuTouchMove(pointerId, event.getX(actionIndex), event.getY(actionIndex));
                     }
                     // Shooter mode intercept
                     if (shooterModeActive || containerShooterModeRuntime) {
@@ -1545,9 +1700,8 @@ public class InputControlsView extends View {
                         }
                     }
                     for (ControlElement element : profile.getElements()) if (element.handleTouchUp(pointerId)) handled = true;
-                    if (touchpadPointers.get(pointerId)) touchpadView.onTouchEvent(event);
+                    touchpadPointers.up(touchpadView, event);
                     lookThroughPointerState.release(pointerId);
-                    touchpadPointers.delete(pointerId);
                     break;
             }
 
@@ -1598,10 +1752,10 @@ public class InputControlsView extends View {
         if (bindingCombo == null || bindingCombo.isEmpty()) return;
         if (bindingCombo.isSequence()) {
             if (isActionDown) {
-                if (activeSequenceCombos.add(bindingCombo)) performBindingSequence(bindingCombo, offset);
+                if (activeSequenceOwners.add(source)) performBindingSequence(bindingCombo, offset, source);
             }
             else {
-                activeSequenceCombos.remove(bindingCombo);
+                activeSequenceOwners.remove(source);
             }
             return;
         }
@@ -1619,22 +1773,22 @@ public class InputControlsView extends View {
         }
     }
 
-    private void performBindingSequence(BindingCombo bindingCombo, float offset) {
-        final int generation = sequenceGeneration;
+    private void performBindingSequence(BindingCombo bindingCombo, float offset, Object owner) {
         final int pressDurationMs = Math.min(
                 SEQUENCE_PRESS_MS,
                 Math.max(1, bindingCombo.getSequenceDelayMs() - 1));
         long delay = 0;
         for (Binding binding : bindingCombo.getBindings()) {
             final Object sequenceSource = new Object();
+            sequenceStepOwners.put(sequenceSource, owner);
             postDelayed(() -> {
-                if (generation != sequenceGeneration) return;
+                if (!sequenceStepOwners.containsKey(sequenceSource)) return;
                 handleInputEvent(binding, true, offset, sequenceSource);
                 activeSequenceBindings.merge(binding, 1, Integer::sum);
                 activeSequenceSources.put(sequenceSource, binding);
                 commitGamepadStateIfNeeded(binding);
                 postDelayed(() -> {
-                    if (generation != sequenceGeneration) return;
+                    if (sequenceStepOwners.remove(sequenceSource) == null) return;
                     releaseActiveSequenceBinding(binding, sequenceSource);
                 }, pressDurationMs);
             }, delay);
@@ -1658,9 +1812,22 @@ public class InputControlsView extends View {
         commitGamepadStateIfNeeded(binding);
     }
 
+    public void cancelBindingSequenceForSource(Object owner) {
+        activeSequenceOwners.remove(owner);
+        java.util.Iterator<Map.Entry<Object, Object>> steps = sequenceStepOwners.entrySet().iterator();
+        while (steps.hasNext()) {
+            Map.Entry<Object, Object> entry = steps.next();
+            if (entry.getValue() != owner) continue;
+            Object step = entry.getKey();
+            steps.remove();
+            Binding pressed = activeSequenceSources.get(step);
+            if (pressed != null) releaseActiveSequenceBinding(pressed, step);
+        }
+    }
+
     private void cancelBindingSequences() {
-        sequenceGeneration++;
-        activeSequenceCombos.clear();
+        activeSequenceOwners.clear();
+        sequenceStepOwners.clear();
         if (activeSequenceBindings.isEmpty()) {
             activeSequenceSources.clear();
             return;

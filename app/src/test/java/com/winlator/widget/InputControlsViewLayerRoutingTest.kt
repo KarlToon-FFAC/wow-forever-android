@@ -1,0 +1,199 @@
+package com.winlator.widget
+
+import android.content.Context
+import android.view.KeyEvent
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.test.core.app.ApplicationProvider
+import com.winlator.inputcontrols.Binding
+import com.winlator.inputcontrols.ControlElement
+import com.winlator.inputcontrols.ControlLayer
+import com.winlator.inputcontrols.ControlsProfile
+import com.winlator.inputcontrols.ExternalController
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class InputControlsViewLayerRoutingTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val view = object : InputControlsView(context) {
+        override fun getSnappingSize() = 10
+        override fun isShown() = true
+        override fun hasWindowFocus() = true
+    }.apply { touchpadView = mockk(relaxed = true) }
+    private val profile = ControlsProfile(context, 1)
+    private val fingers = mutableListOf<Pair<Int, Float>>()
+    private var eventTime = 1L
+
+    private fun element(x: Int, layer: ControlLayer, type: ControlElement.Type = ControlElement.Type.BUTTON) =
+        ControlElement(view).apply {
+            setType(type)
+            setX(x)
+            setY(100)
+            controlLayer = layer
+            profile.addElement(this)
+        }
+
+    private fun down(id: Int, x: Float) {
+        fingers.add(id to x)
+        event(if (fingers.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN, fingers.lastIndex)
+    }
+
+    private fun up(id: Int) {
+        val index = fingers.indexOfFirst { it.first == id }
+        event(if (fingers.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, index)
+        fingers.removeAt(index)
+    }
+
+    private fun event(action: Int, index: Int) {
+        val properties = fingers.map { (id, _) ->
+            MotionEvent.PointerProperties().apply {
+                this.id = id
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }.toTypedArray()
+        val coords = fingers.map { (_, x) ->
+            MotionEvent.PointerCoords().apply {
+                this.x = x
+                y = 100f
+            }
+        }.toTypedArray()
+        val event = MotionEvent.obtain(
+            1L, ++eventTime, action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), fingers.size,
+            properties, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+        )
+        try {
+            view.onTouchEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    @Test
+    fun releasingModeWhileSkillIsHeldReleasesOnlyThatSkillAndPreservesStick() {
+        val stick = element(100, ControlLayer.SHARED, ControlElement.Type.STICK)
+        element(250, ControlLayer.SHARED, ControlElement.Type.MODE_SHIFT)
+        element(400, ControlLayer.BASE).setBindingAt(0, Binding.GAMEPAD_BUTTON_A)
+        element(400, ControlLayer.A).setBindingAt(0, Binding.GAMEPAD_BUTTON_B)
+        view.setProfile(profile)
+
+        down(0, 145f)
+        val move = profile.gamepadState.thumbLX
+        assertTrue(move > 0f)
+        down(1, 400f)
+        assertTrue(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_A.toInt()))
+        down(2, 250f)
+        assertFalse(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_A.toInt()))
+        assertFalse(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_B.toInt()))
+        up(1)
+        down(1, 400f)
+        assertTrue(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_B.toInt()))
+        up(2)
+        assertFalse(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_B.toInt()))
+        assertFalse(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_A.toInt()))
+        assertEquals(0, stick.currentPointerId)
+        assertEquals(move, profile.gamepadState.thumbLX, 0f)
+        up(1)
+        up(0)
+        assertEquals(0f, profile.gamepadState.thumbLX, 0f)
+    }
+
+    @Test
+    fun modifierAndBackgroundFingersHaveIndependentGestureStreams() {
+        element(250, ControlLayer.SHARED, ControlElement.Type.MODE_SHIFT)
+        view.setProfile(profile)
+        data class Sample(val action: Int, val ids: List<Int>, val xs: List<Float>, val downTime: Long)
+        val samples = mutableListOf<Sample>()
+        val touchpad = view.touchpadView
+        every { touchpad.isTouchscreenMode } returns true
+        every { touchpad.onTouchEvent(any()) } answers {
+            val e = firstArg<MotionEvent>()
+            val indices = 0 until e.pointerCount
+            samples += Sample(e.action, indices.map { e.getPointerId(it) }, indices.map { e.getX(it) }, e.downTime)
+            true
+        }
+
+        down(4, 250f)
+        down(7, 600f)
+        val firstBackgroundDown = eventTime
+        event(MotionEvent.ACTION_MOVE, 0)
+        down(12, 700f)
+        event(MotionEvent.ACTION_MOVE, 0)
+        up(7)
+        up(4)
+        event(MotionEvent.ACTION_MOVE, 0)
+        up(12)
+
+        val begin = MotionEvent.ACTION_DOWN
+        val move = MotionEvent.ACTION_MOVE
+        val secondDown = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        assertEquals(listOf(
+            Sample(begin, listOf(0), listOf(600f), firstBackgroundDown),
+            Sample(move, listOf(0), listOf(600f), firstBackgroundDown),
+            Sample(secondDown, listOf(0, 1), listOf(600f, 700f), firstBackgroundDown),
+            Sample(move, listOf(0, 1), listOf(600f, 700f), firstBackgroundDown),
+            Sample(MotionEvent.ACTION_POINTER_UP, listOf(0, 1), listOf(600f, 700f), firstBackgroundDown),
+            Sample(move, listOf(1), listOf(700f), firstBackgroundDown),
+            Sample(MotionEvent.ACTION_UP, listOf(1), listOf(700f), firstBackgroundDown),
+        ), samples)
+    }
+
+    @Test
+    fun hardwareSwitchCanBeDisabledWithoutBreakingVirtualModeOrClaimingNewVolumePresses() {
+        element(250, ControlLayer.SHARED, ControlElement.Type.MODE_SHIFT)
+        element(400, ControlLayer.A).setBindingAt(0, Binding.GAMEPAD_BUTTON_A)
+        element(400, ControlLayer.B).setBindingAt(0, Binding.GAMEPAD_BUTTON_B)
+        view.setProfile(profile)
+
+        fun volume(action: Int, downTime: Long, repeat: Int = 0, gameplay: Boolean = true) =
+            view.handleVolumeModeShift(KeyEvent(downTime, downTime + repeat, action, KeyEvent.KEYCODE_VOLUME_DOWN, repeat), gameplay)
+
+        assertFalse(volume(KeyEvent.ACTION_DOWN, 1))
+        assertFalse(volume(KeyEvent.ACTION_UP, 1))
+        view.setVolumeModeShiftEnabled(true)
+        down(0, 250f)
+        assertTrue(volume(KeyEvent.ACTION_DOWN, 2))
+        down(1, 400f)
+        assertTrue(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_B.toInt()))
+        view.setVolumeModeShiftEnabled(false)
+        assertFalse(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_B.toInt()))
+        assertTrue(volume(KeyEvent.ACTION_DOWN, 2, repeat = 1, gameplay = false))
+        assertTrue(volume(KeyEvent.ACTION_UP, 2, gameplay = false))
+        up(1)
+        down(1, 400f)
+        assertTrue(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_A.toInt()))
+        assertFalse(volume(KeyEvent.ACTION_DOWN, 3))
+        assertFalse(volume(KeyEvent.ACTION_UP, 3))
+        up(1)
+        up(0)
+    }
+
+    @Test
+    fun hidingOpenWheelCancelsItsOwnerEvenWhenAnotherButtonOverlaps() {
+        element(250, ControlLayer.SHARED, ControlElement.Type.MODE_SHIFT)
+        element(400, ControlLayer.A).setBindingAt(0, Binding.GAMEPAD_BUTTON_B)
+        element(400, ControlLayer.A).apply {
+            radialMenuId = "spells"
+            setBindingAt(0, Binding.OPEN_RADIAL_MENU)
+        }
+        val listener = mockk<InputControlsView.RadialMenuListener>(relaxed = true)
+        every { listener.onRadialMenuTouchStart(1, any(), any(), "spells") } returns true
+        view.setRadialMenuListener(listener)
+        view.setProfile(profile)
+
+        down(0, 250f)
+        down(1, 400f)
+        assertFalse(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_B.toInt()))
+        up(0)
+        up(1)
+        verify(exactly = 1) { listener.onRadialMenuTouchEnd(1, false) }
+        verify(exactly = 0) { listener.onRadialMenuTouchEnd(any(), true) }
+    }
+}

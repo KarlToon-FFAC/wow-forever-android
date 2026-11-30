@@ -16,8 +16,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,8 +49,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.gamenative.R
 import app.gamenative.ui.component.NoExtractOutlinedTextField
+import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import com.alorma.compose.settings.ui.SettingsMenuLink
@@ -55,6 +61,7 @@ import com.winlator.inputcontrols.Binding
 import com.winlator.inputcontrols.BindingCombo
 import com.winlator.inputcontrols.ControlsProfile
 import com.winlator.inputcontrols.RadialMenu
+import java.util.UUID
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,7 +71,117 @@ fun RadialMenuSettingsContent(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
-    val menu = remember(profile) { profile.defaultRadialMenu }
+    var menus by remember(profile) { mutableStateOf(profile.radialMenus.toList()) }
+    var editing by remember(profile) { mutableStateOf<RadialMenu?>(null) }
+    var deleting by remember(profile) { mutableStateOf<RadialMenu?>(null) }
+    val newMenuName = stringResource(R.string.radial_menu_new_name, menus.size + 1)
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text(stringResource(R.string.radial_menu_settings_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, stringResource(R.string.close))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        profile.setRadialMenus(menus)
+                        profile.save()
+                        onSave()
+                    }) {
+                        Icon(Icons.Default.Check, stringResource(R.string.save))
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+            menus.forEachIndexed { index, menu ->
+                SettingsMenuLink(
+                    colors = settingsTileColors(),
+                    title = { Text(menu.name) },
+                    subtitle = {
+                        Text(if (index == 0) stringResource(R.string.radial_menu_default_hint)
+                            else stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size))
+                    },
+                    action = {
+                        if (index > 0) IconButton(onClick = { deleting = menu }) {
+                            Icon(Icons.Default.Delete, stringResource(R.string.delete))
+                        }
+                    },
+                    onClick = { editing = menu },
+                )
+            }
+            TextButton(onClick = { editing = newRadialMenu(newMenuName) }) {
+                Icon(Icons.Default.Add, null)
+                Text(stringResource(R.string.radial_menu_create))
+            }
+        }
+    }
+
+    editing?.let { menu ->
+        RadialMenuEditorDialog(
+            menu = menu,
+            onDismiss = { editing = null },
+            onSave = { updated ->
+                menus = replaceRadialMenu(menus, updated)
+                editing = null
+            },
+        )
+    }
+    deleting?.let { menu ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.radial_menu_delete_title, menu.name)) },
+            text = { Text(stringResource(R.string.radial_menu_delete_hint)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    menus = menus.filterNot { it.id == menu.id }
+                    deleting = null
+                }) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+internal fun newRadialMenu(name: String): RadialMenu = RadialMenu().apply {
+    id = UUID.randomUUID().toString()
+    this.name = name
+    repeat(4) { addSlot(RadialMenu.Slot()) }
+}
+
+internal fun replaceRadialMenu(menus: List<RadialMenu>, menu: RadialMenu): List<RadialMenu> =
+    if (menus.any { it.id == menu.id }) menus.map { if (it.id == menu.id) menu else it }
+    else menus + menu
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RadialMenuEditorDialog(
+    menu: RadialMenu,
+    onDismiss: () -> Unit,
+    onSave: (RadialMenu) -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
+    ) {
+        RadialMenuEditor(menu, onDismiss, onSave)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RadialMenuEditor(
+    menu: RadialMenu,
+    onDismiss: () -> Unit,
+    onSave: (RadialMenu) -> Unit,
+) {
+    var menuName by remember(menu) { mutableStateOf(menu.name) }
+    var menuStyle by remember(menu) { mutableStateOf(menu.style) }
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
     var slotCount by remember {
         mutableIntStateOf(initialSlots.size.coerceIn(1, RadialMenu.MAX_SLOTS))
@@ -100,14 +217,13 @@ fun RadialMenuSettingsContent(
     fun saveMenu() {
         val nextMenu = RadialMenu().apply {
             id = menu.id
-            name = menu.name
+            name = menuName.trim()
+            style = menuStyle
         }
         for (index in 0 until slotCount) {
             nextMenu.addSlot(RadialMenu.Slot(labels[index], bindings[index]))
         }
-        profile.defaultRadialMenu = nextMenu
-        profile.save()
-        onSave()
+        onSave(nextMenu)
     }
 
     Scaffold(
@@ -127,7 +243,7 @@ fun RadialMenuSettingsContent(
                     }
                 },
                 actions = {
-                    IconButton(onClick = ::saveMenu) {
+                    IconButton(onClick = ::saveMenu, enabled = menuName.isNotBlank()) {
                         Icon(Icons.Default.Check, contentDescription = stringResource(R.string.save))
                     }
                 },
@@ -140,6 +256,26 @@ fun RadialMenuSettingsContent(
                 .padding(padding)
                 .verticalScroll(rememberScrollState()),
         ) {
+            NoExtractOutlinedTextField(
+                value = menuName,
+                onValueChange = { menuName = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                label = { Text(stringResource(R.string.name)) },
+                singleLine = true,
+            )
+            val styles = RadialMenu.Style.values()
+            SettingsListDropdown(
+                colors = settingsTileColors(),
+                title = { Text(stringResource(R.string.radial_menu_style)) },
+                value = styles.indexOf(menuStyle),
+                items = styles.map {
+                    stringResource(when (it) {
+                        RadialMenu.Style.WHEEL -> R.string.radial_menu_style_wheel
+                        RadialMenu.Style.DIRECTIONAL -> R.string.radial_menu_style_directional
+                    })
+                },
+                onItemSelected = { menuStyle = styles[it] },
+            )
             SectionHeader(text = stringResource(R.string.radial_menu_slot_count))
             SlotCountSetting(
                 slotCount = slotCount,

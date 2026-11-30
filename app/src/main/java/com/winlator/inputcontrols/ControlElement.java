@@ -38,7 +38,7 @@ public class ControlElement {
     public static final float DEFAULT_BUTTON_STROKE_SCALE = 1.0f;
     public static final boolean DEFAULT_LOOK_THROUGH = false;
     public enum Type {
-        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE;
+        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT;
 
         public static String[] names() {
             Type[] types = values();
@@ -74,6 +74,8 @@ public class ControlElement {
     }
     private final InputControlsView inputControlsView;
     private Type type = Type.BUTTON;
+    private ControlLayer controlLayer = ControlLayer.SHARED;
+    private ControlLayer modeShiftTarget = ControlLayer.A;
     private Shape shape = Shape.CIRCLE;
     private BindingCombo[] bindings = {BindingCombo.none(), BindingCombo.none(), BindingCombo.none(), BindingCombo.none()};
     private Object[] bindingSources = createBindingSources(bindings.length);
@@ -89,6 +91,7 @@ public class ControlElement {
     private boolean[] states = new boolean[4];
     private boolean[] gamepadAxisActive = new boolean[4];
     private boolean radialMenuTouchActive = false;
+    private String radialMenuId = RadialMenu.DEFAULT_ID;
     private boolean boundingBoxNeedsUpdate = true;
     private String text = "";
     private byte iconId;
@@ -161,6 +164,26 @@ public class ControlElement {
         if (type != Type.SHOOTER_MODE) iconId = 0;
         range = null;
         boundingBoxNeedsUpdate = true;
+    }
+
+    public ControlLayer getControlLayer() {
+        return type == Type.MODE_SHIFT ? ControlLayer.SHARED : controlLayer;
+    }
+
+    public void setControlLayer(ControlLayer layer) {
+        controlLayer = layer != null ? layer : ControlLayer.SHARED;
+    }
+
+    public ControlLayer getModeShiftTarget() {
+        return modeShiftTarget;
+    }
+
+    public void setModeShiftTarget(ControlLayer target) {
+        modeShiftTarget = target == ControlLayer.B ? ControlLayer.B : ControlLayer.A;
+    }
+
+    public int getCurrentPointerId() {
+        return currentPointerId;
     }
 
     public Type getType() {
@@ -274,7 +297,7 @@ public class ControlElement {
             }
             else inputControlsView.handleInputEvent(binding, isActionDown);
         }
-        else if (bindingCombo.contains(Binding.GYRO_MODIFIER)) {
+        else if (bindingCombo.isSequence() || bindingCombo.contains(Binding.GYRO_MODIFIER)) {
             inputControlsView.handleInputEvent(bindingCombo, isActionDown, 0f, bindingSources[index]);
         }
         else inputControlsView.handleInputEvent(bindingCombo, isActionDown);
@@ -289,7 +312,7 @@ public class ControlElement {
             }
             else inputControlsView.handleInputEvent(binding, isActionDown, offset);
         }
-        else if (bindingCombo.contains(Binding.GYRO_MODIFIER)) {
+        else if (bindingCombo.isSequence() || bindingCombo.contains(Binding.GYRO_MODIFIER)) {
             inputControlsView.handleInputEvent(bindingCombo, isActionDown, offset, bindingSources[index]);
         }
         else inputControlsView.handleInputEvent(bindingCombo, isActionDown, offset);
@@ -538,6 +561,7 @@ public class ControlElement {
         int halfHeight = 0;
 
         switch (type) {
+            case MODE_SHIFT:
             case BUTTON:
                 switch (shape) {
                     case RECT:
@@ -594,6 +618,11 @@ public class ControlElement {
     private String getDisplayText() {
         if (text != null && !text.isEmpty()) {
             return text;
+        }
+        else if (type == Type.MODE_SHIFT) return modeShiftTarget.name();
+        else if (isRadialMenuButton() && inputControlsView.getProfile() != null) {
+            RadialMenu menu = inputControlsView.getProfile().getRadialMenu(radialMenuId);
+            return menu != null ? menu.getName() : "—";
         }
         else {
             BindingCombo bindingCombo = getBindingComboAt(0);
@@ -828,7 +857,7 @@ public class ControlElement {
         boolean showGyroState = !inputControlsView.isEditMode()
                 && inputControlsView.isGyroEnabled() && isGyroModifierControl();
         boolean gyroActive = showGyroState && inputControlsView.isGyroActive();
-        boolean active = selected || (showGyroState ? (gyroActive || currentPointerId != -1) : currentPointerId != -1);
+        boolean active = selected || (type == Type.MODE_SHIFT && inputControlsView.isModeShiftHeld(this)) || (showGyroState ? (gyroActive || currentPointerId != -1) : currentPointerId != -1);
         boolean editSelected = selected && inputControlsView.isEditMode();
         int normalColor = getAppearanceDrawColor(false);
         int activeColor = editSelected ? getEditorSelectionDrawColor() : getAppearanceDrawColor(true);
@@ -844,6 +873,7 @@ public class ControlElement {
         Rect boundingBox = getBoundingBox();
 
         switch (type) {
+            case MODE_SHIFT:
             case BUTTON: {
                 float cx = boundingBox.centerX();
                 float cy = boundingBox.centerY();
@@ -1144,6 +1174,8 @@ public class ControlElement {
             JSONObject elementJSONObject = new JSONObject();
             elementJSONObject.put("type", type.name());
             elementJSONObject.put("shape", shape.name());
+            if (getControlLayer() != ControlLayer.SHARED) elementJSONObject.put("controlLayer", controlLayer.name());
+            if (type == Type.MODE_SHIFT) elementJSONObject.put("modeShiftTarget", modeShiftTarget.name());
 
             JSONArray bindingsJSONArray = new JSONArray();
             for (BindingCombo binding : bindings) bindingsJSONArray.put(binding.toJsonValue());
@@ -1155,6 +1187,7 @@ public class ControlElement {
             elementJSONObject.put("toggleSwitch", toggleSwitch);
             elementJSONObject.put("text", text);
             elementJSONObject.put("iconId", iconId);
+            if (!RadialMenu.DEFAULT_ID.equals(radialMenuId)) elementJSONObject.put("radialMenuId", radialMenuId);
 
             if (type == Type.RANGE_BUTTON && range != null) {
                 elementJSONObject.put("range", range.name());
@@ -1218,7 +1251,15 @@ public class ControlElement {
         return toggleSwitch && !isGyroModifierControl();
     }
 
-    private boolean isRadialMenuButton() {
+    public String getRadialMenuId() {
+        return radialMenuId;
+    }
+
+    public void setRadialMenuId(String menuId) {
+        radialMenuId = menuId == null || menuId.isEmpty() ? RadialMenu.DEFAULT_ID : menuId;
+    }
+
+    public boolean isRadialMenuButton() {
         return type == Type.BUTTON &&
                 (getBindingComboAt(0).contains(Binding.OPEN_RADIAL_MENU) ||
                         getBindingComboAt(1).contains(Binding.OPEN_RADIAL_MENU));
@@ -1235,7 +1276,7 @@ public class ControlElement {
             if (getBindingComboAt(i).contains(Binding.OPEN_RADIAL_MENU) && directionalStates[i]) {
                 releaseActiveDirectionalStates();
                 radialMenuTouchActive = true;
-                inputControlsView.handleRadialMenuTouchDown(pointerId, x, y);
+                inputControlsView.handleRadialMenuTouchDown(pointerId, x, y, radialMenuId);
                 inputControlsView.invalidate();
                 return true;
             }
@@ -1265,7 +1306,7 @@ public class ControlElement {
             inputControlsView.invalidate();
             if (type == Type.BUTTON) {
                 if (isRadialMenuButton()) {
-                    inputControlsView.handleRadialMenuTouchDown(pointerId, x, y);
+                    inputControlsView.handleRadialMenuTouchDown(pointerId, x, y, radialMenuId);
                     inputControlsView.invalidate();
                     return true;
                 }
@@ -1539,6 +1580,23 @@ public class ControlElement {
             return true;
         }
         return false;
+    }
+
+    /** Layer changes also release actions that remain latched after the finger was lifted. */
+    public void cancelForLayerChange() {
+        boolean latched = type == Type.BUTTON && selected && (usesToggleSwitch() || isKeepButtonPressedAfterMinTime());
+        boolean willReleaseOnCancel = currentPointerActivatedButtonBindings;
+        cancelTouch();
+        if (latched) {
+            selected = false;
+            if (!willReleaseOnCancel) {
+                handleBindingInputEvent(0, false);
+                handleBindingInputEvent(1, false);
+            }
+        }
+        for (int i = 0; i < bindings.length; i++) {
+            if (bindings[i].isSequence()) inputControlsView.cancelBindingSequenceForSource(bindingSources[i]);
+        }
     }
 
     public boolean cancelTouch() {

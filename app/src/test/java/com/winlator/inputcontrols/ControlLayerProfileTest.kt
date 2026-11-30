@@ -1,0 +1,47 @@
+package com.winlator.inputcontrols
+
+import android.content.Context
+import com.winlator.widget.InputControlsView
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ControlLayerProfileTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    @Test
+    fun oldSharedControlsAndNewLayerAssignmentsSurviveSavingAndLoading() {
+        val context = mock<Context>()
+        whenever(context.filesDir).thenReturn(temp.root)
+        val view = mock<InputControlsView>()
+        whenever(view.maxWidth).thenReturn(800)
+        whenever(view.maxHeight).thenReturn(400)
+        val source = ControlsProfile(context, 1).apply { name = "Layers" }
+        source.addElement(ControlElement(view))
+        source.addElement(ControlElement(view).apply { controlLayer = ControlLayer.A })
+        source.addElement(ControlElement(view).apply {
+            type = ControlElement.Type.MODE_SHIFT
+            modeShiftTarget = ControlLayer.B
+        })
+        source.save()
+        val file = ControlsProfile.getProfileFile(context, 1)
+        val data = JSONObject(file.readText())
+        // The first control uses the old format and has no layer metadata.
+        data.getJSONArray("elements").getJSONObject(0).remove("controlLayer")
+        file.writeText(data.toString())
+
+        val restored = ControlsProfile(context, 1)
+        restored.loadElements(view)
+        assertEquals(listOf(ControlLayer.SHARED, ControlLayer.A, ControlLayer.SHARED), restored.elements.map { it.controlLayer })
+        assertEquals(ControlElement.Type.MODE_SHIFT, restored.elements[2].type)
+        assertEquals(ControlLayer.B, restored.elements[2].modeShiftTarget)
+    }
+}

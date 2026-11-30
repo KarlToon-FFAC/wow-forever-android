@@ -350,7 +350,7 @@ class ControlElementDPadRemapTest {
         doAnswer { invocation ->
             states += invocation.getArgument<Boolean>(1)
             null
-        }.whenever(view).handleInputEvent(any<BindingCombo>(), any(), any())
+        }.whenever(view).handleInputEvent(any<BindingCombo>(), any(), any(), any())
         val element = ControlElement(view).apply {
             setType(ControlElement.Type.STICK)
             setX(100)
@@ -389,7 +389,7 @@ class ControlElementDPadRemapTest {
         doAnswer { invocation ->
             states += invocation.getArgument<Boolean>(1)
             null
-        }.whenever(view).handleInputEvent(any<BindingCombo>(), any(), any())
+        }.whenever(view).handleInputEvent(any<BindingCombo>(), any(), any(), any())
         val element = ControlElement(view).apply {
             setType(ControlElement.Type.TRACKPAD)
             setX(100)

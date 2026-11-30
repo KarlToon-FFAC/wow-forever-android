@@ -100,6 +100,7 @@ import app.gamenative.externaldisplay.SwapInputOverlayView
 import app.gamenative.ui.component.LsfgQuickMenuState
 import app.gamenative.ui.component.PerformanceQuickMenuState
 import app.gamenative.ui.component.QuickMenu
+import app.gamenative.ui.component.dialog.labelResource
 import app.gamenative.ui.component.QuickMenuAction
 import app.gamenative.ui.component.parseBooleanExtra
 import app.gamenative.ui.component.parsePositiveFpsLimit
@@ -147,6 +148,7 @@ import com.winlator.core.envvars.EnvVarRedaction
 import com.winlator.core.envvars.EnvVars
 import com.winlator.fexcore.FEXCoreManager
 import com.winlator.fexcore.FEXCorePreset
+import com.winlator.inputcontrols.ControlLayer
 import com.winlator.inputcontrols.ControllerManager
 import com.winlator.inputcontrols.ControlsProfile
 import com.winlator.inputcontrols.ExternalController
@@ -1487,7 +1489,12 @@ fun XServerScreen(
                 !keepPausedForEditor
         // logD("onKeyEvent(${it.event.device.sources})\n\tisGamepad: $isGamepad\n\tisKeyboard: $isKeyboard\n\t${it.event}")
 
-        if (waitingForManualResume) {
+        if (it.event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || it.event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val gameplay = !waitingForManualResume && !PluviaApp.isOverlayPaused && !showQuickMenu && !keepPausedForEditor && !showElementEditor &&
+                !isEditMode && !showPhysicalControllerDialog && !showTouchGestureDialog && !showShooterModeDialog &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            PluviaApp.inputControlsView?.handleVolumeModeShift(it.event, gameplay) == true
+        } else if (waitingForManualResume) {
             when (it.event.keyCode) {
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_BUTTON_A,
@@ -2329,6 +2336,7 @@ fun XServerScreen(
                 // Configure InputControlsView
                 setXServer(xServerView.getxServer())
                 setTouchpadView(PluviaApp.touchpadView)
+                setVolumeModeShiftEnabled(container.isVolumeModeShiftEnabled)
                 setGyroSettings(GyroSettings.fromContainer(container))
                 setGyroOverlaySuppressed(gyroOverlaySuppressed)
 
@@ -2969,7 +2977,7 @@ private fun ManualResumeOverlay(onResume: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun EditModeToolbar(
     onAdd: () -> Unit,
@@ -2979,6 +2987,9 @@ private fun EditModeToolbar(
     onClose: () -> Unit,
     onDuplicate: (Int) -> Unit
 ) {
+    val controlsView = PluviaApp.inputControlsView
+    var layerPickerOpen by remember { mutableStateOf(false) }
+    var previewLayer by remember(controlsView) { mutableStateOf(controlsView?.editorLayer ?: ControlLayer.BASE) }
     var duplicateProfileOpen by remember { mutableStateOf(false) }
     var toolbarOffsetX by remember { mutableStateOf(0f) }
     var toolbarOffsetY by remember { mutableStateOf(0f) }
@@ -2999,7 +3010,7 @@ private fun EditModeToolbar(
                 }
             }
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier
                 .wrapContentSize()
                 .background(
@@ -3008,15 +3019,26 @@ private fun EditModeToolbar(
                 )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Drag handle indicator
-            Icon(
-                imageVector = Icons.Default.Menu,
-                contentDescription = "Drag to move",
-                tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f),
-                modifier = Modifier.padding(end = 4.dp)
-            )
+            Box {
+                TextButton(onClick = { layerPickerOpen = true }, enabled = controlsView != null) {
+                    Icon(Icons.Default.Layers, stringResource(R.string.control_layer_preview),
+                        tint = androidx.compose.ui.graphics.Color.White)
+                    Text(stringResource(previewLayer.labelResource()), color = androidx.compose.ui.graphics.Color.White)
+                }
+                DropdownMenu(expanded = layerPickerOpen, onDismissRequest = { layerPickerOpen = false }) {
+                    ControlLayer.values().forEach { layer ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(layer.labelResource())) },
+                            onClick = {
+                                controlsView?.editorLayer = layer
+                                previewLayer = layer
+                                layerPickerOpen = false
+                            },
+                        )
+                    }
+                }
+            }
 
             // Add button
             TextButton(onClick = onAdd) {

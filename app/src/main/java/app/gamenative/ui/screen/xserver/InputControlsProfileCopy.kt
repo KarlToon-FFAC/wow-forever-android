@@ -13,7 +13,7 @@ internal fun copyInputControlsProfileElements(
     sourceProfile.loadElements(view)
     targetProfile.elements.toList().forEach(targetProfile::removeElement)
     sourceProfile.elements.forEach { targetProfile.addElement(it.copyForView(view)) }
-    targetProfile.setDefaultRadialMenu(sourceProfile.defaultRadialMenu.deepCopy())
+    targetProfile.setRadialMenus(sourceProfile.radialMenus.map { it.deepCopy() })
     view.onControlsProfileContentChanged(true)
     view.invalidate()
 }
@@ -24,6 +24,8 @@ private fun RadialMenu.deepCopy(): RadialMenu {
 
 private fun ControlElement.copyForView(view: InputControlsView) = ControlElement(view).also { newElement ->
     newElement.setType(type)
+    newElement.controlLayer = controlLayer
+    newElement.modeShiftTarget = modeShiftTarget
     newElement.setShape(shape)
     newElement.setX(x.toInt())
     newElement.setY(y.toInt())
@@ -32,6 +34,7 @@ private fun ControlElement.copyForView(view: InputControlsView) = ControlElement
     newElement.setIconId(iconId.toInt())
     newElement.setToggleSwitch(isToggleSwitch)
     newElement.copyButtonAppearanceFrom(this)
+    newElement.radialMenuId = radialMenuId
 
     if (type == ControlElement.Type.RANGE_BUTTON) {
         newElement.setRange(range)

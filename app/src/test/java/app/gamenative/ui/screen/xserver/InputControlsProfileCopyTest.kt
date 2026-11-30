@@ -2,6 +2,7 @@ package app.gamenative.ui.screen.xserver
 
 import com.winlator.inputcontrols.Binding
 import com.winlator.inputcontrols.ControlElement
+import com.winlator.inputcontrols.ControlLayer
 import com.winlator.inputcontrols.ControlsProfile
 import com.winlator.inputcontrols.RadialMenu
 import com.winlator.widget.InputControlsView
@@ -23,17 +24,23 @@ class InputControlsProfileCopyTest {
             setType(ControlElement.Type.BUTTON)
             setX(24)
             setY(48)
-            text = "Jump"
-            setBinding(Binding.KEY_SPACE)
+            controlLayer = ControlLayer.B
+            text = "Utility"
+            radialMenuId = "utility"
+            setBindingAt(0, Binding.OPEN_RADIAL_MENU)
         }
         val oldTargetElement = ControlElement(view).apply {
             setType(ControlElement.Type.BUTTON)
             setBinding(Binding.KEY_E)
         }
-        val sourceRadialMenu = RadialMenu.createDefault()
+        val sourceMenus = listOf(RadialMenu.createDefault(), RadialMenu().apply {
+            id = "utility"
+            style = RadialMenu.Style.DIRECTIONAL
+            addSlot(RadialMenu.Slot("Mount", Binding.KEY_7))
+        })
         `when`(source.elements).thenReturn(arrayListOf(sourceElement))
         `when`(target.elements).thenReturn(arrayListOf(oldTargetElement))
-        `when`(source.defaultRadialMenu).thenReturn(sourceRadialMenu)
+        `when`(source.radialMenus).thenReturn(sourceMenus)
 
         copyInputControlsProfileElements(source, target, view)
 
@@ -48,10 +55,16 @@ class InputControlsProfileCopyTest {
         assertEquals(sourceElement.text, copiedElement.text)
         assertEquals(sourceElement.getBindingComboAt(0), copiedElement.getBindingComboAt(0))
 
-        val radialMenuCaptor = argumentCaptor<RadialMenu>()
-        verify(target).setDefaultRadialMenu(radialMenuCaptor.capture())
-        assertNotSame(sourceRadialMenu, radialMenuCaptor.firstValue)
-        assertEquals(sourceRadialMenu.toJSONObject().toString(), radialMenuCaptor.firstValue.toJSONObject().toString())
+        assertEquals(ControlLayer.B, copiedElement.controlLayer)
+        assertEquals(sourceElement.radialMenuId, copiedElement.radialMenuId)
+        val radialMenuCaptor = argumentCaptor<List<RadialMenu>>()
+        verify(target).setRadialMenus(radialMenuCaptor.capture())
+        val copiedMenus = radialMenuCaptor.firstValue
+        assertEquals(sourceMenus.size, copiedMenus.size)
+        for ((sourceMenu, copiedMenu) in sourceMenus.zip(copiedMenus)) {
+            assertNotSame(sourceMenu, copiedMenu)
+            assertEquals(sourceMenu.toJSONObject().toString(), copiedMenu.toJSONObject().toString())
+        }
         verify(view).onControlsProfileContentChanged(true)
         verify(view).invalidate()
     }

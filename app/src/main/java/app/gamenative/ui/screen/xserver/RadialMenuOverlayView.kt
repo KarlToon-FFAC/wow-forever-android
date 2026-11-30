@@ -15,11 +15,6 @@ import kotlin.math.min
 import kotlin.math.sin
 
 internal class RadialMenuOverlayView(context: Context) : View(context) {
-    interface Listener {
-        fun onPointerPosition(x: Float, y: Float)
-        fun onPointerRelease(commit: Boolean)
-    }
-
     private val density = resources.displayMetrics.density
     val radiusPx: Float = 132f * density
     val innerRadiusPx: Float = 38f * density
@@ -36,8 +31,13 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
     }
 
-    var listener: Listener? = null
+    var onMenuTouch: ((MotionEvent) -> Boolean)? = null
+    fun displayRadius(style: RadialMenu.Style) = if (style == RadialMenu.Style.DIRECTIONAL) 58f * density else radiusPx
+    fun deadZone(style: RadialMenu.Style) = if (style == RadialMenu.Style.DIRECTIONAL) 18f * density else innerRadiusPx
+
     private var menu: RadialMenu? = null
+    var slots: List<RadialMenu.Slot> = emptyList()
+        private set
     private var centerX = 0f
     private var centerY = 0f
     private var selectedIndex = -1
@@ -54,6 +54,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
 
     fun show(menu: RadialMenu, x: Float, y: Float) {
         this.menu = menu
+        slots = menu.selectionSlots
         centerX = x
         centerY = y
         selectedIndex = -1
@@ -65,6 +66,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     fun hide() {
         visibility = GONE
         menu = null
+        slots = emptyList()
         selectedIndex = -1
         invalidate()
     }
@@ -84,30 +86,20 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         invalidate()
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (visibility != VISIBLE) return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN,
-            MotionEvent.ACTION_MOVE,
-            -> listener?.onPointerPosition(event.x, event.y)
-            MotionEvent.ACTION_UP -> {
-                listener?.onPointerPosition(event.x, event.y)
-                listener?.onPointerRelease(true)
-            }
-            MotionEvent.ACTION_CANCEL -> listener?.onPointerRelease(false)
-        }
-        return true
-    }
+    override fun onTouchEvent(event: MotionEvent): Boolean = visibility == VISIBLE && onMenuTouch?.invoke(event) == true
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val slots = menu?.enabledSlots.orEmpty()
+        val currentMenu = menu ?: return
         if (visibility != VISIBLE || slots.isEmpty()) return
+        if (currentMenu.style == RadialMenu.Style.DIRECTIONAL) {
+            drawDirectional(canvas, slots)
+            return
+        }
 
-        val count = slots.size
-        val sweep = 360f / count
-        val clampedCenterX = clampCenterAxis(centerX, width.toFloat())
-        val clampedCenterY = clampCenterAxis(centerY, height.toFloat())
+        val sweep = 360f / slots.size
+        val clampedCenterX = centerX
+        val clampedCenterY = centerY
         arcBounds.set(
             clampedCenterX - radiusPx,
             clampedCenterY - radiusPx,
@@ -213,9 +205,28 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         }
     }
 
-    private fun clampCenterAxis(value: Float, size: Float): Float {
-        val margin = radiusPx + 8f * density
-        return if (size <= margin * 2f) size * 0.5f else value.coerceIn(margin, size - margin)
+    private fun drawDirectional(canvas: Canvas, slots: List<RadialMenu.Slot>) {
+        val radius = displayRadius(RadialMenu.Style.DIRECTIONAL)
+        fillPaint.color = Color.argb(190, 24, 24, 24)
+        canvas.drawCircle(centerX, centerY, radius, fillPaint)
+        val sweep = 360f / slots.size
+        val inset = 4f * density
+        arcBounds.set(centerX - radius + inset, centerY - radius + inset, centerX + radius - inset, centerY + radius - inset)
+        for (i in slots.indices) {
+            val active = i == selectedIndex
+            strokePaint.color = when {
+                active -> readableTextColor(secondaryColor)
+                slots[i].isEnabled -> scaledAlphaColor(primaryColor, 0.75f)
+                else -> scaledAlphaColor(primaryColor, 0.2f)
+            }
+            strokePaint.strokeWidth = (if (active) 5f else 2f) * density
+            canvas.drawArc(arcBounds, -90f + (i - 0.5f) * sweep + 3f, sweep - 6f, false, strokePaint)
+        }
+        textPaint.color = Color.WHITE
+        textPaint.textSize = textSizePx
+        textPaint.isFakeBoldText = selectedIndex >= 0
+        val label = slots.getOrNull(selectedIndex)?.displayLabel ?: centerLabel
+        canvas.drawText(fitLabel(label, radius * 1.65f), centerX, centeredTextBaseline(centerY, textPaint), textPaint)
     }
 
     private fun scaledAlphaColor(color: Int, factor: Float): Int {

@@ -696,4 +696,6 @@
     <string name="gyro_degrees_per_second_value">%1$.1f°/s</string>
     <string name="gyro_milliseconds_value">%1$d ms</string>
     <string name="reset_gyro_settings">Reset gyro settings</string>
+    <string name="volume_mode_shift_toggle">Use volume keys to switch layers</string>
+    <string name="volume_mode_shift_description">Hold Volume Up for layer A or Volume Down for B. Turn off to adjust system volume.</string>
 </resources>

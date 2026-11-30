@@ -1119,6 +1119,14 @@ public class Container {
     }
 
     // Shooter mode
+    public boolean isVolumeModeShiftEnabled() {
+        return Boolean.parseBoolean(getExtra("volumeModeShiftEnabled", "false"));
+    }
+
+    public void setVolumeModeShiftEnabled(boolean enabled) {
+        putExtra("volumeModeShiftEnabled", Boolean.toString(enabled));
+    }
+
     public boolean isShooterMode() {
         return shooterMode;
     }

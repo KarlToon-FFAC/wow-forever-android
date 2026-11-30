@@ -7,6 +7,7 @@ import android.graphics.PointF
 import android.graphics.drawable.ColorDrawable
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.FrameLayout
@@ -27,7 +28,6 @@ import com.winlator.widget.InputControlsView
 import com.winlator.widget.TouchpadView
 import com.winlator.xserver.XServer
 import timber.log.Timber
-import kotlin.math.atan2
 import kotlin.math.sqrt
 
 class RadialMenuCoordinator(
@@ -73,15 +73,13 @@ class RadialMenuCoordinator(
         }
     }
 
-    private val overlayView = RadialMenuOverlayView(context).apply {
-        listener = object : RadialMenuOverlayView.Listener {
-            override fun onPointerPosition(x: Float, y: Float) {
-                updateSelection(PointF(x, y))
-            }
+    private enum class Opener { CONTROL, CONTROLLER, GESTURE }
 
-            override fun onPointerRelease(commit: Boolean) {
-                close(commit)
-            }
+    private val overlayView = RadialMenuOverlayView(context).apply {
+        onMenuTouch = { event ->
+            // A wheel opened by a screen button shares this surface with other controls.
+            // Returning false lets Android route new fingers to their own touch targets.
+            opener != Opener.CONTROL && onHostTouchEvent(event)
         }
     }
 
@@ -90,7 +88,10 @@ class RadialMenuCoordinator(
     private var touchpadView: TouchpadView? = null
     private var physicalControllerHandler: PhysicalControllerHandler? = null
     private var settingsDialog: Dialog? = null
-    private var inputControlSelectionActive = false
+    private var opener: Opener? = null
+    private var openMenu: RadialMenu? = null
+    private val touchOrigin = PointF()
+    private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
     private val wheelCenter = PointF()
     private val activeDispatchedBindings = mutableListOf<Binding>()
@@ -107,8 +108,7 @@ class RadialMenuCoordinator(
     }
 
     fun detach() {
-        close(commit = false)
-        cancelBindingDispatches()
+        onRadialMenuInputCancelled()
         inputControlsView?.setRadialMenuListener(null)
         touchpadView?.setOpenRadialMenuCallback(null)
         settingsDialog?.dismiss()
@@ -119,7 +119,7 @@ class RadialMenuCoordinator(
     }
 
     fun bindInputControlsView(view: InputControlsView?) {
-        cancelBindingDispatches()
+        onRadialMenuInputCancelled()
         inputControlsView?.setRadialMenuListener(null)
         inputControlsView = view
         view?.let { overlayView.setControlsStyle(it.primaryColor, it.secondaryColor) }
@@ -130,7 +130,10 @@ class RadialMenuCoordinator(
         touchpadView?.setOpenRadialMenuCallback(null)
         touchpadView = view
         view?.setOpenRadialMenuCallback { x, y ->
-            view.post { openFromGesture(view, x, y) }
+            val generation = bindingDispatchGeneration
+            view.post {
+                if (touchpadView === view && generation == bindingDispatchGeneration) openFromGesture(view, x, y)
+            }
         }
     }
 
@@ -139,8 +142,13 @@ class RadialMenuCoordinator(
     }
 
     fun setProfile(profile: ControlsProfile?) {
-        cancelBindingDispatches()
+        onRadialMenuInputCancelled()
         activeControlsProfile = profile
+    }
+
+    override fun onRadialMenuInputCancelled() {
+        close(commit = false)
+        cancelBindingDispatches()
     }
 
     fun showSettingsDialog(): Boolean {
@@ -240,26 +248,21 @@ class RadialMenuCoordinator(
         }
     }
 
-    override fun onRadialMenuTouchStart(pointerId: Int, x: Float, y: Float) {
-        inputControlsView?.let { view ->
-            inputControlSelectionActive = true
-            activeTouchPointerId = pointerId
-            openAt(pointFromView(view, x, y))
-        }
+    override fun onRadialMenuTouchStart(pointerId: Int, x: Float, y: Float, menuId: String): Boolean {
+        val view = inputControlsView ?: return false
+        val menu = activeProfile()?.getRadialMenu(menuId) ?: return false
+        if (!openAt(pointFromView(view, x, y), menu, Opener.CONTROL)) return false
+        activeTouchPointerId = pointerId
+        return true
     }
 
     override fun onRadialMenuTouchMove(pointerId: Int, x: Float, y: Float) {
-        if (pointerId != activeTouchPointerId) return
-        inputControlsView?.let { view ->
-            updateSelection(pointFromView(view, x, y))
-        }
+        if (opener != Opener.CONTROL || pointerId != activeTouchPointerId) return
+        inputControlsView?.let { updateSelection(pointFromView(it, x, y)) }
     }
 
     override fun onRadialMenuTouchEnd(pointerId: Int, commit: Boolean) {
-        if (pointerId != activeTouchPointerId) return
-        inputControlSelectionActive = false
-        activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
-        close(commit)
+        if (opener == Opener.CONTROL && pointerId == activeTouchPointerId) close(commit)
     }
 
     override fun onRadialMenuButtonStateChanged(isDown: Boolean) {
@@ -267,11 +270,11 @@ class RadialMenuCoordinator(
     }
 
     fun onRadialMenuButtonStateChanged(isDown: Boolean, commit: Boolean) {
-        if (isDown) openCentered() else close(commit)
+        if (isDown) openCentered() else if (opener == Opener.CONTROLLER) close(commit)
     }
 
     fun onRadialMenuVectorChanged(x: Float, y: Float) {
-        if (!isVisible()) return
+        if (opener != Opener.CONTROLLER) return
         val magnitude = sqrt(x * x + y * y)
         if (magnitude < 0.25f) {
             overlayView.setSelectedIndex(-1)
@@ -286,38 +289,28 @@ class RadialMenuCoordinator(
     }
 
     fun onHostTouchEvent(event: MotionEvent): Boolean {
-        if (!isVisible()) return false
-
+        if (opener == null || opener == Opener.CONTROL) return false
         return when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN,
-            MotionEvent.ACTION_POINTER_DOWN,
-            -> {
-                if (inputControlSelectionActive) {
-                    false
-                } else if (activeTouchPointerId == MotionEvent.INVALID_POINTER_ID ||
-                    event.findPointerIndex(activeTouchPointerId) < 0
-                ) {
-                    claimHostPointer(event, event.actionIndex)
-                    true
-                } else {
-                    false
-                }
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (activeTouchPointerId != MotionEvent.INVALID_POINTER_ID) return false
+                claimHostPointer(event, event.actionIndex)
+                true
             }
             MotionEvent.ACTION_MOVE -> {
-                val pointerIndex = event.findPointerIndex(activeTouchPointerId).takeIf { it >= 0 } ?: return false
-                updateSelection(pointFromEventPointer(event, pointerIndex))
-                !inputControlSelectionActive
+                val index = event.findPointerIndex(activeTouchPointerId)
+                if (index < 0) return false
+                updateSelection(pointFromEventPointer(event, index))
+                // Other fingers may still be driving the joystick or camera.
+                event.pointerCount == 1
             }
-            MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_POINTER_UP,
-            -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 if (event.getPointerId(event.actionIndex) != activeTouchPointerId) return false
                 updateSelection(pointFromEventPointer(event, event.actionIndex))
-                if (!inputControlSelectionActive) close(commit = true)
-                false
+                close(commit = true)
+                true
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (!inputControlSelectionActive) close(commit = false)
+                close(commit = false)
                 false
             }
             else -> false
@@ -354,8 +347,7 @@ class RadialMenuCoordinator(
     }
 
     private fun applyProfile(profile: ControlsProfile?) {
-        cancelBindingDispatches()
-        activeControlsProfile = profile
+        setProfile(profile)
         if (profile != null) {
             if (inputControlsView?.profile != null) {
                 inputControlsView?.setProfile(profile)
@@ -374,60 +366,54 @@ class RadialMenuCoordinator(
         return profile ?: manager.getProfile(0) ?: manager.getProfiles(false).firstOrNull()
     }
 
-    private fun activeMenu(): RadialMenu? {
-        return activeProfile()?.defaultRadialMenu
-    }
-
     private fun openCentered() {
-        inputControlSelectionActive = false
-        activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
+        val menu = activeProfile()?.defaultRadialMenu ?: return
         val width = host.width.takeIf { it > 0 } ?: anchor.width.takeIf { it > 0 }
             ?: context.resources.displayMetrics.widthPixels
         val height = host.height.takeIf { it > 0 } ?: anchor.height.takeIf { it > 0 }
             ?: context.resources.displayMetrics.heightPixels
-        openAt(PointF(width * 0.5f, height * 0.5f))
+        openAt(PointF(width * 0.5f, height * 0.5f), menu, Opener.CONTROLLER)
     }
 
     private fun openFromGesture(sourceView: View, x: Float, y: Float) {
-        inputControlSelectionActive = false
-        activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
-        openAt(pointFromView(sourceView, x, y))
+        val menu = activeProfile()?.defaultRadialMenu ?: return
+        openAt(pointFromView(sourceView, x, y), menu, Opener.GESTURE)
     }
 
-    private fun openAt(point: PointF) {
-        val menu = activeMenu() ?: return
-        if (menu.enabledSlots.isEmpty()) return
+    private fun openAt(point: PointF, menu: RadialMenu, source: Opener): Boolean {
+        if (openMenu != null || menu.enabledSlots.isEmpty()) return false
         inputControlsView?.let { overlayView.setControlsStyle(it.primaryColor, it.secondaryColor) }
-        val center = clampCenter(point)
-        wheelCenter.set(center.x, center.y)
+        openMenu = menu
+        opener = source
+        touchOrigin.set(point)
+        val center = clampCenter(point, menu.style)
+        wheelCenter.set(center)
         overlayView.show(menu, center.x, center.y)
+        return true
     }
 
     private fun close(commit: Boolean) {
-        if (!isVisible()) {
-            activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
-            inputControlSelectionActive = false
-            return
-        }
-        val slots = activeMenu()?.enabledSlots.orEmpty()
-        val selectedIndex = overlayView.selectedIndex()
-        val selectedBinding = if (commit && selectedIndex in slots.indices) {
-            slots[selectedIndex].bindingCombo
-        } else {
-            BindingCombo.none()
-        }
+        if (openMenu == null) return
+        val slot = overlayView.slots.getOrNull(overlayView.selectedIndex())
         overlayView.hide()
+        openMenu = null
+        opener = null
         activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
-        inputControlSelectionActive = false
-        if (!selectedBinding.isEmpty) dispatchBinding(selectedBinding)
+        if (commit && slot != null) dispatchBinding(slot.bindingCombo)
     }
 
     private fun updateSelection(point: PointF) {
-        if (!isVisible()) return
-        overlayView.setSelectedIndex(slotIndexAt(point))
+        val menu = openMenu ?: return
+        val touchControl = opener == Opener.CONTROL
+        val dx = point.x - touchOrigin.x
+        val dy = point.y - touchOrigin.y
+        val origin = if (touchControl && menu.style == RadialMenu.Style.DIRECTIONAL) touchOrigin else wheelCenter
+        // Near an edge the wheel is drawn inward. Tapping its launcher must still cancel.
+        val index = if (touchControl && dx * dx + dy * dy <= tapSlop * tapSlop) -1 else radialSlotIndex(
+            point.x - origin.x, point.y - origin.y, overlayView.deadZone(menu.style), overlayView.slots.size,
+        )
+        overlayView.setSelectedIndex(if (overlayView.slots.getOrNull(index)?.isEnabled == true) index else -1)
     }
-
-    private fun isVisible(): Boolean = overlayView.visibility == View.VISIBLE
 
     private fun pointFromView(sourceView: View, x: Float, y: Float): PointF {
         val sourceLocation = IntArray(2)
@@ -457,30 +443,16 @@ class RadialMenuCoordinator(
         )
     }
 
-    private fun clampCenter(point: PointF): PointF {
+    private fun clampCenter(point: PointF, style: RadialMenu.Style): PointF {
         val width = host.width.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.widthPixels.toFloat()
         val height = host.height.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.heightPixels.toFloat()
-        val margin = overlayView.radiusPx + 8f * context.resources.displayMetrics.density
+        val margin = overlayView.displayRadius(style) + 8f * context.resources.displayMetrics.density
         fun clampAxis(value: Float, size: Float): Float {
             return if (size <= margin * 2f) size * 0.5f else value.coerceIn(margin, size - margin)
         }
         return PointF(clampAxis(point.x, width), clampAxis(point.y, height))
-    }
-
-    private fun slotIndexAt(point: PointF): Int {
-        val slots = activeMenu()?.enabledSlots.orEmpty()
-        if (slots.isEmpty()) return -1
-        val dx = point.x - wheelCenter.x
-        val dy = point.y - wheelCenter.y
-        val distance = sqrt(dx * dx + dy * dy)
-        if (distance < overlayView.innerRadiusPx) return -1
-
-        val sweep = 360f / slots.size
-        val angle = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
-        val normalized = (angle + 90f + 360f) % 360f
-        return (((normalized + sweep / 2f) / sweep).toInt() % slots.size)
     }
 
     private fun dispatchBinding(bindingCombo: BindingCombo) {
@@ -494,6 +466,7 @@ class RadialMenuCoordinator(
 
         val generation = bindingDispatchGeneration
         for (binding in bindingCombo.bindings) {
+            if (generation != bindingDispatchGeneration) return
             pressDispatchedBinding(binding)
         }
         host.postDelayed({
@@ -519,10 +492,10 @@ class RadialMenuCoordinator(
     }
 
     private fun pressDispatchedBinding(binding: Binding) {
-        applyBinding(binding, true, bindingOffset(binding))
         if (binding != Binding.OPEN_NAVIGATION_MENU && binding != Binding.SHOW_KEYBOARD) {
             activeDispatchedBindings.add(binding)
         }
+        applyBinding(binding, true, bindingOffset(binding))
     }
 
     private fun releaseDispatchedBinding(binding: Binding) {
@@ -531,10 +504,10 @@ class RadialMenuCoordinator(
 
     private fun cancelBindingDispatches() {
         bindingDispatchGeneration++
-        activeDispatchedBindings.asReversed().forEach { binding ->
+        while (activeDispatchedBindings.isNotEmpty()) {
+            val binding = activeDispatchedBindings.removeAt(activeDispatchedBindings.lastIndex)
             applyBinding(binding, false, 0f)
         }
-        activeDispatchedBindings.clear()
     }
 
     private fun bindingOffset(binding: Binding): Float {

@@ -51,6 +51,27 @@ class ControlElementCancellationTest {
     }
 
     @Test
+    fun `hiding a layer releases an already latched button exactly once`() {
+        val view = mockk<InputControlsView>(relaxed = true)
+        every { view.snappingSize } returns 10
+        val element = ControlElement(view).apply {
+            setX(50)
+            setY(50)
+            setBindingAt(0, Binding.KEY_A)
+            setToggleSwitch(true)
+        }
+        assertTrue(element.handleTouchDown(8, 50f, 50f))
+        assertTrue(element.handleTouchUp(8))
+        assertTrue(element.isSelected)
+        element.cancelForLayerChange()
+        element.cancelForLayerChange()
+
+        assertFalse(element.isSelected)
+        verify(exactly = 1) { view.handleInputEvent(Binding.KEY_A, true) }
+        verify(exactly = 1) { view.handleInputEvent(Binding.KEY_A, false) }
+    }
+
+    @Test
     fun `cancelling a held multi-action button releases the entire combo`() {
         val view = mockk<InputControlsView>(relaxed = true)
         every { view.snappingSize } returns 10

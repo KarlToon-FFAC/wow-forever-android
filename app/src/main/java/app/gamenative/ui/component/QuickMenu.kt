@@ -825,6 +825,7 @@ fun QuickMenu(
                                                     else null,
                                                 )
                                             }
+                                            container?.let { VolumeModeShiftToggle(it) }
                                         }
                                     }
 
@@ -1928,6 +1929,23 @@ private fun QuickMenuAdjustmentButton(
             color = if (isAdjustmentLocked) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun VolumeModeShiftToggle(container: Container) {
+    var enabled by remember(container) { mutableStateOf(container.isVolumeModeShiftEnabled) }
+    QuickMenuToggleRow(
+        title = stringResource(R.string.volume_mode_shift_toggle),
+        subtitle = stringResource(R.string.volume_mode_shift_description),
+        enabled = enabled,
+        accentColor = PluviaTheme.colors.accentPurple,
+        onToggle = {
+            enabled = !enabled
+            container.isVolumeModeShiftEnabled = enabled
+            PluviaApp.inputControlsView?.setVolumeModeShiftEnabled(enabled)
+            container.saveData()
+        },
+    )
 }
 
 @Composable

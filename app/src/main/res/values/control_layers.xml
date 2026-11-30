@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_layer">Show on layer</string>
+    <string name="control_layer_preview">Preview control layer</string>
+    <string name="control_layer_shared">Shared</string>
+    <string name="control_layer_base">Base</string>
+    <string name="control_layer_a">Layer A</string>
+    <string name="control_layer_b">Layer B</string>
+    <string name="mode_shift_button">Hold to change layer</string>
+    <string name="mode_shift_target">Layer while held</string>
+    <string name="mode_shift_target_hint">This button is available on every layer. Release it to return.</string>
+    <string name="radial_menu_use_button">Use as menu button</string>
+    <string name="radial_menu_create">New menu</string>
+    <string name="radial_menu_new_name">Menu %1$d</string>
+    <string name="radial_menu_edit_selected">Edit selected menu</string>
+    <string name="radial_menu_missing">Menu removed · Choose a menu</string>
+    <string name="radial_menu_default_hint">Default for gestures, controllers, and existing menu buttons</string>
+    <string name="radial_menu_delete_title">Delete %1$s?</string>
+    <string name="radial_menu_delete_hint">Buttons assigned to this menu will need a new menu.</string>
+    <string name="radial_menu_style">Menu style</string>
+    <string name="radial_menu_style_wheel">Wheel · Slide to a labeled sector</string>
+    <string name="radial_menu_style_directional">Directional · Slide toward a shortcut</string>
+</resources>

@@ -12,6 +12,9 @@ public class RadialMenu {
     public static final int MAX_SLOTS = 12;
     public static final String DEFAULT_ID = "default";
 
+    public enum Style { WHEEL, DIRECTIONAL }
+
+    private Style style = Style.WHEEL;
     private String id = DEFAULT_ID;
     private String name = "Radial Menu";
     private final ArrayList<Slot> slots = new ArrayList<>();
@@ -102,6 +105,14 @@ public class RadialMenu {
         return menu;
     }
 
+    public Style getStyle() {
+        return style;
+    }
+
+    public void setStyle(Style style) {
+        this.style = style != null ? style : Style.WHEEL;
+    }
+
     public String getId() {
         return id;
     }
@@ -130,6 +141,11 @@ public class RadialMenu {
         return enabled;
     }
 
+    public List<Slot> getSelectionSlots() {
+        // A blank flick direction stays in place, preserving the other learned directions.
+        return style == Style.DIRECTIONAL ? getSlots() : getEnabledSlots();
+    }
+
     public void addSlot(Slot slot) {
         if (slot != null && slots.size() < MAX_SLOTS) slots.add(slot);
     }
@@ -139,6 +155,7 @@ public class RadialMenu {
             JSONObject object = new JSONObject();
             object.put("id", id);
             object.put("name", name);
+            if (style != Style.WHEEL) object.put("style", style.name());
 
             JSONArray slotsJson = new JSONArray();
             for (Slot slot : slots) slotsJson.put(slot.toJSONObject());
@@ -155,6 +172,7 @@ public class RadialMenu {
         if (object == null) return menu;
 
         menu.setId(object.optString("id", DEFAULT_ID));
+        if (Style.DIRECTIONAL.name().equals(object.optString("style"))) menu.setStyle(Style.DIRECTIONAL);
         menu.setName(object.optString("name", "Radial Menu"));
         JSONArray slotsJson = object.optJSONArray("slots");
         if (slotsJson != null) {
