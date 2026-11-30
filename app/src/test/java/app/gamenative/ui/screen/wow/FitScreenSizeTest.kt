@@ -37,6 +37,15 @@ class FitScreenSizeTest {
     }
 
     @Test
+    fun portraitCompatibilityModes() {
+        assertEquals("1920x1080", fitScreenSize("1920x1080", 1080, 2400, true, PortraitCanvas.WIDE))
+        assertEquals("1280x720", fitScreenSize("1280x720", 1080, 2400, true, PortraitCanvas.WIDE))
+        assertEquals("1080x1080", fitScreenSize("1920x1080", 1080, 2400, true, PortraitCanvas.NATIVE))
+        assertEquals("1080x1080", fitScreenSize("1280x720", 2400, 1080, true, PortraitCanvas.NATIVE))
+        assertEquals("2146x966", fitScreenSize("1920x1080", 1080, 2400, false, PortraitCanvas.WIDE))
+    }
+
+    @Test
     fun unknownWindow_keepsBaseSize() {
         assertEquals("1280x720", fitScreenSize("1280x720", 0, 0))
     }

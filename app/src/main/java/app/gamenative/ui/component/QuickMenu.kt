@@ -310,6 +310,7 @@ fun QuickMenu(
     renderer: VulkanRenderer? = null,
     glRenderer: GLRenderer? = null,
     container: Container? = null,
+    displaySizes: String = "",
     wineProcesses: List<ProcessInfo> = emptyList(),
     isWineProcessesLoading: Boolean = false,
     onToolsVisibilityChanged: (Boolean) -> Unit = {},
@@ -768,6 +769,7 @@ fun QuickMenu(
 
                                     QuickMenuTab.TOOLS -> {
                                         ToolsQuickMenuTab(
+                                            displaySizes = displaySizes,
                                             processes = wineProcesses,
                                             isLoadingProcesses = isWineProcessesLoading,
                                             onEndProcess = onEndWineProcess,
@@ -890,6 +892,7 @@ fun QuickMenu(
 
 @Composable
 private fun ToolsQuickMenuTab(
+    displaySizes: String,
     processes: List<ProcessInfo>,
     isLoadingProcesses: Boolean,
     onEndProcess: (ProcessInfo) -> Unit,
@@ -905,6 +908,10 @@ private fun ToolsQuickMenuTab(
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (displaySizes.isNotBlank()) {
+            QuickMenuSectionHeader(title = "显示尺寸（像素）")
+            Text(displaySizes, modifier = Modifier.padding(horizontal = 16.dp))
+        }
         QuickMenuSectionHeader(
             title = if (isLoadingProcesses) {
                 stringResource(R.string.main_loading)

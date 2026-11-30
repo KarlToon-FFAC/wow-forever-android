@@ -118,6 +118,9 @@ fun WoWForeverScreen(
     var showAddonManager by remember { mutableStateOf(false) }
     var addonRefreshKey by remember { mutableStateOf(0) }
     var region by remember(gamePath, files) { mutableStateOf(GameRegion.current(context, gamePath)) }
+    var canvas by remember {
+        mutableStateOf(PortraitCanvas.entries.firstOrNull { it.name == prefs(context).getString("portrait_canvas", null) } ?: PortraitCanvas.FIT)
+    }
     var zoomSurface by remember { mutableStateOf(isPortraitZoomEnabled(context)) }
     var portrait by remember { mutableStateOf(prefs(context).getBoolean("portrait_controls", true)) }
     var resolution by remember { mutableStateOf(RenderResolution.current(context, gpu.screenSize)) }
@@ -242,7 +245,7 @@ fun WoWForeverScreen(
 
         launchJob = scope.launch {
             try {
-                val screenSize = fitScreenSizeToWindow(context, resolution.size, portrait)
+                val screenSize = fitScreenSizeToWindow(context, resolution.size, portrait, canvas)
                 val effective = withContext(Dispatchers.IO) {
                     DriverCatalog.resolveForLaunch(context, gpu.family)
                 }
@@ -568,7 +571,7 @@ fun WoWForeverScreen(
                             versionStatus = null
                             checkVersionStatus()
                         }
-                        OptionMenu("Resolution: ${resolution.label}", Icons.Default.AspectRatio, RenderResolution.entries, resolution, { it.label }, !isLaunching) {
+                        OptionMenu(if (portrait && canvas == PortraitCanvas.NATIVE) "Resolution: 原生" else "Resolution: ${resolution.label}", Icons.Default.AspectRatio, RenderResolution.entries, resolution, { it.label }, !isLaunching && !(portrait && canvas == PortraitCanvas.NATIVE)) {
                             RenderResolution.save(context, it)
                             resolution = it
                         }
@@ -584,6 +587,13 @@ fun WoWForeverScreen(
                     }
 
                     if (portrait) {
+                        OptionMenu(
+                            "画布：${canvas.label}", Icons.Default.AspectRatio, PortraitCanvas.entries,
+                            canvas, { it.label }, !isLaunching,
+                        ) {
+                            canvas = it
+                            prefs(context).edit().putString("portrait_canvas", it.name).apply()
+                        }
                         OptionMenu(
                             if (zoomSurface) "画面：双指缩放" else "画面：首版直显",
                             Icons.Default.AspectRatio, listOf(false, true), zoomSurface,
@@ -1414,20 +1424,30 @@ private data class GpuProfile(val screenSize: String, val label: String, val fam
  * non-16:9 screens (e.g. a foldable's near-square inner display) instead of being letterboxed.
  * The pixel count stays the same as [baseSize], so GPU cost matches the 16:9 default.
  */
-private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean): String {
+internal enum class PortraitCanvas(val label: String) {
+    FIT("适配上半屏"), NATIVE("上半屏原生像素"), WIDE("标准宽屏 16:9")
+}
+
+private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean, canvas: PortraitCanvas): String {
     val (windowWidth, windowHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds.let { it.width() to it.height() }
     } else {
         context.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
     }
-    return fitScreenSize(baseSize, windowWidth, windowHeight, portrait)
+    return fitScreenSize(baseSize, windowWidth, windowHeight, portrait, canvas)
 }
 
-internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int, portrait: Boolean = false): String {
+internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int, portrait: Boolean = false, canvas: PortraitCanvas = PortraitCanvas.FIT): String {
+    if (portrait && canvas == PortraitCanvas.WIDE) return baseSize
     if (windowWidth <= 0 || windowHeight <= 0) return baseSize
     val (baseWidth, baseHeight) = baseSize.split("x").map { it.toInt() }
     val longSide = maxOf(windowWidth, windowHeight).toFloat()
     val shortSide = minOf(windowWidth, windowHeight).toFloat()
+    if (portrait && canvas == PortraitCanvas.NATIVE) {
+        val width = (shortSide / 2).roundToInt() * 2
+        val height = (longSide * 0.45f / 2).roundToInt() * 2
+        return "${width.coerceAtLeast(2)}x${height.coerceAtLeast(2)}"
+    }
     val aspect = if (portrait) shortSide / (longSide * 0.45f) else longSide / shortSide
     val height = sqrt(baseWidth * baseHeight / aspect)
     val width = height * aspect

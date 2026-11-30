@@ -568,6 +568,7 @@ fun XServerScreen(
     // so the second copy would close the menu the first one just opened.
     var quickMenuOpenedAt by remember { mutableStateOf(0L) }
     var quickMenuToolsVisible by remember { mutableStateOf(false) }
+    var displaySizes by remember { mutableStateOf("") }
     var quickMenuWineProcesses by remember { mutableStateOf<List<ProcessInfo>>(emptyList()) }
     var quickMenuWineProcessesLoading by remember { mutableStateOf(false) }
     var hasPhysicalController by remember { mutableStateOf(false) }
@@ -1120,6 +1121,15 @@ fun XServerScreen(
 
         quickMenuWineProcessesLoading = true
         while (showQuickMenu && quickMenuToolsVisible) {
+            displaySizes = xServerView?.let { view ->
+                val server = view.getxServer()
+                val windowSize = server.lock(XServer.Lockable.WINDOW_MANAGER).use {
+                    server.windowManager.focusedWindow?.let { "${it.width}×${it.height}" } ?: "—"
+                }
+                val frame = (view as? android.view.SurfaceView)?.holder?.surfaceFrame
+                val output = frame?.let { "${it.width()}×${it.height()}" } ?: "—"
+                "启动目标 ${container.screenSize}　运行桌面 ${server.screenInfo}\n焦点窗口 ${windowSize}　安卓画面 ${output}"
+            }.orEmpty()
             quickMenuWineProcesses = withContext(Dispatchers.IO) {
                 WineProcessSnapshotHelper.readFromProc()
             }
@@ -1873,7 +1883,7 @@ fun XServerScreen(
                     ?.getComponent<XServerComponent>(XServerComponent::class.java)
                     ?.xServer
             val xServerToUse = existingXServer ?: XServer(
-                ScreenInfo(xServerState.value.screenSize),
+                ScreenInfo(container.screenSize),
                 usrGlibc,
                 false,
             )
@@ -2723,6 +2733,7 @@ fun XServerScreen(
             renderer = xServerView?.renderer as? VulkanRenderer,
             glRenderer = xServerView?.renderer as? GLRenderer,
             container = container,
+            displaySizes = displaySizes,
             wineProcesses = quickMenuWineProcesses,
             isWineProcessesLoading = quickMenuWineProcessesLoading,
             onToolsVisibilityChanged = { quickMenuToolsVisible = it },
