@@ -90,6 +90,7 @@ class RadialMenuCoordinator(
     private var settingsDialog: Dialog? = null
     private var opener: Opener? = null
     private var openMenu: RadialMenu? = null
+    private var activeGrid: GridMenuLayout? = null
     private val touchOrigin = PointF()
     private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
@@ -280,12 +281,14 @@ class RadialMenuCoordinator(
             overlayView.setSelectedIndex(-1)
             return
         }
-        updateSelection(
-            PointF(
-                wheelCenter.x + x * overlayView.radiusPx,
-                wheelCenter.y + y * overlayView.radiusPx,
-            ),
-        )
+        val grid = activeGrid
+        val scale = maxOf(1f, magnitude)
+        // The analog vector is normalized before mapping it to a finite visible menu.
+        val dx = if (grid != null) x.coerceIn(-1f, 1f) * grid.halfWidth * 0.99f
+            else x / scale * overlayView.radiusPx * 0.99f
+        val dy = if (grid != null) y.coerceIn(-1f, 1f) * grid.halfHeight * 0.99f
+            else y / scale * overlayView.radiusPx * 0.99f
+        updateSelection(PointF(wheelCenter.x + dx, wheelCenter.y + dy))
     }
 
     fun onHostTouchEvent(event: MotionEvent): Boolean {
@@ -386,9 +389,20 @@ class RadialMenuCoordinator(
         openMenu = menu
         opener = source
         touchOrigin.set(point)
-        val center = clampCenter(point, menu.style)
+        val width = host.width.takeIf { it > 0 }?.toFloat()
+            ?: context.resources.displayMetrics.widthPixels.toFloat()
+        val height = host.height.takeIf { it > 0 }?.toFloat()
+            ?: context.resources.displayMetrics.heightPixels.toFloat()
+        val density = context.resources.displayMetrics.density
+        val grid = if (menu.style == RadialMenu.Style.GRID)
+            GridMenuLayout.create(menu.selectionSlots.size, density, width, height) else null
+        activeGrid = grid
+        val center = if (grid != null) {
+            val (cx, cy) = grid.centerNear(point.x, point.y, width, height, 8f * density, source == Opener.CONTROL)
+            PointF(cx, cy)
+        } else clampCenter(point, menu.style)
         wheelCenter.set(center)
-        overlayView.show(menu, center.x, center.y)
+        overlayView.show(menu, center.x, center.y, grid)
         return true
     }
 
@@ -397,6 +411,7 @@ class RadialMenuCoordinator(
         val slot = overlayView.slots.getOrNull(overlayView.selectedIndex())
         overlayView.hide()
         openMenu = null
+        activeGrid = null
         opener = null
         activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
         if (commit && slot != null) dispatchBinding(slot.bindingCombo)
@@ -408,10 +423,16 @@ class RadialMenuCoordinator(
         val dx = point.x - touchOrigin.x
         val dy = point.y - touchOrigin.y
         val origin = if (touchControl && menu.style == RadialMenu.Style.DIRECTIONAL) touchOrigin else wheelCenter
-        // Near an edge the wheel is drawn inward. Tapping its launcher must still cancel.
-        val index = if (touchControl && dx * dx + dy * dy <= tapSlop * tapSlop) -1 else radialSlotIndex(
-            point.x - origin.x, point.y - origin.y, overlayView.deadZone(menu.style), overlayView.slots.size,
-        )
+        // A tap on the opener is never a selection, even if the menu was shifted inward.
+        val localX = point.x - origin.x
+        val localY = point.y - origin.y
+        val index = if (touchControl && dx * dx + dy * dy <= tapSlop * tapSlop) -1 else when (menu.style) {
+            RadialMenu.Style.GRID -> activeGrid?.slotAt(localX, localY) ?: -1
+            RadialMenu.Style.WHEEL -> wheelSlotIndex(localX, localY, overlayView.deadZone(menu.style),
+                overlayView.radiusPx, overlayView.slots.size)
+            RadialMenu.Style.DIRECTIONAL -> radialSlotIndex(localX, localY, overlayView.deadZone(menu.style),
+                overlayView.slots.size)
+        }
         overlayView.setSelectedIndex(if (overlayView.slots.getOrNull(index)?.isEnabled == true) index else -1)
     }
 

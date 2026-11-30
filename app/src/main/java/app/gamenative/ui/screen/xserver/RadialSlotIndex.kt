@@ -10,3 +10,9 @@ internal fun radialSlotIndex(dx: Float, dy: Float, deadZone: Float, count: Int):
     val clockwise = (angle + 450f + sweep / 2f) % 360f
     return (clockwise / sweep).toInt() % count
 }
+
+/** A full wheel accepts only points inside a visible sector, not an unbounded direction. */
+internal fun wheelSlotIndex(dx: Float, dy: Float, deadZone: Float, radius: Float, count: Int): Int {
+    if (!dx.isFinite() || !dy.isFinite() || dx * dx + dy * dy > radius * radius) return -1
+    return radialSlotIndex(dx, dy, deadZone, count)
+}

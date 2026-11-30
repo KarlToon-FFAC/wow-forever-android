@@ -91,4 +91,20 @@ class RadialMenuTest {
         assertEquals(BindingCombo.Mode.SEQUENCE, slot.bindingCombo.mode)
         assertEquals(240, slot.bindingCombo.sequenceDelayMs)
     }
+    @Test
+    fun gridPreservesEmptySlotsAndRoundTrips() {
+        val menu = RadialMenu().apply {
+            id = "grid"
+            style = RadialMenu.Style.GRID
+            addSlot(RadialMenu.Slot("First", Binding.KEY_1))
+            addSlot(RadialMenu.Slot())
+            addSlot(RadialMenu.Slot("Third", Binding.KEY_3))
+        }
+        val restored = RadialMenu.fromJSONObject(menu.toJSONObject())
+        assertEquals("grid", restored.id)
+        assertEquals(RadialMenu.Style.GRID, restored.style)
+        assertEquals(3, restored.selectionSlots.size)
+        assertEquals(Binding.NONE, restored.selectionSlots[1].binding)
+        assertEquals(Binding.KEY_3, restored.selectionSlots[2].binding)
+    }
 }

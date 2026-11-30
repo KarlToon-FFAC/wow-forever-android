@@ -36,6 +36,8 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     fun deadZone(style: RadialMenu.Style) = if (style == RadialMenu.Style.DIRECTIONAL) 18f * density else innerRadiusPx
 
     private var menu: RadialMenu? = null
+    private var gridLayout: GridMenuLayout? = null
+    private val cellBounds = RectF()
     var slots: List<RadialMenu.Slot> = emptyList()
         private set
     private var centerX = 0f
@@ -52,8 +54,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         setWillNotDraw(false)
     }
 
-    fun show(menu: RadialMenu, x: Float, y: Float) {
+    fun show(menu: RadialMenu, x: Float, y: Float, grid: GridMenuLayout? = null) {
         this.menu = menu
+        gridLayout = grid
         slots = menu.selectionSlots
         centerX = x
         centerY = y
@@ -66,6 +69,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     fun hide() {
         visibility = GONE
         menu = null
+        gridLayout = null
         slots = emptyList()
         selectedIndex = -1
         invalidate()
@@ -92,6 +96,10 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         super.onDraw(canvas)
         val currentMenu = menu ?: return
         if (visibility != VISIBLE || slots.isEmpty()) return
+        if (currentMenu.style == RadialMenu.Style.GRID) {
+            gridLayout?.let { drawGrid(canvas, it) }
+            return
+        }
         if (currentMenu.style == RadialMenu.Style.DIRECTIONAL) {
             drawDirectional(canvas, slots)
             return
@@ -202,6 +210,35 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             adjusted.dropLast(1) + "."
         } else {
             adjusted
+        }
+    }
+
+    private fun drawGrid(canvas: Canvas, grid: GridMenuLayout) {
+        val corner = min(5f * density, grid.cellHeight * 0.15f)
+        for (index in slots.indices) {
+            val slot = slots[index]
+            val active = index == selectedIndex && slot.isEnabled
+            val left = centerX + grid.left(index)
+            val top = centerY + grid.top(index)
+            cellBounds.set(left, top, left + grid.cellWidth, top + grid.cellHeight)
+            fillPaint.color = when {
+                active -> Color.argb(220, Color.red(secondaryColor), Color.green(secondaryColor), Color.blue(secondaryColor))
+                slot.isEnabled -> Color.argb(215, 26, 32, 42)
+                else -> Color.argb(120, 26, 32, 42)
+            }
+            canvas.drawRoundRect(cellBounds, corner, corner, fillPaint)
+            strokePaint.color = if (active) readableTextColor(secondaryColor) else
+                scaledAlphaColor(primaryColor, if (slot.isEnabled) 1f else 0.4f)
+            strokePaint.strokeWidth = (if (active) 2.4f else 1.1f) * density
+            canvas.drawRoundRect(cellBounds, corner, corner, strokePaint)
+            textPaint.color = if (slot.isEnabled) Color.WHITE else Color.argb(150, 255, 255, 255)
+            textPaint.textSize = min(textSizePx, grid.cellHeight * 0.27f)
+            textPaint.isFakeBoldText = active
+            val label = if (slot.isEnabled) slot.displayLabel else "—"
+            canvas.drawText(
+                fitLabel(label, (grid.cellWidth - 8f * density).coerceAtLeast(1f)),
+                cellBounds.centerX(), centeredTextBaseline(cellBounds.centerY(), textPaint), textPaint,
+            )
         }
     }
 

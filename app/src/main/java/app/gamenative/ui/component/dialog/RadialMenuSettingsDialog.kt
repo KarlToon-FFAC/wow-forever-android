@@ -272,6 +272,7 @@ private fun RadialMenuEditor(
                     stringResource(when (it) {
                         RadialMenu.Style.WHEEL -> R.string.radial_menu_style_wheel
                         RadialMenu.Style.DIRECTIONAL -> R.string.radial_menu_style_directional
+                        RadialMenu.Style.GRID -> R.string.radial_menu_style_grid
                     })
                 },
                 onItemSelected = { menuStyle = styles[it] },

@@ -32,6 +32,13 @@ class RadialMenuCoordinatorTest {
                 style = RadialMenu.Style.DIRECTIONAL
                 addSlot(RadialMenu.Slot("Mount", Binding.KEY_7))
             },
+            RadialMenu().apply {
+                id = "grid"
+                style = RadialMenu.Style.GRID
+                addSlot(RadialMenu.Slot("One", Binding.KEY_2))
+                addSlot(RadialMenu.Slot())
+                addSlot(RadialMenu.Slot("Three", Binding.KEY_3))
+            },
         ))
     }
     private val menu = RadialMenuCoordinator(
@@ -69,5 +76,52 @@ class RadialMenuCoordinatorTest {
         menu.onRadialMenuButtonStateChanged(false)
         assertEquals(View.GONE, host.getChildAt(0).visibility)
         verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+    }
+    @Test
+    fun gridOpensImmediatelyAndOnlyReleaseInsideAnEnabledCellCommits() {
+        val density = context.resources.displayMetrics.density
+        val grid = GridMenuLayout.create(3, density, 1400f, 1000f)
+        val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f * density, true)
+        fun start() {
+            assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid"))
+            assertEquals(View.VISIBLE, host.getChildAt(0).visibility)
+        }
+        fun moveTo(i: Int) {
+            menu.onRadialMenuTouchMove(3, cx + grid.left(i) + grid.cellWidth / 2f,
+                cy + grid.top(i) + grid.cellHeight / 2f)
+        }
+        start()
+        menu.onRadialMenuTouchEnd(3, true)
+        start()
+        moveTo(0)
+        menu.onRadialMenuTouchMove(3, 0f, 0f)
+        menu.onRadialMenuTouchEnd(3, true)
+        start()
+        moveTo(1)
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls, never()).handleInputEvent(Binding.KEY_2, true, 0f)
+        start()
+        moveTo(0)
+        verify(controls, never()).handleInputEvent(Binding.KEY_2, true, 0f)
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).handleInputEvent(Binding.KEY_2, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_3, true, 0f)
+        menu.onRadialMenuInputCancelled()
+    }
+
+    @Test
+    fun wheelDoesNotCommitWhenReleasedOutsideTheVisibleRing() {
+        val density = context.resources.displayMetrics.density
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+        assertEquals(View.VISIBLE, host.getChildAt(0).visibility)
+        menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
+        menu.onRadialMenuTouchMove(3, 700f, 500f - 150f * density)
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+        menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).handleInputEvent(Binding.KEY_1, true, 0f)
+        menu.onRadialMenuInputCancelled()
     }
 }

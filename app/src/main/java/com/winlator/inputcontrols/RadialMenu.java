@@ -12,7 +12,7 @@ public class RadialMenu {
     public static final int MAX_SLOTS = 12;
     public static final String DEFAULT_ID = "default";
 
-    public enum Style { WHEEL, DIRECTIONAL }
+    public enum Style { WHEEL, DIRECTIONAL, GRID }
 
     private Style style = Style.WHEEL;
     private String id = DEFAULT_ID;
@@ -142,8 +142,8 @@ public class RadialMenu {
     }
 
     public List<Slot> getSelectionSlots() {
-        // A blank flick direction stays in place, preserving the other learned directions.
-        return style == Style.DIRECTIONAL ? getSlots() : getEnabledSlots();
+        // Grid cells and blank flick directions retain their configured positions.
+        return style == Style.WHEEL ? getEnabledSlots() : getSlots();
     }
 
     public void addSlot(Slot slot) {
@@ -173,6 +173,7 @@ public class RadialMenu {
 
         menu.setId(object.optString("id", DEFAULT_ID));
         if (Style.DIRECTIONAL.name().equals(object.optString("style"))) menu.setStyle(Style.DIRECTIONAL);
+        else if (Style.GRID.name().equals(object.optString("style"))) menu.setStyle(Style.GRID);
         menu.setName(object.optString("name", "Radial Menu"));
         JSONArray slotsJson = object.optJSONArray("slots");
         if (slotsJson != null) {
