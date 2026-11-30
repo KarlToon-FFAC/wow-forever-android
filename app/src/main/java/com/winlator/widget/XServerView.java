@@ -23,6 +23,19 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
     private final XServer xServer;
     private final ExecutorService eventExecutor = Executors.newSingleThreadExecutor();
     private int frameRateLimit = 0;
+    private boolean surfaceWasDestroyed;
+
+    public boolean hasRecreatedSurface() {
+        return surfaceWasDestroyed;
+    }
+
+    /** Main thread. SurfaceView retains its layout while the presentation surface is reattached. */
+    public void refreshPresentationSurface() {
+        if (!isAttachedToWindow() || !isShown() || getWindowVisibility() != VISIBLE ||
+                !getHolder().getSurface().isValid()) return;
+        setVisibility(INVISIBLE);
+        postOnAnimation(() -> postOnAnimation(() -> setVisibility(VISIBLE)));
+    }
 
     public XServerView(Context context, XServer xServer, String selectedRenderer) {
         super(context);
@@ -68,6 +81,7 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
 
     @Override
     public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
+        surfaceWasDestroyed = true;
         if (renderer instanceof VulkanRenderer vkRenderer) {
             vkRenderer.onSurfaceDestroyed();
         }

@@ -72,7 +72,7 @@ public class InputControlsView extends View {
     private final Map<Binding, Integer> activeSequenceBindings = new EnumMap<>(Binding.class);
     private final Map<Object, Binding> activeSequenceSources = new IdentityHashMap<>();
     private final Map<Object, Object> sequenceStepOwners = new IdentityHashMap<>();
-    private int snappingSize;
+    private int snappingSize = 1;
     private float offsetX;
     private float offsetY;
     private ControlElement selectedElement;
@@ -342,6 +342,7 @@ public class InputControlsView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        snappingSize = Math.max(1, w / 100);
         if (profile != null && profile.isElementsLoaded() && oldw > 0 && w != oldw) {
             cancelTouchRouting();
             profile.loadElements(this);
@@ -358,7 +359,6 @@ public class InputControlsView extends View {
             return;
         }
 
-        snappingSize = width / 100;
         readyToDraw = true;
 
         if (editMode) {

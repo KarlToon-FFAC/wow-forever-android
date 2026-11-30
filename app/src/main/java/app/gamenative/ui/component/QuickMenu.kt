@@ -311,6 +311,7 @@ fun QuickMenu(
     glRenderer: GLRenderer? = null,
     container: Container? = null,
     displaySizes: String = "",
+    onDisplayRefresh: (() -> Unit)? = null,
     wineProcesses: List<ProcessInfo> = emptyList(),
     isWineProcessesLoading: Boolean = false,
     onToolsVisibilityChanged: (Boolean) -> Unit = {},
@@ -558,6 +559,9 @@ fun QuickMenu(
                         )
                     }
 
+                    if (onDisplayRefresh != null) {
+                        androidx.compose.material3.TextButton(onClick = onDisplayRefresh) { Text("刷新游戏画面") }
+                    }
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),

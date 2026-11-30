@@ -32,6 +32,15 @@ class InputControlsViewLayerRoutingTest {
     private val fingers = mutableListOf<Pair<Int, Float>>()
     private var eventTime = 1L
 
+    @Test
+    fun controlGridIsReadyOnFirstLayoutBeforeAnyDraw() {
+        val controls = InputControlsView(context)
+        controls.layout(0, 0, 1116, 1364)
+        assertEquals(11, controls.snappingSize)
+        assertEquals(1111, controls.maxWidth)
+        assertEquals(1364, controls.maxHeight)
+    }
+
     private fun element(x: Int, layer: ControlLayer, type: ControlElement.Type = ControlElement.Type.BUTTON) =
         ControlElement(view).apply {
             setType(type)

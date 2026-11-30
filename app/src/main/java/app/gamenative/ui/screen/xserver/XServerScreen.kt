@@ -1,5 +1,6 @@
 package app.gamenative.ui.screen.xserver
 
+import androidx.core.view.doOnLayout
 import app.gamenative.ui.screen.wow.isWidePanEnabled
 import app.gamenative.ui.screen.wow.isPortraitZoomEnabled
 import android.app.Activity
@@ -310,6 +311,11 @@ private fun normalizeProcessName(name: String): String {
     val base = trimmed.substringAfterLast('/').substringAfterLast('\\')
     val lower = base.lowercase(Locale.getDefault())
     return if (lower.endsWith(".exe")) lower.removeSuffix(".exe") else lower
+}
+
+private fun defaultControlsProfile(container: Container, profiles: List<ControlsProfile>): ControlsProfile? {
+    if (container.isPortraitMode) profiles.firstOrNull { it.name == "Portrait Handheld" }?.let { return it }
+    return profiles.firstOrNull { it.id == 0 } ?: profiles.getOrNull(2) ?: profiles.firstOrNull()
 }
 
 internal fun parseScreenSize(screenSize: String): Pair<Int, Int>? {
@@ -1016,7 +1022,7 @@ fun XServerScreen(
         controllerSlotStatusVersion++
         xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
 
-        if (!usingScreenMirror &&
+        if (!container.isPortraitMode && !usingScreenMirror &&
             !hasInternalTouchpad && !hasPhysicalMouse && !hasPhysicalKeyboard && !hasPhysicalController &&
             !container.isTouchscreenMode) {
             val manager = PluviaApp.inputControlsManager
@@ -1030,7 +1036,7 @@ fun XServerScreen(
                     manager?.getProfile(profileId)
                 } else {
                     null
-                } ?: manager?.getProfile(0) ?: profiles.getOrNull(2) ?: profiles.first()
+                } ?: defaultControlsProfile(container, profiles) ?: profiles.first()
 
                 if (!showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode) {
                     Timber.d("No external devices attached, showing on-screen controls")
@@ -1061,7 +1067,7 @@ fun XServerScreen(
         if (!device.isVirtual && isExternal) {
             if (Keyboard.isKeyboardDevice(device)) {
                 hasPhysicalKeyboard = true
-                if (!showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode &&
+                if (!container.isPortraitMode && !showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode &&
                     !container.isTouchscreenMode &&
                     !hasUpdatedScreenGamepad) {
                     hasUpdatedScreenGamepad = true
@@ -1075,7 +1081,7 @@ fun XServerScreen(
                     device.supportsSource(InputDevice.SOURCE_TOUCHPAD)
             if (isMouse) {
                 hasPhysicalMouse = true
-                if (!hasUpdatedScreenGamepad && tryCapturePointer()) {
+                if (!container.isPortraitMode && !hasUpdatedScreenGamepad && tryCapturePointer()) {
                     hasUpdatedScreenGamepad = true
 
                     hideInputControls()
@@ -1089,7 +1095,7 @@ fun XServerScreen(
             controllerSlotStatusVersion++
             xServerView?.getxServer()?.winHandler?.setCurrentController(device.id)
             xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
-            if (!showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode &&
+            if (!container.isPortraitMode && !showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode &&
                 !container.isTouchscreenMode &&
                 !hasUpdatedScreenGamepad) {
                 hasUpdatedScreenGamepad = true
@@ -1111,6 +1117,22 @@ fun XServerScreen(
 
     val dismissOverlayMenuOnBack: () -> Unit = {
         if (SystemClock.uptimeMillis() - quickMenuOpenedAt >= QUICK_MENU_DUPLICATE_BACK_MS) dismissOverlayMenu()
+    }
+
+    LaunchedEffect(xServerView, container) {
+        val surface = xServerView as? XServerView ?: return@LaunchedEffect
+        val renderer = surface.renderer as? VulkanRenderer ?: return@LaunchedEffect
+        val screen = surface.getxServer().screenInfo
+        if (!container.isPortraitMode || screen.width != screen.height) return@LaunchedEffect
+        val expected = (screen.width.toInt() shl 16) or screen.height.toInt()
+        while (!surface.hasRecreatedSurface()) {
+            if (renderer.lastPixmapDimensions == expected && surface.isShown && surface.hasWindowFocus() &&
+                surface.holder.surface.isValid) {
+                surface.refreshPresentationSurface()
+                break
+            }
+            delay(250)
+        }
     }
 
     LaunchedEffect(showQuickMenu, xServerView) {
@@ -1187,7 +1209,7 @@ fun XServerScreen(
                             manager?.getProfile(profileId)
                         } else {
                             null
-                        } ?: manager?.getProfile(0) ?: profiles.getOrNull(2) ?: profiles.first()
+                        } ?: defaultControlsProfile(container, profiles) ?: profiles.first()
 
                         showInputControls(targetProfile, xServerView!!.getxServer().winHandler, container)
                     }
@@ -1228,9 +1250,8 @@ fun XServerScreen(
 
                 // If no custom profile exists, create one automatically
                 if (activeProfile == null) {
-                    val sourceProfile = manager.getProfile(0)
-                        ?: allProfiles.firstOrNull { it.id == 2 }
-                        ?: allProfiles.firstOrNull()
+                    val sourceProfile = (if (container.isPortraitMode) defaultControlsProfile(container, allProfiles) else
+                        manager.getProfile(0) ?: allProfiles.firstOrNull { it.id == 2 } ?: allProfiles.firstOrNull())
 
                     if (sourceProfile != null) {
                         try {
@@ -1323,7 +1344,7 @@ fun XServerScreen(
                                 manager?.getProfile(profileId)
                             } else {
                                 null
-                            } ?: manager?.getProfile(0) ?: profiles.getOrNull(2) ?: profiles.first()
+                            } ?: defaultControlsProfile(container, profiles) ?: profiles.first()
                             showInputControls(targetProfile, xServerView!!.getxServer().winHandler, container)
                             areControlsVisible = true
                         }
@@ -1347,7 +1368,7 @@ fun XServerScreen(
                             manager?.getProfile(profileId)
                         } else {
                             null
-                        } ?: manager?.getProfile(0) ?: profiles.getOrNull(2) ?: profiles.first()
+                        } ?: defaultControlsProfile(container, profiles) ?: profiles.first()
                         showInputControls(targetProfile, winHandler, container)
                         areControlsVisible = true
                     }
@@ -1625,7 +1646,7 @@ fun XServerScreen(
                         !isExternal) {
                         // Samsung DeX Touchpad app
                         hasInternalTouchpad = true
-                        if (!showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode &&
+                        if (!container.isPortraitMode && !showElementEditor && !keepPausedForEditor && !showQuickMenu && !isEditMode &&
                             !hasUpdatedScreenGamepad) {
                             hasUpdatedScreenGamepad = true
                             hideInputControls()
@@ -2384,8 +2405,7 @@ fun XServerScreen(
                         customProfile
                     } else {
                         // Use Profile 0 (Physical Controller Default) as fallback
-                        val portraitProfile = if (isPortrait) profiles.find { it.name == "Portrait Handheld" } else null
-                        val fallback = portraitProfile ?: manager?.getProfile(0) ?: profiles.getOrNull(2) ?: profiles.first()
+                        val fallback = defaultControlsProfile(container, profiles) ?: profiles.first()
                         Timber.d("Using DEFAULT profile: ${fallback.name} (ID: ${fallback.id})")
                         fallback
                     }
@@ -2526,7 +2546,7 @@ fun XServerScreen(
             // so that the view gets measured/laid out and has valid dimensions for element loading
 
             // Auto-show on-screen controls after the view has been laid out and has proper dimensions
-            icView.post {
+            icView.doOnLayout {
                 Timber.d("Auto-show logic running - view dimensions: ${icView.width}x${icView.height}")
                 loadedProfile?.let { profile ->
                     // Load elements if not already loaded (view has dimensions now)
@@ -2745,6 +2765,9 @@ fun XServerScreen(
             glRenderer = xServerView?.renderer as? GLRenderer,
             container = container,
             displaySizes = displaySizes,
+            onDisplayRefresh = (xServerView as? XServerView)?.takeIf { isPortrait && it.renderer is VulkanRenderer }?.let { surface ->
+                { dismissOverlayMenu(); surface.post { surface.refreshPresentationSurface() }; Unit }
+            },
             wineProcesses = quickMenuWineProcesses,
             isWineProcessesLoading = quickMenuWineProcessesLoading,
             onToolsVisibilityChanged = { quickMenuToolsVisible = it },
@@ -2888,9 +2911,8 @@ fun XServerScreen(
         // Auto-create profile if using default (profile 0)
         if (profile == null) {
             val allProfiles = manager.getProfiles(false)
-            val sourceProfile = manager.getProfile(0)
-                ?: allProfiles.firstOrNull { it.id == 2 }
-                ?: allProfiles.firstOrNull()
+            val sourceProfile = (if (container.isPortraitMode) defaultControlsProfile(container, allProfiles) else
+                        manager.getProfile(0) ?: allProfiles.firstOrNull { it.id == 2 } ?: allProfiles.firstOrNull())
 
             if (sourceProfile != null) {
                 try {
