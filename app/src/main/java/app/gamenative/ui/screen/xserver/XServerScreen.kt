@@ -1122,9 +1122,10 @@ fun XServerScreen(
                 }
                 val frame = (view as? android.view.SurfaceView)?.holder?.surfaceFrame
                 val output = frame?.let { "${it.width()}×${it.height()}" } ?: "—"
-                val dims = (view.renderer as? VulkanRenderer)?.lastPixmapDimensions ?: 0
+                val renderer = view.renderer as? VulkanRenderer
+                val dims = renderer?.lastPixmapDimensions ?: 0
                 val frameSize = if (dims == 0) "—" else "${dims ushr 16}×${dims and 65535}"
-                "最近提交帧 ${frameSize}\n启动目标 ${container.screenSize}　运行桌面 ${server.screenInfo}\n焦点窗口 ${windowSize}　安卓画面 ${output}"
+                "最近提交帧 ${frameSize}　行跨度 ${renderer?.lastPixmapStride ?: 0}\n启动目标 ${container.screenSize}　运行桌面 ${server.screenInfo}\n焦点窗口 ${windowSize}　安卓画面 ${output}"
             }.orEmpty()
             delay(1000)
         }

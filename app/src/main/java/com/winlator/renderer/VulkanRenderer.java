@@ -54,6 +54,10 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
     // Latest X11 Present pixmap delivered to this renderer (not the game's internal 3D render target).
     private volatile int lastPixmapDimensions;
 
+    private volatile int lastPixmapStride;
+
+    public int getLastPixmapStride() { return lastPixmapStride; }
+
     public int getLastPixmapDimensions() {
         return lastPixmapDimensions;
     }
@@ -295,6 +299,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             surfaceWidth = 0;
             surfaceHeight = 0;
             lastPixmapDimensions = 0;
+            lastPixmapStride = 0;
             if (nativeHandle != 0) {
                 if (nativeMode) {
                     nativeDestroyScanout(nativeHandle);
@@ -488,6 +493,8 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
         if (!flatPresentationEnabled) return;
         if (hudRef != null && !nativeMode) hudRef.update();
         if (nativeHandle == 0 || pixmap == null) return;
+        int rowStride = pixmap.getStride();
+        if (lastPixmapStride != rowStride) lastPixmapStride = rowStride;
         int dimensions = (pixmap.width << 16) | (pixmap.height & 0xffff);
         if (lastPixmapDimensions != dimensions) lastPixmapDimensions = dimensions;
         Drawable targetDrawable = window.getContent();
@@ -524,7 +531,7 @@ public class VulkanRenderer implements WindowManager.OnWindowModificationListene
             }
             java.nio.ByteBuffer buf = pixmap.getBuffer();
             if (buf == null) return;
-            short stride = (short)(buf.capacity() / (pixmap.height * 4));
+            short stride = (short)rowStride;
             if (frameGenArmed) setSourceFrameCount(sourceFrames.incrementAndGet());
             nativeUpdateWindowContent(nativeHandle, targetId, buf,
                 pixmap.width, pixmap.height, stride, rx, ry);

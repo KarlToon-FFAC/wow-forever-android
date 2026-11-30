@@ -21,6 +21,7 @@ import com.winlator.xserver.errors.BadAlloc;
 import com.winlator.xserver.errors.BadDrawable;
 import com.winlator.xserver.errors.BadIdChoice;
 import com.winlator.xserver.errors.BadImplementation;
+import com.winlator.xserver.errors.BadMatch;
 import com.winlator.xserver.errors.BadWindow;
 import com.winlator.xserver.errors.XRequestError;
 
@@ -107,7 +108,7 @@ public class DRI3Extension implements Extension {
         int size = inputStream.readInt();
         short width = inputStream.readShort();
         short height = inputStream.readShort();
-        short stride = inputStream.readShort();
+        int stride = Short.toUnsignedInt(inputStream.readShort());
         byte depth = inputStream.readByte();
         inputStream.skip(1);
 
@@ -153,7 +154,14 @@ public class DRI3Extension implements Extension {
     private void pixmapFromHardwareBuffer(XClient client, int pixmapId, short width, short height, byte depth, int fd) throws IOException, XRequestError {
         try {
             NativeTexture image = Drawable.IS_ASR() ? new AHBImage(fd) : new GPUImage(fd);
-            Drawable drawable = client.xServer.drawableManager.createDrawable(pixmapId, image.getStride(), height, depth);
+            int pitch = image.getStride();
+            ByteBuffer mapped = image.getVirtualData();
+            if (width <= 0 || height <= 0 || pitch < width ||
+                    (mapped != null && mapped.capacity() < (long)pitch * height * 4)) {
+                image.destroy();
+                throw new BadMatch();
+            }
+            Drawable drawable = client.xServer.drawableManager.createDrawable(pixmapId, width, height, depth);
             drawable.setTexture(image);
 
             client.xServer.pixmapManager.createPixmap(drawable);
@@ -165,12 +173,14 @@ public class DRI3Extension implements Extension {
 
     private void pixmapFromFd(XClient client, int pixmapId, short width, short height, int stride, int offset, byte depth, int fd, long size)  throws IOException, XRequestError {
         try {
+            if (width <= 0 || height <= 0 || stride < width * 4 || (stride & 3) != 0 ||
+                    stride / 4 > Short.MAX_VALUE || size < (long)stride * height)
+                throw new BadMatch();
             ByteBuffer buffer = SysVSharedMemory.mapSHMSegment(fd, size, offset, true);
             if (buffer == null) throw new BadAlloc();
 
-            short totalWidth = (short)(stride / 4);
-            Drawable drawable = client.xServer.drawableManager.createDrawable(pixmapId, totalWidth, height, depth);
-            drawable.setData(buffer);
+            Drawable drawable = client.xServer.drawableManager.createDrawable(pixmapId, width, height, depth);
+            drawable.setData(buffer, (short)(stride / 4));
             drawable.setTexture(null);
             drawable.setOnDestroyListener(onDestroyDrawableListener);
             client.xServer.pixmapManager.createPixmap(drawable);

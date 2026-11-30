@@ -573,6 +573,7 @@ fun WoWForeverScreen(
                         }
                         val fixedSize = if (portrait) when (canvas) {
                             PortraitCanvas.CLASSIC -> "1280×1024"
+                            PortraitCanvas.SQUARE -> "1152×1152"
                             PortraitCanvas.NATIVE -> "原生"
                             else -> null
                         } else null
@@ -1432,7 +1433,7 @@ private data class GpuProfile(val screenSize: String, val label: String, val fam
  * The pixel count stays the same as [baseSize], so GPU cost matches the 16:9 default.
  */
 internal enum class PortraitCanvas(val label: String) {
-    FIT("适配上半屏"), NATIVE("上半屏原生像素"), WIDE("标准宽屏 16:9"), WIDE_PAN("宽屏铺满（双指平移）"), CLASSIC("标准 5:4（1280×1024）")
+    FIT("适配上半屏"), NATIVE("上半屏原生像素"), WIDE("标准宽屏 16:9"), WIDE_PAN("宽屏铺满（双指平移）"), CLASSIC("标准 5:4（1280×1024）"), SQUARE("方形 1152×1152")
 }
 
 private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean, canvas: PortraitCanvas): String {
@@ -1445,6 +1446,7 @@ private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: 
 }
 
 internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int, portrait: Boolean = false, canvas: PortraitCanvas = PortraitCanvas.FIT): String {
+    if (portrait && canvas == PortraitCanvas.SQUARE) return "1152x1152"
     if (portrait && canvas == PortraitCanvas.CLASSIC) return "1280x1024"
     if (portrait && (canvas == PortraitCanvas.WIDE || canvas == PortraitCanvas.WIDE_PAN)) return baseSize
     if (windowWidth <= 0 || windowHeight <= 0) return baseSize

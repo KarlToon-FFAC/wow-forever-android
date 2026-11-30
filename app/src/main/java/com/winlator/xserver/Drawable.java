@@ -15,6 +15,7 @@ import java.nio.ByteOrder;
 public class Drawable extends XResource {
     private static boolean DRAWABLE_FOR_ASR = false;
     private ByteBuffer data;
+    private short dataStride;
     public final short height;
     private boolean offscreenStorage;
     private Callback<Drawable> onDestroyListener;
@@ -57,6 +58,7 @@ public class Drawable extends XResource {
         this.offscreenStorage = false;
         this.renderLock = new Object();
         this.width = (short)width;
+        this.dataStride = this.width;
         this.height = (short)height;
         this.visual = visual;
 
@@ -108,11 +110,16 @@ public class Drawable extends XResource {
     }
 
     public void setData(ByteBuffer data) {
-        this.data = data;
+        setData(data, width);
     }
 
-    private short getStride() {
-        return texture instanceof NativeTexture ? ((NativeTexture)texture).getStride() : width;
+    public void setData(ByteBuffer data, short rowStride) {
+        this.data = data;
+        this.dataStride = rowStride;
+    }
+
+    public short getStride() {
+        return texture instanceof NativeTexture ? ((NativeTexture)texture).getStride() : dataStride;
     }
 
     public Runnable getOnDrawListener() {
