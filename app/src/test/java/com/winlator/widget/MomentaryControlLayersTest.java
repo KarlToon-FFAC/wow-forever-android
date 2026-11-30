@@ -10,6 +10,21 @@ public class MomentaryControlLayersTest {
     private final MomentaryControlLayers layers = new MomentaryControlLayers();
 
     @Test
+    public void newestHeldPhysicalKeyControlsTheUpperScreenIndependentlyOfVirtualKeys() {
+        layers.pressTouch(1, ControlLayer.B);
+        assertEquals(ControlLayer.BASE, layers.physicalLayer());
+        layers.volumeDown(7L, 100L, false, true, ControlLayer.A);
+        layers.volumeDown(8L, 110L, false, true, ControlLayer.B);
+        layers.pressTouch(2, ControlLayer.A);
+        assertEquals(ControlLayer.B, layers.physicalLayer());
+        layers.volumeUp(8L, 110L);
+        assertEquals(ControlLayer.A, layers.physicalLayer());
+        layers.releaseVolumeKeys();
+        assertEquals(ControlLayer.BASE, layers.physicalLayer());
+        assertEquals(ControlLayer.A, layers.active());
+    }
+
+    @Test
     public void overlappingTouchAndVolumeHoldsRestoreMostRecentRemainingLayer() {
         layers.pressTouch(7, ControlLayer.A);
         assertTrue(layers.volumeDown(7L, 100L, false, true, ControlLayer.B));

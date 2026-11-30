@@ -697,5 +697,5 @@
     <string name="gyro_milliseconds_value">%1$d ms</string>
     <string name="reset_gyro_settings">Reset gyro settings</string>
     <string name="volume_mode_shift_toggle">Use volume keys to switch layers</string>
-    <string name="volume_mode_shift_description">Hold Volume Up for layer A or Volume Down for B. Turn off to adjust system volume.</string>
+    <string name="volume_mode_shift_description">Hold Volume Up for layer A or Volume Down for B. In portrait, hold Up and tap the game to right-click, or hold Down and swipe vertically to scroll. Release to restore normal touch.</string>
 </resources>

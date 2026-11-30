@@ -239,6 +239,9 @@ public class InputControlsView extends View {
     }
 
     private void onLayerChanged(ControlLayer previous) {
+        if (separateGameSurface && touchpadView != null) {
+            touchpadView.setVolumeTouchLayer(modeLayers.physicalLayer());
+        }
         ControlLayer current = modeLayers.active();
         if (profile == null || current == previous) return;
         for (ControlElement element : profile.getElements()) {

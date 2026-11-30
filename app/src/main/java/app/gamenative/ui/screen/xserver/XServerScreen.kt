@@ -768,14 +768,15 @@ fun XServerScreen(
         val maxX = (host.width - hud.width).coerceAtLeast(0).toFloat()
         val maxY = (host.height - hud.height).coerceAtLeast(0).toFloat()
         val margin = 12 * context.resources.displayMetrics.density
-        val savedX = PrefManager.performanceHudXFraction
-        val savedY = PrefManager.performanceHudYFraction
-
-        hud.x = if (savedX in 0f..1f) maxX * savedX else margin.coerceAtMost(maxX)
+        val portrait = container.isPortraitMode
+        val savedX = if (portrait) PrefManager.getFloat("portrait_hud_x", -1f) else PrefManager.performanceHudXFraction
+        val savedY = if (portrait) PrefManager.getFloat("portrait_hud_y", -1f) else PrefManager.performanceHudYFraction
+        hud.x = when {
+            savedX in 0f..1f -> maxX * savedX
+            portrait -> maxX / 2f
+            else -> margin.coerceAtMost(maxX)
+        }
         hud.y = if (savedY in 0f..1f) maxY * savedY else margin.coerceAtMost(maxY)
-
-        PrefManager.performanceHudXFraction = if (maxX > 0f) hud.x / maxX else 0f
-        PrefManager.performanceHudYFraction = if (maxY > 0f) hud.y / maxY else 0f
     }
 
     fun movePerformanceHud(rawX: Float, rawY: Float, save: Boolean) {
@@ -792,8 +793,15 @@ fun XServerScreen(
         hud.y = (rawY - hostLocation[1] - performanceHudDragOffsetY).coerceIn(0f, maxY)
 
         if (save) {
-            PrefManager.performanceHudXFraction = if (maxX > 0f) hud.x / maxX else 0f
-            PrefManager.performanceHudYFraction = if (maxY > 0f) hud.y / maxY else 0f
+            val x = if (maxX > 0f) hud.x / maxX else 0f
+            val y = if (maxY > 0f) hud.y / maxY else 0f
+            if (container.isPortraitMode) {
+                PrefManager.setFloat("portrait_hud_x", x)
+                PrefManager.setFloat("portrait_hud_y", y)
+            } else {
+                PrefManager.performanceHudXFraction = x
+                PrefManager.performanceHudYFraction = y
+            }
         }
     }
 
@@ -1906,7 +1914,6 @@ fun XServerScreen(
             } else {
                 mainRoot
             }
-            performanceHudHost = frameLayout
             val appId = appId
             val usrGlibc: Boolean = container.getContainerVariant().equals(Container.GLIBC, ignoreCase = true)
             val existingXServer =
@@ -2472,8 +2479,10 @@ fun XServerScreen(
                 }
                 split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 55f))
                 controlsContainer.addView(icView)
+                performanceHudHost = controlsContainer
             } else {
                 frameLayout.addView(icView)
+                performanceHudHost = frameLayout
             }
             val configuredExternalMode = ExternalDisplayInputController.fromConfig(container.externalDisplayMode)
             val swapEnabled = container.isExternalDisplaySwap

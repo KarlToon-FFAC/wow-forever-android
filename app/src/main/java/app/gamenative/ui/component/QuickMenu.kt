@@ -98,6 +98,7 @@ import app.gamenative.ui.data.PerformanceHudConfig
 import app.gamenative.ui.data.PerformanceHudSize
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.adaptivePanelWidth
+import app.gamenative.utils.AppUpdater
 import app.gamenative.utils.MathUtils.normalizedProgress
 import com.winlator.container.Container
 import com.winlator.renderer.GLRenderer
@@ -327,6 +328,10 @@ fun QuickMenu(
     onAnimationComplete: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var repositoryUpdates by remember { mutableStateOf(AppUpdater.RepositoryUpdates()) }
+    LaunchedEffect(isVisible) {
+        if (isVisible) repositoryUpdates = AppUpdater.repositoryUpdates()
+    }
     val isPerformanceHudEnabled = performance.hudEnabled
     val performanceHudConfig = performance.hudConfig
     val fpsLimiterEnabled = performance.fpsLimiterEnabled
@@ -551,6 +556,14 @@ fun QuickMenu(
                         QuickMenuCloseButton(onClick = onDismiss)
                     }
 
+                    repositoryUpdates.upstream?.notice?.let { notice ->
+                        Text(notice, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 16.dp))
+                    }
+                    repositoryUpdates.release?.let { release ->
+                        Text("可以更新竖屏版（${release.version}），返回启动页安装",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
                     if (displaySizes.isNotBlank()) {
                         Text(
                             text = displaySizes,

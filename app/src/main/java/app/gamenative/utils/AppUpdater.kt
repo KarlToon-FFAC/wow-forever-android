@@ -2,11 +2,17 @@ package app.gamenative.utils
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import app.gamenative.BuildConfig
 import java.io.File
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -26,6 +32,54 @@ object AppUpdater {
         val downloadUrl: String,
         val sizeBytes: Long,
     )
+
+    data class Upstream(val head: String, val missingCommits: Int) {
+        val notice: String?
+            get() = if (missingCommits > 0) "上游仓库有更新，竖屏分支待同步（${missingCommits} 个提交）" else null
+    }
+
+    data class RepositoryUpdates(val release: Release? = null, val upstream: Upstream? = null)
+
+    private val checkClient by lazy { Net.http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build() }
+    private val checkLock = Mutex()
+    private var lastUpdates = RepositoryUpdates()
+    private var lastCheck: Long? = null
+
+    internal fun parseUpstream(json: String): Upstream? = runCatching {
+        val comparison = JSONObject(json)
+        val head = comparison.getJSONObject("base_commit").getString("sha")
+        val behind = comparison.getInt("behind_by")
+        require(head.matches(Regex("[0-9a-f]{40}")) && behind >= 0)
+        Upstream(head, behind)
+    }.getOrNull()
+
+    private suspend fun checkUpstream(): Upstream? = withContext(Dispatchers.IO) {
+        // With upstream as base, behind_by counts upstream commits missing from the portrait branch.
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/$REPOSITORY/compare/hyylanlian:main...feat%2Fportrait-handheld?per_page=1")
+            .header("User-Agent", "WoW-Forever-Portrait")
+            .build()
+        try {
+            checkClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) response.body?.string()?.let(::parseUpstream) else null
+            }
+        } catch (e: java.io.IOException) {
+            Timber.w(e, "Upstream check failed")
+            null
+        }
+    }
+
+    suspend fun repositoryUpdates(refresh: Boolean = false): RepositoryUpdates = checkLock.withLock {
+        val now = SystemClock.elapsedRealtime()
+        if (!refresh && lastCheck?.let { now - it < 10 * 60_000L } == true) return@withLock lastUpdates
+        coroutineScope {
+            val upstream = async { checkUpstream() }
+            val release = check()
+            lastUpdates = RepositoryUpdates(release, upstream.await() ?: lastUpdates.upstream)
+            lastCheck = now
+            lastUpdates
+        }
+    }
 
     private fun versionCode(tag: String) = portraitTag.matchEntire(tag)?.groupValues?.get(1)?.toIntOrNull()
 
@@ -68,7 +122,7 @@ object AppUpdater {
                     .header("User-Agent", "WoW-Forever-Portrait")
                     .header("Accept", "application/vnd.github+json")
                     .build()
-                val hasNext = Net.http.newCall(request).execute().use { response ->
+                val hasNext = checkClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@withContext newest
                     val releases = JSONArray(response.body?.string() ?: return@withContext newest)
                     for (i in 0 until releases.length()) {

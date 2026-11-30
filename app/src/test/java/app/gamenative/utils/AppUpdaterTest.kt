@@ -9,6 +9,19 @@ import org.junit.Test
 class AppUpdaterTest {
 
     @Test
+    fun upstreamNoticeDependsOnlyOnCommitsMissingFromPortrait() {
+        val sha = "a".repeat(40)
+        fun comparison(behind: Int) =
+            """{"base_commit":{"sha":"$sha"},"behind_by":$behind,"ahead_by":19}"""
+        assertNull(AppUpdater.parseUpstream(comparison(0))?.notice)
+        assertEquals(AppUpdater.Upstream(sha, 2), AppUpdater.parseUpstream(comparison(2)))
+        assertNotNull(AppUpdater.parseUpstream(comparison(2))?.notice)
+        assertNull(AppUpdater.parseRelease(comparison(2), 1010))
+        assertNull(AppUpdater.parseUpstream("""{"message":"API rate limit exceeded"}"""))
+    }
+
+
+    @Test
     fun isNewer_tagWithHigherVersionCode_returnsTrue() {
         assertTrue(AppUpdater.isNewer("portrait-vc333", 332))
     }

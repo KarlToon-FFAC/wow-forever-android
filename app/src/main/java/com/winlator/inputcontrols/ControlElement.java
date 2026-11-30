@@ -2,6 +2,7 @@ package com.winlator.inputcontrols;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PointF;
@@ -867,6 +868,15 @@ public class ControlElement {
         }
     }
 
+    private static final class PressedIcon {
+        static final ColorMatrixColorFilter FILTER = new ColorMatrixColorFilter(new float[]{
+                    -1, 0, 0, 0, 255,
+                    0, -1, 0, 0, 255,
+                    0, 0, -1, 0, 255,
+                    0, 0, 0, 1, 0
+            });
+    }
+
     public void draw(Canvas canvas) {
         int snappingSize = inputControlsView.getSnappingSize();
         Paint paint = inputControlsView.getPaint();
@@ -882,6 +892,12 @@ public class ControlElement {
         int primaryColor = active ? activeColor : normalColor;
         int contentColor = runtimeSelected && !buttonActiveColorCustom ? normalColor : primaryColor;
 
+        boolean pressedFace = !inputControlsView.isEditMode() &&
+                (currentPointerId >= 0 || (type == Type.MODE_SHIFT && inputControlsView.isModeShiftHeld(this)));
+        if (pressedFace && (type == Type.BUTTON || type == Type.MODE_SHIFT || type == Type.SHOOTER_MODE)) {
+            contentColor = primaryColor ^ 0x00ffffff;
+        }
+
         paint.setColor(primaryColor);
         paint.setStyle(Paint.Style.STROKE);
         float strokeWidth = snappingSize * 0.25f * buttonStrokeScale;
@@ -891,6 +907,7 @@ public class ControlElement {
         switch (type) {
             case MODE_SHIFT:
             case BUTTON: {
+                if (pressedFace) paint.setStyle(Paint.Style.FILL_AND_STROKE);
                 float cx = boundingBox.centerX();
                 float cy = boundingBox.centerY();
 
@@ -920,7 +937,9 @@ public class ControlElement {
                     int half = Math.round(Math.min(boundingBox.width(), boundingBox.height()) * ratio * 0.5f);
                     wowIconBounds.set((int)cx - half, (int)cy - half, (int)cx + half, (int)cy + half);
                     paint.setColor(contentColor | 0x00ffffff);
+                    if (pressedFace) paint.setColorFilter(PressedIcon.FILTER);
                     canvas.drawBitmap(wowIcon, null, wowIconBounds, paint);
+                    if (pressedFace) paint.setColorFilter(null);
                 } else if (iconId > 0) {
                     drawIcon(canvas, cx, cy, boundingBox.width(), boundingBox.height(), iconId, contentColor);
                 }
@@ -1155,9 +1174,9 @@ public class ControlElement {
                 float cy = boundingBox.centerY();
                 float halfW = boundingBox.width() * 0.5f;
 
-                if (selected) {
+                if (selected || pressedFace) {
                     paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(ColorUtils.setAlphaComponent(primaryColor, Math.min(80, primaryColor >>> 24)));
+                    paint.setColor(ColorUtils.setAlphaComponent(primaryColor, pressedFace ? primaryColor >>> 24 : Math.min(80, primaryColor >>> 24)));
                     canvas.drawCircle(cx, cy, halfW, paint);
                 }
 

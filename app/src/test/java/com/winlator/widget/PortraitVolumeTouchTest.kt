@@ -1,0 +1,59 @@
+package com.winlator.widget
+
+import android.content.Context
+import android.view.MotionEvent
+import androidx.test.core.app.ApplicationProvider
+import com.winlator.inputcontrols.ControlLayer
+import com.winlator.xserver.Pointer
+import com.winlator.xserver.ScreenInfo
+import com.winlator.xserver.XServer
+import io.mockk.mockk
+import io.mockk.verify
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.util.ReflectionHelpers
+
+@RunWith(RobolectricTestRunner::class)
+class PortraitVolumeTouchTest {
+    private val server = mockk<XServer>(relaxed = true)
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val view = run {
+        ReflectionHelpers.setField(server, "screenInfo", ScreenInfo(400, 400))
+        TouchpadView(context, server, false).apply { layout(0, 0, 400, 400) }
+    }
+
+    private fun touch(action: Int, y: Float) {
+        val event = MotionEvent.obtain(0, 1, action, 100f, y, 0)
+        try { view.onTouchEvent(event) } finally { event.recycle() }
+    }
+
+    @Test
+    fun volumeUpTapsUseTheHitPointAndReleasingTheKeyCancelsAnUnfinishedTap() {
+        view.setVolumeTouchLayer(ControlLayer.A)
+        touch(MotionEvent.ACTION_DOWN, 120f)
+        touch(MotionEvent.ACTION_UP, 120f)
+        view.cancelTouchInput()
+        verify(exactly = 1) { server.injectPointerMove(100, 120) }
+        touch(MotionEvent.ACTION_DOWN, 120f)
+        view.setVolumeTouchLayer(ControlLayer.BASE)
+        touch(MotionEvent.ACTION_UP, 120f)
+        verify(exactly = 1) { server.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT) }
+        verify(exactly = 1) { server.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT) }
+        verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
+    }
+
+    @Test
+    fun aWheelSwipeProducesTicksInBothDirectionsWithoutAnyClick() {
+        val step = context.resources.displayMetrics.density * 14f
+        view.setVolumeTouchLayer(ControlLayer.B)
+        touch(MotionEvent.ACTION_DOWN, 200f)
+        touch(MotionEvent.ACTION_MOVE, 200f - step * 1.5f)
+        touch(MotionEvent.ACTION_MOVE, 200f - step * 2.5f)
+        touch(MotionEvent.ACTION_UP, 200f)
+        verify(exactly = 2) { server.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_UP) }
+        verify(exactly = 2) { server.injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_DOWN) }
+        verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
+        verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT) }
+    }
+}

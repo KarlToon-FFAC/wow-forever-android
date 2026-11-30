@@ -708,5 +708,5 @@
     <string name="gyro_milliseconds_value">%1$d 毫秒</string>
     <string name="reset_gyro_settings">重置陀螺仪设置</string>
     <string name="volume_mode_shift_toggle">实体音量键切层</string>
-    <string name="volume_mode_shift_description">按住音量加进入 A 层，按住音量减进入 B 层。关闭后可调节系统音量。</string>
+    <string name="volume_mode_shift_description">按住音量加切到 A 层，点上半屏发右键；按住音量减切到 B 层，在上半屏上下滑动滚轮。松开恢复，关闭此项可调系统音量。</string>
 </resources>

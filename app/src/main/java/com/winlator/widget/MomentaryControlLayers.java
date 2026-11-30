@@ -20,6 +20,14 @@ final class MomentaryControlLayers {
         return layer;
     }
 
+    ControlLayer physicalLayer() {
+        ControlLayer layer = ControlLayer.BASE;
+        for (Map.Entry<Number, ControlLayer> entry : held.entrySet()) {
+            if (entry.getKey() instanceof Long) layer = entry.getValue();
+        }
+        return layer;
+    }
+
     void pressTouch(int pointerId, ControlLayer target) {
         held.putIfAbsent(pointerId, target);
     }

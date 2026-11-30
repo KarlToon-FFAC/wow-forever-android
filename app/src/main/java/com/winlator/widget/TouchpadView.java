@@ -1,6 +1,8 @@
 package com.winlator.widget;
 
 import android.content.Context;
+import android.view.ViewConfiguration;
+import com.winlator.inputcontrols.ControlLayer;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.Log;
@@ -62,6 +64,11 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private float resolutionScale;
     private static final int UPDATE_FORM_DELAYED_TIME = 50;
     private boolean touchscreenMouseDisabled = false;
+    private ControlLayer volumeTouchLayer = ControlLayer.BASE;
+    private boolean fingerStreamActive, ignoreFingerUntilDown, volumeTapMoved;
+    private float volumeStartX, volumeStartY, volumeScrollY;
+    private final int volumeTapSlop;
+    private final float volumeWheelStep;
     private boolean isTouchscreenMode = false;
     private Runnable delayedPress;
     private String delayedPressAction;
@@ -240,6 +247,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     public TouchpadView(Context context, XServer xServer, boolean capturePointerOnExternalMouse) {
         super(context);
+        volumeTapSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        volumeWheelStep = Math.max(1f, 14f * getResources().getDisplayMetrics().density);
         this.capturePointerOnExternalMouse = capturePointerOnExternalMouse;
         this.fingers = new Finger[4];
         this.numFingers = (byte) 0;
@@ -353,6 +362,20 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         boolean isStylus = isEventTriggeredByStylus(event);
+        if (!isStylus && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                fingerStreamActive = true;
+                ignoreFingerUntilDown = false;
+            } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
+                fingerStreamActive = false;
+            }
+            if (ignoreFingerUntilDown) return true;
+            if (volumeTouchLayer != ControlLayer.BASE) {
+                handleVolumeTouch(event);
+                return true;
+            }
+        }
         if (touchscreenMouseDisabled
                 && !isStylus
                 && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -365,6 +388,48 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         } else {
             return handleTouchpadEvent(event);
         }
+    }
+
+    void setVolumeTouchLayer(ControlLayer layer) {
+        if (layer == volumeTouchLayer) return;
+        if (fingerStreamActive) cancelTouchInput();
+        volumeTouchLayer = layer;
+    }
+
+    private void handleVolumeTouch(MotionEvent event) {
+        int action = event.getActionMasked();
+        // A second finger belongs to the zoom host. Discard the original tap even with zoom off.
+        if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
+            ignoreFingerUntilDown = true;
+            return;
+        }
+        float x = event.getRawX();
+        float y = event.getRawY();
+        if (action == MotionEvent.ACTION_DOWN) {
+            flushPendingTapRelease();
+            volumeStartX = x;
+            volumeStartY = volumeScrollY = y;
+            volumeTapMoved = false;
+            if (volumeTouchLayer == ControlLayer.B) moveVolumeCursor(event);
+        } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+            if (volumeTouchLayer == ControlLayer.B) {
+                int ticks = (int)((volumeScrollY - y) / volumeWheelStep);
+                volumeScrollY -= ticks * volumeWheelStep;
+                sendWheelTicks(ticks);
+            } else {
+                volumeTapMoved |= Math.hypot(x - volumeStartX, y - volumeStartY) > volumeTapSlop;
+                if (action == MotionEvent.ACTION_UP && !volumeTapMoved) {
+                    moveVolumeCursor(event);
+                    sendTap(TouchGestureConfig.ACTION_RIGHT_CLICK, event.getX(), event.getY());
+                }
+            }
+        }
+    }
+
+    private void moveVolumeCursor(MotionEvent event) {
+        float[] point = XForm.transformPoint(xform, event.getX(), event.getY());
+        // Move to the hit point on the virtual desktop. The Win32 relative path expects deltas.
+        xServer.injectPointerMove((int)point[0], (int)point[1]);
     }
 
     @Override
@@ -539,6 +604,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     void cancelTouchInput() {
+        if (fingerStreamActive) ignoreFingerUntilDown = true;
         cancelSimulatedTouchPress();
         cancelPointerButtonLeft(fingerPointerButtonLeft);
         cancelPointerButtonRight(fingerPointerButtonRight);
@@ -1280,26 +1346,9 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
         // Simple tap — only if finger stayed within tap tolerance
         if (gestureConfig.getTapEnabled() && !movedBeyondTapThreshold) {
-            if (delayedPress != null) {
-                // If there's a new single tap within 'CLICK_DELAYED_TIME' ms
-                // Immediately release the previous down click
-                removeCallbacks(delayedPress);
-                injectRelease(delayedPressAction);
-                delayedPressAction = null;
-            }
-            String tapAction = gestureConfig.getTapAction();
             moveCursorTo((int) pt[0], (int) pt[1]);
             setRadialMenuGesturePoint(event.getX(actionIndex), event.getY(actionIndex));
-            injectClick(tapAction);
-            notifyHighlight(event.getX(actionIndex), event.getY(actionIndex));
-            notifyGesture("Tap");
-            delayedPressAction = tapAction;
-            delayedPress = () -> {
-                injectRelease(tapAction);
-                delayedPressAction = null;
-                delayedPress = null;
-            };
-            postDelayed(delayedPress, CLICK_DELAYED_TIME);
+            sendTap(gestureConfig.getTapAction(), event.getX(actionIndex), event.getY(actionIndex));
         }
 
         // Record for double-tap detection (even if tap itself is disabled,
@@ -1520,6 +1569,20 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     // ── Helpers ──────────────────────────────────────────────────────
+
+    private void sendTap(String action, float x, float y) {
+        flushPendingTapRelease();
+        injectClick(action);
+        notifyHighlight(x, y);
+        notifyGesture("Tap");
+        delayedPressAction = action;
+        delayedPress = () -> {
+            injectRelease(action);
+            delayedPressAction = null;
+            delayedPress = null;
+        };
+        postDelayed(delayedPress, CLICK_DELAYED_TIME);
+    }
 
     private void flushPendingTapRelease() {
         if (delayedPress != null) {

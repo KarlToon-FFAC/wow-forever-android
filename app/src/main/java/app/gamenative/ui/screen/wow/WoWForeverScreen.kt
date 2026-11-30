@@ -134,6 +134,7 @@ fun WoWForeverScreen(
     var isUpdating by remember { mutableStateOf(false) }
     var updateStatusText by remember { mutableStateOf("") }
     var appUpdate by remember { mutableStateOf<AppUpdater.Release?>(null) }
+    var upstream by remember { mutableStateOf<AppUpdater.Upstream?>(null) }
     var isDownloadingAppUpdate by remember { mutableStateOf(false) }
     var appUpdateProgress by remember { mutableFloatStateOf(0f) }
     var showAppUpdateDialog by remember { mutableStateOf(false) }
@@ -142,8 +143,10 @@ fun WoWForeverScreen(
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var showUpgradeDialog by remember { mutableStateOf(false) }
 
-    suspend fun fetchAppUpdate(): AppUpdater.Release? {
-        val release = AppUpdater.check()
+    suspend fun fetchAppUpdate(refresh: Boolean = false): AppUpdater.Release? {
+        val updates = AppUpdater.repositoryUpdates(refresh)
+        upstream = updates.upstream
+        val release = updates.release
         appUpdate = release
         if (release != null) {
             showAppUpdateDialog = true
@@ -151,8 +154,8 @@ fun WoWForeverScreen(
         return release
     }
 
-    fun checkAppUpdate() {
-        scope.launch { fetchAppUpdate() }
+    fun checkAppUpdate(refresh: Boolean = false) {
+        scope.launch { fetchAppUpdate(refresh) }
     }
 
     fun installOrRequestPermission(apk: File) {
@@ -463,7 +466,11 @@ fun WoWForeverScreen(
                 val update = updateJob.await()
                 Timber.i("WoWForeverScreen LaunchedEffect: isOutdated=${versionStatus?.isOutdated}, appUpdate=$update")
                 WoWLauncherState.shouldAutoLaunch = false
-                if (versionStatus?.isOutdated == true || update != null) {
+                val unseenUpstream = upstream?.takeIf {
+                    it.missingCommits > 0 && prefs(context).getString("seen_upstream_head", null) != it.head
+                }
+                if (unseenUpstream != null) prefs(context).edit().putString("seen_upstream_head", unseenUpstream.head).apply()
+                if (versionStatus?.isOutdated == true || update != null || unseenUpstream != null) {
                     PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                 } else {
                     launchGame()
@@ -543,6 +550,7 @@ fun WoWForeverScreen(
                             label = "竖屏版版本：v${BuildConfig.VERSION_NAME}",
                             ready = true,
                         )
+                        upstream?.notice?.let { CheckItem(label = it, ready = false) }
                         versionStatus?.let { version ->
                             CheckItem(
                                 label = when {
@@ -673,7 +681,7 @@ fun WoWForeverScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Refresh, contentDescription = null, tint = WowGold, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            SectionTitle("竖屏版有新版本（v${update.version}）", WowGold)
+                            SectionTitle("本仓库有新版本，可以更新竖屏版（${update.version}）", WowGold)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
@@ -783,7 +791,7 @@ fun WoWForeverScreen(
                         LinkButton("刷新", Icons.Default.Refresh) {
                             checkFiles()
                             checkVersionStatus()
-                            checkAppUpdate()
+                            checkAppUpdate(refresh = true)
                         }
                         if (!files.needsInstall) {
                             LinkButton("游戏目录", Icons.Default.FolderOpen) { folderPicker.launch(null) }
@@ -1047,7 +1055,7 @@ fun WoWForeverScreen(
                 },
                 title = {
                     Text(
-                        text = "App Update Available (v${update.version})",
+                        text = "可以更新竖屏版（${update.version}）",
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
                         color = WowGold,
