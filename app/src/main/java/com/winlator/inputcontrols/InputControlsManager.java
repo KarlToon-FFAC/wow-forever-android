@@ -91,9 +91,8 @@ public class InputControlsManager {
                     }
                 }
 
-                if (targetFile != null) {
-                    FileUtils.copy(context, assetPath, targetFile);
-                } else if (originProfile != null) {
+                // Installed profiles may contain player edits to stick size, bindings and icons.
+                if (targetFile == null && originProfile != null) {
                     // New asset profile — add if not already present
                     File defaultFile = new File(profilesDir, assetFile);
                     if (!defaultFile.exists()) {

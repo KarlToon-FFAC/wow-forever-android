@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +87,8 @@ fun ElementEditorDialog(
     val originalScale by remember { mutableFloatStateOf(element.scale) }
     val originalText by remember { mutableStateOf(element.text) } // Keep null as null
     val originalType by remember { mutableStateOf(element.type) }
+    var wowIconKey by remember(element) { mutableStateOf(element.wowIconKey) }
+    var choosingWowIcon by remember(element) { mutableStateOf(false) }
     val originalShape by remember { mutableStateOf(element.shape) }
     val originalLayer = remember(element) { element.controlLayer }
     var controlLayer by remember(element) { mutableStateOf(originalLayer) }
@@ -266,6 +269,7 @@ fun ElementEditorDialog(
     fun saveChanges() {
         element.setScale(currentScale)
         element.setText(textForSave())
+        element.wowIconKey = wowIconKey
 
         val selectedType = types[currentTypeIndex]
         if (element.type != selectedType) {
@@ -910,6 +914,28 @@ fun ElementEditorDialog(
                         strokeScale = currentButtonStrokeScale
                     )
 
+                    if (types[currentTypeIndex] == ControlElement.Type.BUTTON || types[currentTypeIndex] == ControlElement.Type.MODE_SHIFT) {
+                        SettingsMenuLink(
+                            colors = settingsTileColors(),
+                            title = { Text(stringResource(R.string.wow_button_icon)) },
+                            subtitle = {
+                                val entry = remember(wowIconKey) {
+                                    if (wowIconKey.isBlank()) null else app.gamenative.input.WowButtonIcons.entries(context)[wowIconKey]
+                                }
+                                if (entry == null) Text(stringResource(R.string.wow_icon_clear))
+                                else Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val image = remember(entry.key) {
+                                        app.gamenative.input.WowButtonIcons.bitmap(context, entry.key)?.asImageBitmap()
+                                    }
+                                    if (image != null) androidx.compose.foundation.Image(image, null, Modifier.size(32.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (context.resources.configuration.locales[0].language == "zh") entry.chinese else entry.english)
+                                }
+                            },
+                            onClick = { choosingWowIcon = true },
+                        )
+                    }
+
                     ControlColorField(
                         title = stringResource(R.string.button_color),
                         subtitle = stringResource(R.string.button_color_subtitle),
@@ -1198,6 +1224,13 @@ fun ElementEditorDialog(
                 bindingsRefreshKey++
             }
         )
+    }
+
+    if (choosingWowIcon) {
+        WowButtonIconPicker(onSelect = { key ->
+            if (key != wowIconKey) { wowIconKey = key; hasUnsavedChanges = true }
+            choosingWowIcon = false
+        }, onClose = { choosingWowIcon = false })
     }
 
     // Show exit confirmation dialog if there are unsaved changes

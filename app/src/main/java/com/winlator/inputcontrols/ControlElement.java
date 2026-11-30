@@ -95,6 +95,12 @@ public class ControlElement {
     private boolean boundingBoxNeedsUpdate = true;
     private String text = "";
     private byte iconId;
+    private String wowIconKey = "";
+    private final Rect wowIconBounds = new Rect();
+
+    public String getWowIconKey() { return wowIconKey; }
+
+    public void setWowIconKey(String key) { wowIconKey = key == null ? "" : key; }
     private Range range;
     private byte orientation;
     private PointF currentPosition;
@@ -897,7 +903,15 @@ public class ControlElement {
                     }
                 }
 
-                if (iconId > 0) {
+                Bitmap wowIcon = wowIconKey.isEmpty() ? null
+                        : app.gamenative.input.WowButtonIcons.bitmap(inputControlsView.getContext(), wowIconKey);
+                if (wowIcon != null) {
+                    float ratio = shape == Shape.CIRCLE ? 0.68f : 0.80f;
+                    int half = Math.round(Math.min(boundingBox.width(), boundingBox.height()) * ratio * 0.5f);
+                    wowIconBounds.set((int)cx - half, (int)cy - half, (int)cx + half, (int)cy + half);
+                    paint.setColor(contentColor | 0x00ffffff);
+                    canvas.drawBitmap(wowIcon, null, wowIconBounds, paint);
+                } else if (iconId > 0) {
                     drawIcon(canvas, cx, cy, boundingBox.width(), boundingBox.height(), iconId, contentColor);
                 }
                 else {
@@ -1187,6 +1201,7 @@ public class ControlElement {
             elementJSONObject.put("toggleSwitch", toggleSwitch);
             elementJSONObject.put("text", text);
             elementJSONObject.put("iconId", iconId);
+            if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
             if (!RadialMenu.DEFAULT_ID.equals(radialMenuId)) elementJSONObject.put("radialMenuId", radialMenuId);
 
             if (type == Type.RANGE_BUTTON && range != null) {

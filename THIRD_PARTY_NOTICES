@@ -457,3 +457,10 @@ This project bundles `app/src/main/lib/perfsdk-v1.0.0.jar`, the Samsung Performa
 power-control feature. The SDK is proprietary to Samsung Electronics and is NOT covered by
 this project's GPL-3.0 license; it is used under the terms of Samsung's SDK license
 agreement. If you redistribute this project, verify your right to redistribute the SDK.
+
+WoW button icon catalog
+The optional button art bundled under assets/wowicons depicts World of Warcraft
+spells and items. World of Warcraft and the original artwork belong to Blizzard
+Entertainment. Source images: https://wow.zamimg.com/images/wow/icons/large/
+The catalog indexes corresponding Classic spell/item names in English and
+Simplified Chinese from Wowhead. Each stable icon key is the source image name.

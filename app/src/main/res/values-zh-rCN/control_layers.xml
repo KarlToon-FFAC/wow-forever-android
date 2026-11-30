@@ -22,4 +22,8 @@
     <string name="radial_menu_style_directional">径向快捷菜单：朝对应方向滑动</string>
     <string name="radial_menu_style_grid">网格菜单：滑入矩形槽位松手执行</string>
     <string name="portrait_launcher_name">魔兽竖屏版</string>
+    <string name="wow_button_icon">游戏图标</string>
+    <string name="wow_icon_search">搜索技能、物品或职业</string>
+    <string name="wow_icon_no_matches">没有匹配的图标</string>
+    <string name="wow_icon_clear">使用按键文字</string>
 </resources>

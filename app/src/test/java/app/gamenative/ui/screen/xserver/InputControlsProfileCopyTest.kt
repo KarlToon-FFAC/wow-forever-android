@@ -26,6 +26,7 @@ class InputControlsProfileCopyTest {
             setY(48)
             controlLayer = ControlLayer.B
             text = "Utility"
+            wowIconKey = "spell_holy_sealofmight"
             radialMenuId = "utility"
             setBindingAt(0, Binding.OPEN_RADIAL_MENU)
         }
@@ -53,6 +54,7 @@ class InputControlsProfileCopyTest {
         assertEquals(sourceElement.x, copiedElement.x)
         assertEquals(sourceElement.y, copiedElement.y)
         assertEquals(sourceElement.text, copiedElement.text)
+        assertEquals(sourceElement.wowIconKey, copiedElement.wowIconKey)
         assertEquals(sourceElement.getBindingComboAt(0), copiedElement.getBindingComboAt(0))
 
         assertEquals(ControlLayer.B, copiedElement.controlLayer)

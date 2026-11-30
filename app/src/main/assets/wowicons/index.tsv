@@ -1,0 +1,257 @@
+spell_holy_holybolt	圣光术	Holy Light	圣骑士 Paladin	0	0
+spell_holy_flashheal	圣光闪现 / 快速治疗	Flash of Light / Flash Heal	圣骑士 Paladin / 牧师 Priest	0	1
+spell_holy_layonhands	圣疗术 / 漂浮术	Lay on Hands / Levitate	圣骑士 Paladin / 牧师 Priest	0	2
+spell_holy_sealofmight	制裁之锤	Hammer of Justice	圣骑士 Paladin	0	3
+spell_holy_righteousfury	审判	Judgement	圣骑士 Paladin	0	4
+spell_holy_divineintervention	圣盾术	Divine Shield	圣骑士 Paladin	0	5
+spell_holy_sealofprotection	保护祝福	Blessing of Protection	圣骑士 Paladin	0	6
+spell_holy_restoration	圣佑术	Divine Protection	圣骑士 Paladin	0	7
+spell_holy_sealofvalor	自由祝福	Blessing of Freedom	圣骑士 Paladin	0	8
+spell_holy_sealofsacrifice	牺牲祝福 / 急救	Blessing of Sacrifice / First Aid	圣骑士 Paladin / 专业 Profession	0	9
+spell_holy_fistofjustice	力量祝福	Blessing of Might	圣骑士 Paladin	0	10
+spell_holy_sealofwisdom	智慧祝福	Blessing of Wisdom	圣骑士 Paladin	0	11
+spell_magic_magearmor	王者祝福	Blessing of Kings	圣骑士 Paladin	0	12
+spell_holy_sealofsalvation	拯救祝福	Blessing of Salvation	圣骑士 Paladin	0	13
+spell_nature_lightningshield	庇护祝福 / 闪电之盾	Blessing of Sanctuary / Lightning Shield	圣骑士 Paladin / 萨满 Shaman	0	14
+spell_holy_devotionaura	虔诚光环	Devotion Aura	圣骑士 Paladin	0	15
+spell_holy_auraoflight	惩罚光环	Retribution Aura	圣骑士 Paladin	1	0
+spell_holy_mindsooth	专注光环	Concentration Aura	圣骑士 Paladin	1	1
+spell_shadow_sealofkings	暗影抗性光环	Shadow Resistance Aura	圣骑士 Paladin	1	2
+spell_frost_wizardmark	冰霜抗性光环	Frost Resistance Aura	圣骑士 Paladin	1	3
+spell_fire_sealoffire	火焰抗性光环 / 燃烧 / 火焰新星图腾	Fire Resistance Aura / Combustion / Fire Nova Totem	圣骑士 Paladin / 法师 Mage / 萨满 Shaman	1	4
+ability_thunderbolt	正义圣印	Seal of Righteousness	圣骑士 Paladin	1	5
+ability_warrior_innerrage	命令圣印	Seal of Command	圣骑士 Paladin	1	6
+spell_holy_sealofwrath	公正圣印	Seal of Justice	圣骑士 Paladin	1	7
+spell_holy_healingaura	光明圣印	Seal of Light	圣骑士 Paladin	1	8
+spell_holy_righteousnessaura	智慧圣印	Seal of Wisdom	圣骑士 Paladin	1	9
+spell_holy_excorcism_02	驱邪术 / 冲击波	Exorcism / Blast Wave	圣骑士 Paladin / 法师 Mage	1	10
+spell_holy_excorcism	神圣愤怒 / 防护恐惧结界	Holy Wrath / Fear Ward	圣骑士 Paladin / 牧师 Priest	1	11
+spell_holy_innerfire	奉献	Consecration	圣骑士 Paladin	1	12
+spell_holy_searinglight	神圣震击	Holy Shock	圣骑士 Paladin	1	13
+spell_holy_prayerofhealing	忏悔	Repentance	圣骑士 Paladin	1	14
+spell_holy_purify	纯净术	Purify	圣骑士 Paladin	1	15
+spell_holy_renew	清洁术 / 恢复	Cleanse / Renew	圣骑士 Paladin / 牧师 Priest	2	0
+spell_holy_resurrection	救赎 / 复活术	Redemption / Resurrection	圣骑士 Paladin / 牧师 Priest	2	1
+spell_nature_timestop	神圣干涉	Divine Intervention	圣骑士 Paladin	2	2
+ability_thunderclap	愤怒之锤	Hammer of Wrath	圣骑士 Paladin	2	3
+classic_spell_holy_blessingofprotection	神圣之盾	Holy Shield	圣骑士 Paladin	2	4
+spell_holy_heal	神恩术	Divine Favor	圣骑士 Paladin	2	5
+spell_fire_flamebolt	火球术	Fireball	法师 Mage	2	6
+spell_frost_frostbolt02	寒冰箭	Frostbolt	法师 Mage	2	7
+spell_fire_fireball	火焰冲击	Fire Blast	法师 Mage	2	8
+spell_frost_iceshock	法术反制	Counterspell	法师 Mage	2	9
+spell_nature_polymorph	变形术 / 自爆绵羊	Polymorph / Explosive Sheep	法师 Mage / 物品 Item	2	10
+spell_frost_frostnova	冰霜新星	Frost Nova	法师 Mage	2	11
+spell_frost_glacier	冰锥术	Cone of Cold	法师 Mage	2	12
+spell_nature_wispsplode	魔爆术	Arcane Explosion	法师 Mage	2	13
+spell_nature_starfall	奥术飞弹 / 月火术	Arcane Missiles / Moonfire	法师 Mage / 德鲁伊 Druid	2	14
+spell_arcane_blink	闪现术	Blink	法师 Mage	2	15
+spell_holy_magicalsentry	奥术智慧	Arcane Intellect	法师 Mage	3	0
+spell_shadow_detectlesserinvisibility	法力护盾	Mana Shield	法师 Mage	3	1
+spell_frost_frostarmor02	霜甲术 / 冰甲术	Frost Armor / Ice Armor	法师 Mage	3	2
+spell_magearmor	魔甲术	Mage Armor	法师 Mage	3	3
+spell_magic_featherfall	缓落术	Slow Fall	法师 Mage	3	4
+spell_nature_removecurse	解除次级诅咒	Remove Lesser Curse	法师 Mage	3	5
+spell_frost_icestorm	暴风雪	Blizzard	法师 Mage	3	6
+spell_fire_selfdestruct	烈焰风暴 / 爆炸陷阱	Flamestrike / Explosive Trap	法师 Mage / 猎人 Hunter	3	7
+spell_fire_fireball02	炎爆术 / 灵魂之火	Pyroblast / Soul Fire	法师 Mage / 术士 Warlock	3	8
+spell_ice_lament	寒冰护体	Ice Barrier	法师 Mage	3	9
+spell_frost_frost	寒冰屏障	Ice Block	法师 Mage	3	10
+spell_nature_purge	唤醒 / 净化术	Evocation / Purge	法师 Mage / 萨满 Shaman	3	11
+spell_nature_lightning	奥术强化 / 激活 / 闪电箭	Arcane Power / Innervate / Lightning Bolt	法师 Mage / 德鲁伊 Druid / 萨满 Shaman	3	12
+spell_nature_enchantarmor	气定神闲	Presence of Mind	法师 Mage	3	13
+inv_misc_gem_emerald_01	制造魔法玛瑙	Conjure Mana Agate	法师 Mage	3	14
+inv_misc_food_10	造食术	Conjure Food	法师 Mage	3	15
+inv_drink_06	造水术	Conjure Water	法师 Mage	4	0
+spell_arcane_teleportstormwind	传送：暴风城	Teleport: Stormwind	法师 Mage	4	1
+spell_arcane_teleportironforge	传送：铁炉堡	Teleport: Ironforge	法师 Mage	4	2
+spell_arcane_teleportdarnassus	传送：达纳苏斯	Teleport: Darnassus	法师 Mage	4	3
+spell_arcane_portalstormwind	传送门：暴风城	Portal: Stormwind	法师 Mage	4	4
+spell_arcane_portalironforge	传送门：铁炉堡	Portal: Ironforge	法师 Mage	4	5
+spell_arcane_portaldarnassus	传送门：达纳苏斯	Portal: Darnassus	法师 Mage	4	6
+spell_nature_abolishmagic	愤怒	Wrath	德鲁伊 Druid	4	7
+spell_nature_stranglevines	纠缠根须	Entangling Roots	德鲁伊 Druid	4	8
+spell_nature_rejuvenation	回春术	Rejuvenation	德鲁伊 Druid	4	9
+spell_nature_healingtouch	治疗之触	Healing Touch	德鲁伊 Druid	4	10
+spell_nature_resistnature	愈合	Regrowth	德鲁伊 Druid	4	11
+spell_nature_tranquility	宁静	Tranquility	德鲁伊 Druid	4	12
+spell_holy_removecurse	解除诅咒 / 分解	Remove Curse / Disenchant	德鲁伊 Druid / 专业 Profession	4	13
+spell_nature_nullifypoison_02	驱毒术	Abolish Poison	德鲁伊 Druid	4	14
+spell_nature_regeneration	野性印记	Mark of the Wild	德鲁伊 Druid	4	15
+spell_nature_thorns	荆棘术	Thorns	德鲁伊 Druid	5	0
+ability_racial_bearform	熊形态	Bear Form	德鲁伊 Druid	5	1
+ability_druid_catform	猎豹形态	Cat Form	德鲁伊 Druid	5	2
+ability_druid_travelform	旅行形态	Travel Form	德鲁伊 Druid	5	3
+ability_druid_aquaticform	水栖形态	Aquatic Form	德鲁伊 Druid	5	4
+ability_druid_dash	急奔	Dash	德鲁伊 Druid	5	5
+ability_ambush	潜行	Prowl	德鲁伊 Druid	5	6
+ability_mount_jungletiger	猛虎之怒 / 猎豹守护	Tiger's Fury / Aspect of the Cheetah	德鲁伊 Druid / 猎人 Hunter	5	7
+spell_shadow_vampiricaura	撕碎	Shred	德鲁伊 Druid	5	8
+ability_druid_disembowel	扫击	Rake	德鲁伊 Druid	5	9
+ability_ghoulfrenzy	撕扯	Rip	德鲁伊 Druid	5	10
+ability_druid_ferociousbite	凶猛撕咬 / 狂野怒火	Ferocious Bite / Bestial Wrath	德鲁伊 Druid / 猎人 Hunter	5	11
+ability_druid_maul	槌击	Maul	德鲁伊 Druid	5	12
+inv_misc_monsterclaw_03	挥击	Swipe	德鲁伊 Druid	5	13
+classic_ability_druid_demoralizingroar	挫志咆哮	Demoralizing Roar	德鲁伊 Druid	5	14
+ability_physical_taunt	低吼	Growl	德鲁伊 Druid	5	15
+ability_druid_challangingroar	挑战咆哮	Challenging Roar	德鲁伊 Druid	6	0
+spell_nature_stoneclawtotem	树皮术	Barkskin	德鲁伊 Druid	6	1
+ability_bullrush	狂暴回复	Frenzied Regeneration	德鲁伊 Druid	6	2
+spell_nature_reincarnation	复生 / 嘲讽	Rebirth / Taunt / Reincarnation	德鲁伊 Druid / 战士 Warrior / 萨满 Shaman	6	3
+spell_nature_sleep	休眠	Hibernate	德鲁伊 Druid	6	4
+ability_hunter_beastsoothe	安抚动物 / 复活宠物	Soothe Animal / Revive Pet	德鲁伊 Druid / 猎人 Hunter	6	5
+spell_nature_faeriefire	精灵之火	Faerie Fire	德鲁伊 Druid	6	6
+spell_nature_natureswrath	自然之握	Nature's Grasp	德鲁伊 Druid	6	7
+ability_hunter_pet_bear	野性冲锋	Feral Charge	德鲁伊 Druid	6	8
+inv_relics_idolofrejuvenation	迅捷治愈	Swiftmend	德鲁伊 Druid	6	9
+ability_warrior_charge	冲锋	Charge	战士 Warrior	6	10
+ability_gouge	撕裂 / 凿击	Rend / Gouge	战士 Warrior / 盗贼 Rogue	6	11
+ability_shockwave	断筋	Hamstring	战士 Warrior	6	12
+inv_gauntlets_04	拳击	Pummel	战士 Warrior	6	13
+ability_warrior_shieldbash	盾击	Shield Bash	战士 Warrior	6	14
+ability_warrior_shieldwall	盾墙	Shield Wall	战士 Warrior	6	15
+ability_defend	盾牌格挡	Shield Block	战士 Warrior	7	0
+ability_meleedamage	压制	Overpower	战士 Warrior	7	1
+inv_sword_48	斩杀	Execute	战士 Warrior	7	2
+ability_warrior_savageblow	致死打击	Mortal Strike	战士 Warrior	7	3
+spell_nature_bloodlust	嗜血	Bloodthirst	战士 Warrior	7	4
+inv_shield_05	盾牌猛击	Shield Slam	战士 Warrior	7	5
+spell_nature_thunderclap	雷霆一击	Thunder Clap	战士 Warrior	7	6
+ability_warrior_battleshout	战斗怒吼	Battle Shout	战士 Warrior	7	7
+ability_warrior_warcry	挫志怒吼	Demoralizing Shout	战士 Warrior	7	8
+spell_shadow_deathpact	死亡之愿	Death Wish	战士 Warrior	7	9
+ability_warrior_challange	反击风暴	Retaliation	战士 Warrior	7	10
+ability_racial_bloodrage	血性狂暴	Bloodrage	战士 Warrior	7	11
+ability_golemthunderclap	破胆怒吼	Intimidating Shout	战士 Warrior	7	12
+ability_rogue_sprint	拦截 / 疾跑	Intercept / Sprint	战士 Warrior / 盗贼 Rogue	7	13
+spell_holy_holysmite	惩击	Smite	牧师 Priest	7	14
+spell_shadow_shadowwordpain	暗言术：痛	Shadow Word: Pain	牧师 Priest	7	15
+spell_holy_powerwordshield	真言术：盾	Power Word: Shield	牧师 Priest	8	0
+spell_holy_greaterheal	强效治疗术	Greater Heal	牧师 Priest	8	1
+spell_holy_prayerofhealing02	治疗祷言	Prayer of Healing	牧师 Priest	8	2
+spell_holy_dispelmagic	驱散魔法	Dispel Magic	牧师 Priest	8	3
+spell_holy_nullifydisease	祛病术	Cure Disease	牧师 Priest	8	4
+spell_magic_lesserinvisibilty	渐隐术	Fade	牧师 Priest	8	5
+spell_shadow_psychicscream	心灵尖啸	Psychic Scream	牧师 Priest	8	6
+spell_shadow_unholyfrenzy	心灵震爆	Mind Blast	牧师 Priest	8	7
+spell_shadow_siphonmana	精神鞭笞	Mind Flay	牧师 Priest	8	8
+spell_frost_windwalkon	心灵专注 / 水上行走	Inner Focus / Water Walking	牧师 Priest / 萨满 Shaman	8	9
+spell_holy_powerinfusion	能量灌注	Power Infusion	牧师 Priest	8	10
+spell_holy_prayeroffortitude	坚韧祷言	Prayer of Fortitude	牧师 Priest	8	11
+spell_shadow_shadowworddominate	精神控制	Mind Control	牧师 Priest	8	12
+spell_holy_mindvision	心灵视界	Mind Vision	牧师 Priest	8	13
+spell_nature_slow	束缚亡灵	Shackle Undead	牧师 Priest	8	14
+spell_shadow_ritualofsacrifice	邪恶攻击	Sinister Strike	盗贼 Rogue	8	15
+ability_backstab	背刺	Backstab	盗贼 Rogue	9	0
+ability_rogue_eviscerate	刺骨	Eviscerate	盗贼 Rogue	9	1
+ability_rogue_garrote	绞喉	Garrote	盗贼 Rogue	9	2
+ability_rogue_rupture	割裂	Rupture	盗贼 Rogue	9	3
+ability_rogue_kidneyshot	肾击	Kidney Shot	盗贼 Rogue	9	4
+ability_kick	脚踢	Kick	盗贼 Rogue	9	5
+spell_shadow_mindsteal	致盲	Blind	盗贼 Rogue	9	6
+ability_vanish	消失	Vanish	盗贼 Rogue	9	7
+ability_stealth	潜行	Stealth	盗贼 Rogue	9	8
+ability_cheapshot	偷袭	Cheap Shot	盗贼 Rogue	9	9
+ability_sap	闷棍	Sap	盗贼 Rogue	9	10
+spell_shadow_shadowward	闪避	Evasion	盗贼 Rogue	9	11
+ability_rogue_feint	佯攻	Feint	盗贼 Rogue	9	12
+inv_misc_bag_11	搜索	Pick Pocket	盗贼 Rogue	9	13
+spell_nature_moonkey	开锁	Pick Lock	盗贼 Rogue	9	14
+ability_rogue_distract	扰乱	Distract	盗贼 Rogue	9	15
+ability_warrior_punishingblow	剑刃乱舞	Blade Flurry	盗贼 Rogue	10	0
+ability_whirlwind	自动射击	Auto Shot	猎人 Hunter	10	1
+ability_impalingbolt	奥术射击	Arcane Shot	猎人 Hunter	10	2
+ability_hunter_quickshot	毒蛇钉刺	Serpent Sting	猎人 Hunter	10	3
+ability_upgrademoonglaive	多重射击	Multi-Shot	猎人 Hunter	10	4
+inv_spear_07	瞄准射击	Aimed Shot	猎人 Hunter	10	5
+spell_frost_stun	震荡射击	Concussive Shot	猎人 Hunter	10	6
+ability_rogue_trip	摔绊	Wing Clip	猎人 Hunter	10	7
+spell_fire_flare	照明弹	Flare	猎人 Hunter	10	8
+spell_frost_freezingbreath	冰霜陷阱	Frost Trap	猎人 Hunter	10	9
+spell_frost_chainsofice	冰冻陷阱	Freezing Trap	猎人 Hunter	10	10
+spell_fire_flameshock	献祭陷阱 / 烈焰震击	Immolation Trap / Flame Shock	猎人 Hunter / 萨满 Shaman	10	11
+ability_rogue_feigndeath	假死	Feign Death	猎人 Hunter	10	12
+ability_hunter_snipershot	猎人印记	Hunter's Mark	猎人 Hunter	10	13
+ability_marksmanship	乱射	Volley	猎人 Hunter	10	14
+ability_devour	胁迫	Intimidation	猎人 Hunter	10	15
+spell_nature_ravenform	雄鹰守护	Aspect of the Hawk	猎人 Hunter	11	0
+ability_mount_whitetiger	豹群守护	Aspect of the Pack	猎人 Hunter	11	1
+ability_hunter_mendpet	治疗宠物	Mend Pet	猎人 Hunter	11	2
+ability_hunter_beastcall	召唤宠物	Call Pet	猎人 Hunter	11	3
+ability_hunter_beasttaming	驯服野兽	Tame Beast	猎人 Hunter	11	4
+spell_shadow_shadowbolt	暗影箭	Shadow Bolt	术士 Warlock	11	5
+spell_shadow_abominationexplosion	腐蚀术	Corruption	术士 Warlock	11	6
+spell_fire_immolation	献祭	Immolate	术士 Warlock	11	7
+spell_shadow_curseofsargeras	痛苦诅咒	Curse of Agony	术士 Warlock	11	8
+spell_shadow_curseofmannoroth	虚弱诅咒	Curse of Weakness	术士 Warlock	11	9
+spell_shadow_unholystrength	鲁莽诅咒	Curse of Recklessness	术士 Warlock	11	10
+spell_shadow_chilltouch	元素诅咒	Curse of the Elements	术士 Warlock	11	11
+spell_shadow_possession	恐惧术	Fear	术士 Warlock	11	12
+spell_shadow_deathscream	恐惧嚎叫	Howl of Terror	术士 Warlock	11	13
+spell_shadow_cripple	放逐术	Banish	术士 Warlock	11	14
+spell_shadow_deathcoil	死亡缠绕	Death Coil	术士 Warlock	11	15
+spell_shadow_haunting	吸取灵魂	Drain Soul	术士 Warlock	12	0
+spell_shadow_lifedrain02	吸取生命	Drain Life	术士 Warlock	12	1
+spell_shadow_burningspirit	生命分流	Life Tap	术士 Warlock	12	2
+inv_stone_04	制造初级治疗石	Create Healthstone (Minor)	术士 Warlock	12	3
+inv_misc_orb_04	制造初级灵魂石	Create Soulstone (Minor)	术士 Warlock	12	4
+spell_shadow_summonimp	召唤小鬼	Summon Imp	术士 Warlock	12	5
+spell_shadow_summonvoidwalker	召唤虚空行者	Summon Voidwalker	术士 Warlock	12	6
+spell_shadow_summonsuccubus	召唤魅魔	Summon Succubus	术士 Warlock	12	7
+spell_shadow_summonfelhunter	召唤地狱猎犬	Summon Felhunter	术士 Warlock	12	8
+spell_shadow_evileye	基尔罗格之眼	Eye of Kilrogg	术士 Warlock	12	9
+spell_shadow_scourgebuild	暗影灼烧	Shadowburn	术士 Warlock	12	10
+spell_nature_earthshock	地震术	Earth Shock	萨满 Shaman	12	11
+spell_frost_frostshock	冰霜震击	Frost Shock	萨满 Shaman	12	12
+spell_nature_magicimmunity	治疗波	Healing Wave	萨满 Shaman	12	13
+spell_nature_healingwavelesser	次级治疗波	Lesser Healing Wave	萨满 Shaman	12	14
+spell_nature_healingwavegreater	治疗链	Chain Heal	萨满 Shaman	12	15
+spell_nature_spiritwolf	幽魂之狼	Ghost Wolf	萨满 Shaman	13	0
+spell_fire_searingtotem	灼热图腾	Searing Totem	萨满 Shaman	13	1
+inv_spear_04	治疗之泉图腾	Healing Stream Totem	萨满 Shaman	13	2
+spell_nature_manaregentotem	法力之泉图腾	Mana Spring Totem	萨满 Shaman	13	3
+spell_nature_windfury	风怒图腾	Windfury Totem	萨满 Shaman	13	4
+spell_nature_groundingtotem	根基图腾	Grounding Totem	萨满 Shaman	13	5
+spell_nature_tremortotem	战栗图腾	Tremor Totem	萨满 Shaman	13	6
+trade_alchemy	炼金术	Alchemy	专业 Profession	13	7
+trade_blacksmithing	锻造	Blacksmithing	专业 Profession	13	8
+trade_engraving	附魔	Enchanting	专业 Profession	13	9
+trade_engineering	工程学	Engineering	专业 Profession	13	10
+trade_tailoring	裁缝	Tailoring	专业 Profession	13	11
+inv_misc_armorkit_17	制皮	Leatherworking	专业 Profession	13	12
+inv_misc_food_15	烹饪 / 烤鹌鹑	Cooking / Roasted Quail	专业 Profession / 物品 Item	13	13
+trade_fishing	钓鱼	Fishing	专业 Profession	13	14
+trade_mining	采矿	Mining	专业 Profession	13	15
+spell_nature_naturetouchgrow	采集草药	Herb Gathering	专业 Profession	14	0
+inv_misc_pelt_wolf_01	剥皮	Skinning	专业 Profession	14	1
+inv_misc_rune_01	炉石	Hearthstone	物品 Item	14	2
+inv_pick_02	矿工锄	Mining Pick	物品 Item	14	3
+inv_misc_wrench_01	弧光扳手	Arclight Spanner	物品 Item	14	4
+inv_hammer_20	铁匠之锤	Blacksmith Hammer	物品 Item	14	5
+inv_enchant_duststrange	奇异之尘	Strange Dust	物品 Item	14	6
+inv_enchant_essencemagicsmall	次级魔法精华	Lesser Magic Essence	物品 Item	14	7
+inv_enchant_essencemagiclarge	强效魔法精华	Greater Magic Essence	物品 Item	14	8
+inv_enchant_dustillusion	幻影之尘	Illusion Dust	物品 Item	14	9
+inv_fabric_linen_01	亚麻布	Linen Cloth	物品 Item	14	10
+inv_fabric_silk_01	丝绸	Silk Cloth	物品 Item	14	11
+inv_fabric_mageweave_01	魔纹布	Mageweave Cloth	物品 Item	14	12
+inv_stone_06	劣质的石头	Rough Stone	物品 Item	14	13
+inv_ore_copper_01	铜矿石	Copper Ore	物品 Item	14	14
+inv_ingot_02	铜锭	Copper Bar	物品 Item	14	15
+inv_misc_bomb_06	劣质炸药	Coarse Dynamite	物品 Item	15	0
+inv_crate_05	高级假人	Advanced Target Dummy	物品 Item	15	1
+inv_gizmo_07	自动净化装置	Minor Recombobulator	物品 Item	15	2
+inv_misc_bomb_09	小型青铜炸弹	Small Bronze Bomb	物品 Item	15	3
+inv_misc_bomb_08	瑟银手榴弹	Thorium Grenade	物品 Item	15	4
+spell_shadow_mindbomb	奥术炸弹	Arcane Bomb	物品 Item	15	5
+inv_potion_49	初级治疗药水	Minor Healing Potion	物品 Item	15	6
+inv_potion_50	次级治疗药水	Lesser Healing Potion	物品 Item	15	7
+inv_potion_51	治疗药水	Healing Potion	物品 Item	15	8
+inv_potion_52	强效治疗药水	Greater Healing Potion	物品 Item	15	9
+inv_potion_70	初级法力药水	Minor Mana Potion	物品 Item	15	10
+inv_potion_71	次级法力药水	Lesser Mana Potion	物品 Item	15	11
+inv_potion_01	晨露酒	Morning Glory Dew	物品 Item	15	12
+inv_stone_weightstone_05	神圣符印	Symbol of Divinity	物品 Item	15	13
+inv_misc_dust_01	魔粉	Arcane Powder	物品 Item	15	14
+inv_misc_rune_06	传送符文	Rune of Teleportation	物品 Item	15	15
+inv_misc_rune_08	传送门符文	Rune of Portals	物品 Item	16	0

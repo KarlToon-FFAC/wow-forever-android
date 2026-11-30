@@ -1,0 +1,35 @@
+package app.gamenative.input
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class WowButtonIconsTest {
+    @Test
+    fun searchByLocalizedSkillNameClassAndTextureKey() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val icon = WowButtonIcons.entries(context).getValue("spell_holy_sealofmight")
+        for (query in listOf("制裁之锤", "hammer of justice", "圣骑士 制裁", "spell_holy_sealofmight")) {
+            assertTrue(query, icon.matches(query.split(" ")))
+        }
+        assertFalse(icon.matches(listOf("炉石")))
+        assertNull(WowButtonIcons.bitmap(context, "../unlisted"))
+    }
+
+    @Test
+    fun everyCatalogEntryReferencesAPackagedTile() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val entries = WowButtonIcons.entries(context).values
+        assertTrue(entries.isNotEmpty())
+        for (entry in entries) {
+            assertTrue(entry.tile in 0..15)
+            val bitmap = requireNotNull(WowButtonIcons.bitmap(context, entry.key))
+            assertEquals(64, bitmap.width)
+            assertEquals(64, bitmap.height)
+        }
+    }
+}

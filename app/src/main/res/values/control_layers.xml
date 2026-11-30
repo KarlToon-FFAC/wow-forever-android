@@ -22,4 +22,8 @@
     <string name="radial_menu_style_directional">Directional · Slide toward a shortcut</string>
     <string name="radial_menu_style_grid">Grid · Release inside a rectangular cell</string>
     <string name="portrait_launcher_name">WoW Forever Portrait</string>
+    <string name="wow_button_icon">Game icon</string>
+    <string name="wow_icon_search">Search skills, items or classes</string>
+    <string name="wow_icon_no_matches">No matching icons</string>
+    <string name="wow_icon_clear">Use button label</string>
 </resources>
