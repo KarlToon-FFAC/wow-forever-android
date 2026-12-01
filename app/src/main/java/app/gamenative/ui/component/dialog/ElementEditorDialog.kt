@@ -489,6 +489,7 @@ fun ElementEditorDialog(
                     val types = ControlElement.Type.values()
                     val typeNames = types.map {
                         when (it) {
+                            ControlElement.Type.MOUSE_WHEEL -> stringResource(R.string.standalone_mouse_wheel)
                             ControlElement.Type.NOTEBOOK_TOUCHPAD -> stringResource(R.string.notebook_touchpad)
                             ControlElement.Type.SHOOTER_MODE -> "DYNAMIC JOYSTICKS"
                             ControlElement.Type.MODE_SHIFT -> stringResource(R.string.mode_shift_button)
@@ -507,6 +508,7 @@ fun ElementEditorDialog(
                             currentShape = when (newType) {
                                 ControlElement.Type.STICK,
                                 ControlElement.Type.SHOOTER_MODE -> ControlElement.Shape.CIRCLE
+                                ControlElement.Type.MOUSE_WHEEL,
                                 ControlElement.Type.NOTEBOOK_TOUCHPAD,
                                 ControlElement.Type.TRACKPAD,
                                 ControlElement.Type.RANGE_BUTTON -> ControlElement.Shape.ROUND_RECT
@@ -556,6 +558,7 @@ fun ElementEditorDialog(
                             // Stick is always rendered as CIRCLE
                             listOf(ControlElement.Shape.CIRCLE)
                         }
+                        ControlElement.Type.MOUSE_WHEEL,
                         ControlElement.Type.NOTEBOOK_TOUCHPAD,
                         ControlElement.Type.TRACKPAD,
                         ControlElement.Type.RANGE_BUTTON -> {
@@ -623,16 +626,18 @@ fun ElementEditorDialog(
                         hasUnsavedChanges = true
                     }
                 }
-                if (types[currentTypeIndex] == ControlElement.Type.NOTEBOOK_TOUCHPAD) {
+                if (element.usesTouchpadSurface()) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        Text(stringResource(R.string.notebook_pointer_speed, sensitivity))
+                        val wheel = element.type == ControlElement.Type.MOUSE_WHEEL
+                        if (wheel) Text(stringResource(R.string.standalone_mouse_wheel_help))
+                        Text(stringResource(if (wheel) R.string.standalone_wheel_speed else R.string.notebook_pointer_speed, sensitivity))
                         Slider(value = sensitivity, onValueChange = {
                             sensitivity = (it * 10).roundToInt() / 10f
                             hasUnsavedChanges = true
                         }, valueRange = .1f..3f, steps = 28)
                     }
                 }
-                if (element.type != ControlElement.Type.MODE_SHIFT && element.type != ControlElement.Type.NOTEBOOK_TOUCHPAD) key(bindingsRefreshKey) {
+                if (element.type != ControlElement.Type.MODE_SHIFT && !element.usesTouchpadSurface()) key(bindingsRefreshKey) {
                     SettingsGroup(title = { Text(stringResource(R.string.bindings)) }) {
                         // Quick Presets for directional controls (D-Pad and Stick only)
                         if (element.type == ControlElement.Type.D_PAD || element.type == ControlElement.Type.STICK) {

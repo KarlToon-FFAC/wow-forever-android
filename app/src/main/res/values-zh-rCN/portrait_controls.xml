@@ -46,4 +46,7 @@
     <string name="action_range_first">起始格</string>
     <string name="action_range_last">结束格</string>
     <string name="action_range_summary">将用这 %1$d 个动态动作格替换当前菜单项。保存菜单后生效。</string>
+    <string name="standalone_mouse_wheel">鼠标滚轮</string>
+    <string name="standalone_mouse_wheel_help">向上滑动向上滚，向下滑动向下滚。轻点为鼠标中键。</string>
+    <string name="standalone_wheel_speed">滚轮灵敏度 · %1$.1f×</string>
 </resources>

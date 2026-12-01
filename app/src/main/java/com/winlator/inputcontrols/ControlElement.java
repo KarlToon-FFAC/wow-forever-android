@@ -39,7 +39,7 @@ public class ControlElement {
     public static final float DEFAULT_BUTTON_STROKE_SCALE = 1.0f;
     public static final boolean DEFAULT_LOOK_THROUGH = false;
     public enum Type {
-        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT, NOTEBOOK_TOUCHPAD;
+        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT, NOTEBOOK_TOUCHPAD, MOUSE_WHEEL;
 
         public static String[] names() {
             Type[] types = values();
@@ -96,6 +96,7 @@ public class ControlElement {
     private boolean boundingBoxNeedsUpdate = true;
     private String text = "";
     private NotebookTouchpad notebook;
+    public boolean usesTouchpadSurface() { return type == Type.NOTEBOOK_TOUCHPAD || type == Type.MOUSE_WHEEL; }
     private NotebookTouchpad notebook() {
         if (notebook == null) notebook = new NotebookTouchpad(inputControlsView, this);
         return notebook;
@@ -277,6 +278,7 @@ public class ControlElement {
     }
 
     public int getCurrentPointerId() {
+        if (type == Type.MOUSE_WHEEL && notebook != null) return notebook.wheelPointer();
         return currentPointerId;
     }
 
@@ -721,6 +723,10 @@ public class ControlElement {
                 halfHeight = snappingSize * 7;
                 break;
             }
+            case MOUSE_WHEEL:
+                halfWidth = snappingSize * 3;
+                halfHeight = snappingSize * 6;
+                break;
             case NOTEBOOK_TOUCHPAD:
                 halfWidth = snappingSize * 12;
                 halfHeight = snappingSize * 8;
@@ -1008,7 +1014,7 @@ public class ControlElement {
         boolean showGyroState = !inputControlsView.isEditMode()
                 && inputControlsView.isGyroEnabled() && isGyroModifierControl();
         boolean gyroActive = showGyroState && inputControlsView.isGyroActive();
-        boolean active = selected || (type == Type.MODE_SHIFT && inputControlsView.isModeShiftHeld(this)) || (showGyroState ? (gyroActive || currentPointerId != -1) : currentPointerId != -1);
+        boolean active = (type == Type.MOUSE_WHEEL && getCurrentPointerId() >= 0) || selected || (type == Type.MODE_SHIFT && inputControlsView.isModeShiftHeld(this)) || (showGyroState ? (gyroActive || currentPointerId != -1) : currentPointerId != -1);
         boolean editSelected = selected && inputControlsView.isEditMode();
         int normalColor = getAppearanceDrawColor(false);
         int activeColor = editSelected ? getEditorSelectionDrawColor() : getAppearanceDrawColor(true);
@@ -1319,6 +1325,7 @@ public class ControlElement {
                 canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius + strokeWidth * 0.5f, paint);
                 break;
             }
+            case MOUSE_WHEEL:
             case NOTEBOOK_TOUCHPAD:
                 notebook().draw(canvas, boundingBox, paint);
                 break;
@@ -1407,7 +1414,7 @@ public class ControlElement {
                 elementJSONObject.put("stickSensitivityX", (double) stickSensitivityX);
                 elementJSONObject.put("stickSensitivityY", (double) stickSensitivityY);
             }
-            if (type == Type.NOTEBOOK_TOUCHPAD) elementJSONObject.put("touchpadSensitivity", touchpadSensitivity);
+            if (usesTouchpadSurface()) elementJSONObject.put("touchpadSensitivity", touchpadSensitivity);
             if (!RadialMenu.DEFAULT_ID.equals(radialMenuId)) elementJSONObject.put("radialMenuId", radialMenuId);
 
             if (type == Type.RANGE_BUTTON && range != null) {
@@ -1521,7 +1528,7 @@ public class ControlElement {
     }
 
     public boolean handleTouchDown(int pointerId, float x, float y) {
-        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().down(getBoundingBox(), pointerId, x, y);
+        if (usesTouchpadSurface()) return notebook().down(getBoundingBox(), pointerId, x, y);
         if (currentPointerId == -1 && containsPoint(x, y)) {
             currentPointerId = pointerId;
             currentPointerActivatedButtonBindings = false;
@@ -1567,7 +1574,7 @@ public class ControlElement {
     }
 
     public boolean handleTouchMove(int pointerId, float x, float y) {
-        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().move(pointerId, x, y, touchpadSensitivity);
+        if (usesTouchpadSurface()) return notebook != null && notebook.move(pointerId, x, y, touchpadSensitivity);
         if (pointerId == currentPointerId && isRadialMenuButton()) {
             inputControlsView.handleRadialMenuTouchMove(pointerId, x, y);
             return true;
@@ -1769,7 +1776,7 @@ public class ControlElement {
 
     public boolean handleTouchUp(int pointerId) {
         if (type == Type.STICK && pointerId == currentPointerId) inputControlsView.movementStickReleased(pointerId);
-        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().up(pointerId);
+        if (usesTouchpadSurface()) return notebook != null && notebook.up(pointerId);
         if (pointerId == currentPointerId) {
             if (radialMenuTouchActive) {
                 radialMenuTouchActive = false;
@@ -1868,7 +1875,7 @@ public class ControlElement {
         finishGamepadPulse();
         clearReleasePreview();
         if (type == Type.STICK) inputControlsView.movementStickReleased(currentPointerId);
-        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook != null && notebook.cancel();
+        if (usesTouchpadSurface()) return notebook != null && notebook.cancel();
         if (currentPointerId == -1) return false;
 
         if (radialMenuTouchActive || isRadialMenuButton()) {

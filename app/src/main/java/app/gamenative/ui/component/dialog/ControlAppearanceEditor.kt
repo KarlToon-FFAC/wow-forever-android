@@ -176,6 +176,17 @@ private fun ControlPreviewPill(
             ControlElement.Type.D_PAD -> DPadPreview(normalDrawColor, activeDrawColor, active, strokeScale)
             ControlElement.Type.RANGE_BUTTON -> RangeButtonPreview(normalDrawColor, activeDrawColor, active, orientation, segmentCount, strokeScale)
             ControlElement.Type.STICK -> StickPreview(normalDrawColor, activeDrawColor, active, strokeScale)
+            ControlElement.Type.MOUSE_WHEEL -> Canvas(Modifier.size(32.dp, 64.dp)) {
+                val color = if (active) activeColor else normalColor
+                val line = 2.dp.toPx() * strokeScale
+                val radius = size.width * .28f
+                drawRoundRect(color, Offset(line / 2, line / 2), Size(size.width - line, size.height - line),
+                    CornerRadius(radius, radius), style = Stroke(line))
+                for (i in -1..1) {
+                    val y = size.height * (.5f + i * .12f)
+                    drawLine(color, Offset(size.width * .26f, y), Offset(size.width * .74f, y), line)
+                }
+            }
             ControlElement.Type.NOTEBOOK_TOUCHPAD, ControlElement.Type.TRACKPAD -> TrackpadPreview(normalDrawColor, activeDrawColor, active, strokeScale)
             ControlElement.Type.SHOOTER_MODE -> ShooterModePreview(normalDrawColor, activeDrawColor, active, strokeScale)
             else -> ButtonPreview(

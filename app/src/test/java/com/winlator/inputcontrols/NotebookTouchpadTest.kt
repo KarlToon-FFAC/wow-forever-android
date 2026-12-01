@@ -15,6 +15,40 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class NotebookTouchpadTest {
     @Test
+    fun standaloneWheelUsesTheWholeStripAndKeepsTheFingerOutsideItsBounds() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val surface = mock<TouchpadView>()
+        val view = mock<InputControlsView>()
+        whenever(view.context).thenReturn(context)
+        whenever(view.resources).thenReturn(context.resources)
+        whenever(view.snappingSize).thenReturn(10)
+        whenever(view.maxWidth).thenReturn(1000)
+        whenever(view.maxHeight).thenReturn(600)
+        whenever(view.touchpadView).thenReturn(surface)
+        val wheel = ControlElement(view).apply {
+            type = ControlElement.Type.MOUSE_WHEEL; setX(100); setY(100); setScale(1.5f)
+        }
+        val x = wheel.boundingBox.left + 1f
+        assertFalse(wheel.handleTouchDown(2, x - 20, 100f))
+        assertTrue(wheel.handleTouchDown(4, x, 100f))
+        assertEquals(4, wheel.currentPointerId)
+        wheel.handleTouchMove(4, x - 60, -100f)
+        wheel.finishNotebookTouch(4, x - 60, 200f, false)
+        verify(surface).sendWheelTicks(org.mockito.ArgumentMatchers.intThat { it > 0 })
+        verify(surface).sendWheelTicks(org.mockito.ArgumentMatchers.intThat { it < 0 })
+        verify(surface, never()).sendMouseButton(any(), any())
+        assertTrue(wheel.handleTouchDown(5, x, 100f))
+        assertTrue(wheel.finishNotebookTouch(5, x, 100f, true))
+        verify(surface, never()).sendMouseButton(any(), any())
+        assertTrue(wheel.handleTouchDown(6, x, 100f))
+        assertTrue(wheel.finishNotebookTouch(6, x, 100f, false))
+        verify(surface).sendMouseButton(Pointer.Button.BUTTON_MIDDLE, true)
+        verify(surface).sendMouseButton(Pointer.Button.BUTTON_MIDDLE, false)
+        verify(surface, never()).sendSwipeWheelTicks(any())
+        assertEquals("MOUSE_WHEEL", wheel.toJSONObject().getString("type"))
+    }
+
+    @Test
     fun movementButtonsAndWheelKeepSeparateFingerOwnership() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val surface = mock<TouchpadView>()

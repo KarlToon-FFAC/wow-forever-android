@@ -892,7 +892,10 @@ public class InputControlsView extends View {
 
     private void cancelTransientControls() {
         if (profile != null) {
-            for (ControlElement element : profile.getElements()) if (element.hasReleaseGesture()) element.cancelTouch();
+            for (ControlElement element : profile.getElements()) {
+                if (element.hasReleaseGesture() || (element.getType() == ControlElement.Type.MOUSE_WHEEL &&
+                        element.getCurrentPointerId() >= 0)) element.cancelTouch();
+            }
         }
         if (modeLayers.active() != ControlLayer.BASE || radialMenuTouchActive || quadrantInput.active() || !zoneTapReleases.isEmpty()) cancelTouchRouting();
         else if (radialMenuListener != null) radialMenuListener.onRadialMenuInputCancelled();
@@ -2076,7 +2079,7 @@ public class InputControlsView extends View {
                                 event.getEventTime(), lookThroughTouchSlop, canceled));
                     }
                     for (ControlElement element : profile.getElements()) {
-                        if (element.getType() == ControlElement.Type.NOTEBOOK_TOUCHPAD) {
+                        if (element.usesTouchpadSurface()) {
                             handled |= element.finishNotebookTouch(pointerId, event.getX(actionIndex), event.getY(actionIndex),
                                     (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0);
                         } else if (element.handleTouchUp(pointerId)) handled = true;

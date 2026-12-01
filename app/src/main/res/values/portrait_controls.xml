@@ -46,4 +46,7 @@
     <string name="action_range_first">First slot</string>
     <string name="action_range_last">Last slot</string>
     <string name="action_range_summary">Replace the current entries with these %1$d live action slots when you save the menu.</string>
+    <string name="standalone_mouse_wheel">Mouse wheel</string>
+    <string name="standalone_mouse_wheel_help">Swipe up or down to scroll in that direction. Tap to middle-click.</string>
+    <string name="standalone_wheel_speed">Wheel sensitivity · %1$.1f×</string>
 </resources>
