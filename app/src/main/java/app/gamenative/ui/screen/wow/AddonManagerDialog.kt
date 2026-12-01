@@ -112,6 +112,8 @@ internal fun AddonManagerDialog(
     var cfSearching by remember { mutableStateOf(false) }
     var cfSearched by remember { mutableStateOf(false) }
     var cfPage by remember { mutableStateOf(1) }
+    var cfProvider by remember { mutableStateOf<CurseForgeDirectory.Provider?>(null) }
+    var cfNote by remember { mutableStateOf<String?>(null) }
     var cfPages by remember { mutableStateOf(1) }
     var pickingFiles by remember { mutableStateOf<CfRow?>(null) }
     var cfError by remember { mutableStateOf<String?>(null) }
@@ -280,11 +282,13 @@ internal fun AddonManagerDialog(
         cfSearching = true
         cfSearched = true
         cfError = null
+        cfNote = null
         val fallback = if (page == 1 && text.isNotEmpty()) cfIndex.filter {
             it.title.contains(text, true) || it.slug.contains(text, true) || it.summary.contains(text, true)
         }.map { it.toRow("内置目录") } else emptyList()
         if (page == 1) {
             cfPage = 1
+            cfProvider = null
             cfRows = fallback
             cfPages = 1
         }
@@ -296,11 +300,19 @@ internal fun AddonManagerDialog(
                     cfRows = listOf(row)
                     pickingFiles = row.copy(fileId = CurseForgeSource.fileIdFromUrl(text))
                 } else {
-                    val result = CurseForgeWeb.search(text, page)
-                    val batch = result.entries.map { it.toRow(it.author) }
-                    cfRows = (if (page == 1) batch + fallback else cfRows + batch).distinctBy { it.id }
+                    val result = CurseForgeDirectory.search(context, text, page, cfProvider)
+                    cfProvider = result.provider
+                    val batch = result.items.map { it.toRow(result.provider.label) }
+                    cfRows = (if (page == 1) fallback + batch else cfRows + batch).distinctBy { it.slug }
                     cfPages = result.pages
-
+                    if (result.provider != CurseForgeDirectory.Provider.WEB) cfNote = "搜索来源 · ${result.provider.label}"
+                    if (cfRows.isEmpty() && page == 1 && CurseForgeSource.parseInput(text) != null) {
+                        try {
+                            val project = CurseForgeSource.project(context, text, gameVersion)
+                            cfRows = listOf(CfRow(project.id, project.slug, project.title, project.summary, project.author))
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (_: IOException) { }
+                    }
                 }
                 cfPage = page
             } catch (cancel: CancellationException) {
@@ -313,7 +325,9 @@ internal fun AddonManagerDialog(
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (_: IOException) { }
                 }
-                cfError = "在线查询未完成：${error.message}"
+                if (cfRows.isEmpty() || page > 1 || CurseForgeSource.isDirectQuery(text))
+                    cfError = "在线目录暂不可用：${error.message}"
+                else cfNote = "在线目录暂不可用，仍可选择下方的匹配结果。"
             } finally {
                 cfSearching = false
             }
@@ -579,7 +593,7 @@ internal fun AddonManagerDialog(
                     2 -> {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             OutlinedTextField(value = cfQuery, onValueChange = {
-                                cfQuery = it; cfSearched = false; cfRows = emptyList(); cfError = null
+                                cfQuery = it; cfSearched = false; cfRows = emptyList(); cfError = null; cfNote = null
                             }, enabled = !cfSearching, singleLine = true, modifier = Modifier.weight(1f),
                                 placeholder = { Text("插件名、项目 ID 或文件链接", fontSize = 12.sp) })
                             TextButton(enabled = !cfSearching, onClick = { searchCurseForge() }) {
@@ -587,6 +601,7 @@ internal fun AddonManagerDialog(
                             }
                         }
                         if (cfSearching) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        cfNote?.let { Text(it, color = WowMuted, fontSize = 12.sp) }
                         cfError?.let { Text(it, color = WowError, fontSize = 12.sp) }
                         actionError?.let { Text(it, color = WowError, fontSize = 12.sp) }
                         val rows = if (cfSearched) cfRows else if (cfQuery.isBlank()) indexRows else emptyList()
@@ -625,7 +640,7 @@ internal fun AddonManagerDialog(
     )
 
     pickingFiles?.let { row ->
-        CurseForgeFilePicker(row.slug, row.title, row.fileId, gameVersion, { pickingFiles = null }) { choice ->
+        CurseForgeFilePicker(row.slug, row.id, row.title, row.fileId, gameVersion, { pickingFiles = null }) { choice ->
             pickingFiles = null
             install(choice.id.toString(), choice.id.toString(), AddonManager.SOURCE_CURSEFORGE, true, choice)
         }
@@ -917,7 +932,7 @@ private fun installedDate(ms: Long): String =
 
 @Composable
 private fun CurseForgeFilePicker(
-    slug: String, title: String, explicitFileId: Long?, gameVersion: String,
+    slug: String, projectId: Long, title: String, explicitFileId: Long?, gameVersion: String,
     onClose: () -> Unit, onInstall: (CurseForgeSource.Project) -> Unit,
 ) {
     val context = LocalContext.current
@@ -934,33 +949,16 @@ private fun CurseForgeFilePicker(
         selection = null
         listing = null
         try {
-            if (explicitFileId != null) {
-                val project = CurseForgeWeb.exactFile(slug, gameVersion, explicitFileId)
-                listing = CurseForgeWeb.Releases(project, listOfNotNull(project.file), 1)
-                selection = project.file
-            } else {
-                val result = CurseForgeWeb.releases(slug, gameVersion, page)
-                val pinned = if (page == 1) listOfNotNull(result.project.file) else emptyList()
-                val files = (pinned + result.files).distinctBy { it.id }.sortedByDescending { it.matchesForever(gameVersion) }
-                listing = result.copy(files = files)
-                selection = files.firstOrNull { it.matchesForever(gameVersion) }
-            }
+            val result = CurseForgeSource.releasePage(context, slug, projectId, gameVersion, page, explicitFileId)
+            val pinned = if (page == 1) listOfNotNull(result.project.file) else emptyList()
+            val files = (pinned + result.files).distinctBy { it.id }.sortedByDescending { it.matchesForever(gameVersion) }
+            listing = result.copy(files = files)
+            selection = if (explicitFileId != null) files.singleOrNull { it.id == explicitFileId }
+                else files.firstOrNull { it.matchesForever(gameVersion) }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Exception) {
-            error = "在线文件列表加载失败：${failure.message}"
-            if (page == 1) {
-                try {
-                    val project = CurseForgeSource.project(context, slug, gameVersion)
-                    val candidate = project.file?.takeIf { explicitFileId == null || explicitFileId == it.id }
-                    if (candidate != null) {
-                        listing = CurseForgeWeb.Releases(project, listOf(candidate), 1)
-                        selection = candidate
-                        error = "完整文件列表暂不可用，下面显示可用的发布记录。"
-                    }
-                } catch (cancel: CancellationException) { throw cancel }
-                catch (_: Exception) { }
-            }
+            error = "文件列表加载失败：${failure.message}"
         } finally {
             loading = false
         }
@@ -969,7 +967,7 @@ private fun CurseForgeFilePicker(
     AlertDialog(onDismissRequest = onClose, title = { Text(title) }, text = {
         Column {
             listing?.project?.let { project ->
-                Text(listOf(project.author, "项目 #${project.id}").filter(String::isNotBlank).joinToString(" · "), fontSize = 12.sp)
+                Text(listOf(project.author, "项目 #${project.id}", listing?.source.orEmpty()).filter(String::isNotBlank).joinToString(" · "), fontSize = 12.sp)
                 Text(project.summary, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())

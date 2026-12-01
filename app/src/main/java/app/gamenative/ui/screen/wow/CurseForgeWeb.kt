@@ -15,7 +15,7 @@ internal object CurseForgeWeb {
     private const val BASE = "https://www.curseforge.com"
     private const val PAGE_SIZE = 20
     data class Search(val entries: List<CurseForgeSource.IndexEntry>, val pages: Int)
-    data class Releases(val project: CurseForgeSource.Project, val files: List<CurseForgeSource.ProjectFile>, val pages: Int)
+    data class Releases(val project: CurseForgeSource.Project, val files: List<CurseForgeSource.ProjectFile>, val pages: Int, val source: String = "CurseForge")
 
     suspend fun search(query: String, page: Int): Search = withContext(Dispatchers.IO) {
         val term = URLEncoder.encode(query, "UTF-8")
@@ -46,10 +46,17 @@ internal object CurseForgeWeb {
         return if (last.all(Char::isDigit)) "projects/$last" else "wow/addons/$last"
     }
 
-    private fun get(url: String): String = Net.http.newCall(Request.Builder().url(url)
-        .header("Accept", "text/html").header("User-Agent", "WoWForeverAndroid/2.4").build()).execute().use {
-        if (!it.isSuccessful) throw IOException("CurseForge HTTP ${it.code}")
-        it.body?.string() ?: throw IOException("CurseForge 页面为空")
+    @Volatile private var deniedUntilNanos = 0L
+    private val pageClient by lazy { Net.http.newBuilder().callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    private fun get(url: String): String {
+        if (deniedUntilNanos != 0L && System.nanoTime() - deniedUntilNanos < 0L) throw IOException("CurseForge HTTP 403")
+        return pageClient.newCall(Request.Builder().url(url)
+            .header("Accept", "text/html").header("User-Agent", "WoWForeverAndroid/2.4").build()).execute().use {
+            if (it.code == 403) deniedUntilNanos = System.nanoTime() + 10L * 60 * 1_000_000_000
+            if (!it.isSuccessful) throw IOException("CurseForge HTTP ${it.code}")
+            it.body?.string() ?: throw IOException("CurseForge 页面为空")
+        }
     }
 
     // Flight frames may be split between scripts. Decode the string data without executing page scripts.

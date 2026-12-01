@@ -23,10 +23,10 @@ internal object CurseForgeSource {
     private const val INDEX_ASSET = "curseforge-index.json"
     private const val CACHE_DIR = "wow_curseforge"
     private const val USER_AGENT = "WoWForeverAndroid/2.4 (+https://github.com/hyylanlian/wow-forever-android)"
-    private val SLUG = Regex("[a-z0-9][a-z0-9-]{0,99}")
+    private val SLUG = Regex("[a-z0-9][a-z0-9-]{0,219}")
     private val PROJECT_ID = Regex("\\d{1,12}")
     private val PROJECT_URL = Regex(
-        """(?:https?://)?(?:www\.)?curseforge\.com/wow/addons/([a-z0-9][a-z0-9-]{0,99})(?:[/?#].*)?""",
+        """(?:https?://)?(?:www\.)?curseforge\.com/wow/addons/([a-z0-9][a-z0-9-]{0,219})(?:[/?#].*)?""",
         RegexOption.IGNORE_CASE,
     )
     private val NON_CACHE_CHARS = Regex("[^a-z0-9]+")
@@ -82,7 +82,13 @@ internal object CurseForgeSource {
     }
 
     internal fun parseProject(json: String, gameVersion: String): Project? {
+        return parseMirror(json, gameVersion)?.project
+    }
+
+    internal fun parseMirror(json: String, gameVersion: String): CurseForgeWeb.Releases? {
         val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        if (root.has("game") && !root.text("game").equals("wow", true)) return null
+        if (root.has("type") && !root.text("type").equals("addons", true)) return null
         val id = root.optLong("id", 0L)
         if (id <= 0L) return null
         val authors = LinkedHashSet<String>()
@@ -106,16 +112,17 @@ internal object CurseForgeSource {
                 for (i in 0 until files.length()) files.optJSONObject(i)?.let(::fileOf)?.let { add(it) }
             }
         }
-        val file = candidates.filter { it.matchesForever(gameVersion) }
+        val files = candidates.filter { it.name.endsWith(".zip", true) }.distinctBy { it.id }.sortedByDescending { it.id }
+        val file = files.filter { it.matchesForever(gameVersion) }
             .sortedWith(compareBy<ProjectFile> { it.type != "release" }.thenByDescending { it.id }).firstOrNull()
-        return Project(
+        return CurseForgeWeb.Releases(Project(
             id = id,
             slug = urlSlug ?: id.toString(),
             title = title,
             summary = root.text("summary"),
             author = authors.joinToString(", "),
             file = file,
-        )
+        ), files, 1, "CFWidget 在线文件")
     }
 
     internal fun downloadUrl(file: ProjectFile): String =
@@ -171,7 +178,7 @@ internal object CurseForgeSource {
         } catch (error: IOException) {
             Timber.w(error, "CurseForge project page unavailable for $input")
             try {
-                mirrorProject(ref, input, gameVersion)
+                mirrorProject(context, ref, input, gameVersion).project
             } catch (failure: IOException) {
                 val key = ref.path.substringAfterLast('/')
                 return@withContext featured(context).firstOrNull { it.slug == key || it.id.toString() == key } ?: throw failure
@@ -184,16 +191,19 @@ internal object CurseForgeSource {
         project
     }
 
-    private fun mirrorProject(ref: Ref, input: String, gameVersion: String): Project {
+    private val mirrorClient by lazy { Net.http.newBuilder().callTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    private fun mirrorProject(context: Context, ref: Ref, input: String, gameVersion: String): CurseForgeWeb.Releases {
         val idOrSlug = ref.path.substringAfterLast('/')
-        val path = if (PROJECT_ID.matches(idOrSlug)) idOrSlug else ref.path
+        val path = if (PROJECT_ID.matches(idOrSlug)) idOrSlug else
+            index(context).firstOrNull { it.slug == idOrSlug }?.id?.toString() ?: ref.path
         val url = "$WIDGET_BASE/$path"
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
             .build()
-        val body = Net.http.newCall(request).execute().use { response ->
+        val body = mirrorClient.newCall(request).execute().use { response ->
             if (response.code == 404) {
                 val numeric = PROJECT_ID.matches(ref.path.substringAfterLast('/'))
                 throw IOException(
@@ -205,9 +215,37 @@ internal object CurseForgeSource {
             response.body?.string()?.takeIf { it.isNotBlank() }
                 ?: throw IOException("CurseForge 返回了空内容")
         }
-        return parseProject(body, gameVersion)
-            ?: throw IOException("CurseForge 返回了无法解析的数据")
+        val result = parseMirror(body, gameVersion) ?: throw IOException("镜像没有返回魔兽插件数据")
+        if (PROJECT_ID.matches(path) && result.project.id.toString() != path) throw IOException("镜像项目 ID 不匹配")
+        return result
     }
+
+    suspend fun releasePage(context: Context, slug: String, id: Long, version: String, page: Int, fileId: Long?): CurseForgeWeb.Releases =
+        withContext(Dispatchers.IO) {
+            try {
+                if (fileId != null) {
+                    val exact = CurseForgeWeb.exactFile(slug, version, fileId)
+                    return@withContext CurseForgeWeb.Releases(exact, listOfNotNull(exact.file), 1)
+                }
+                return@withContext CurseForgeWeb.releases(slug, version, page)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: IOException) { Timber.w(error, "Using file mirror for $slug") }
+            val ref = parseInput(if (id > 0L) id.toString() else slug) ?: throw IOException("无法识别项目")
+            try {
+                val release = mirrorProject(context, ref, slug, version)
+                if (fileId != null) {
+                    val file = release.files.firstOrNull { it.id == fileId } ?: throw IOException("镜像没有文件 #$fileId")
+                    return@withContext release.copy(project = release.project.copy(file = file), files = listOf(file))
+                }
+                val files = release.files.sortedByDescending { it.matchesForever(version) }
+                return@withContext release.copy(files = files.drop((page - 1) * 20).take(20), pages = ((files.size + 19) / 20).coerceAtLeast(1))
+            } catch (error: IOException) {
+                if (page != 1) throw error
+                val project = featured(context).firstOrNull { it.id == id || it.slug == slug } ?: throw error
+                val file = project.file?.takeIf { fileId == null || it.id == fileId } ?: throw error
+                CurseForgeWeb.Releases(project, listOf(file), 1, "内置发布记录")
+            }
+        }
 
     suspend fun fetchZip(
         context: Context,
