@@ -853,6 +853,7 @@ fun QuickMenu(
                                             }
                                             container?.let {
                                                 VolumeModeShiftToggle(it)
+                                                SwipeWheelDirectionToggle(it)
                                                 MovementHapticsToggle(it)
                                             }
                                         }
@@ -1958,6 +1959,23 @@ private fun QuickMenuAdjustmentButton(
             color = if (isAdjustmentLocked) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun SwipeWheelDirectionToggle(container: Container) {
+    var reversed by remember(container) { mutableStateOf(container.isSwipeWheelReversed) }
+    QuickMenuToggleRow(
+        title = stringResource(R.string.swipe_wheel_reverse),
+        subtitle = stringResource(R.string.swipe_wheel_reverse_summary),
+        enabled = reversed,
+        accentColor = PluviaTheme.colors.accentPurple,
+        onToggle = {
+            reversed = !reversed
+            container.isSwipeWheelReversed = reversed
+            PluviaApp.touchpadView?.setSwipeWheelReversed(reversed)
+            container.saveData()
+        },
+    )
 }
 
 @Composable

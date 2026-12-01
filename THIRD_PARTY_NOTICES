@@ -462,5 +462,8 @@ WoW button icon catalog
 The optional button art bundled under assets/wowicons depicts World of Warcraft
 spells and items. World of Warcraft and the original artwork belong to Blizzard
 Entertainment. Source images: https://wow.zamimg.com/images/wow/icons/large/
-The catalog indexes corresponding Classic spell/item names in English and
-Simplified Chinese from Wowhead. Each stable icon key is the source image name.
+The catalog includes English and Simplified Chinese class ability names and
+texture mappings from https://www.wowhead.com/forever/spells/abilities and
+https://www.wowhead.com/forever/cn/spells/abilities. Ranks sharing a name
+and texture are grouped. Forever entries use a spell ID in their stable key.
+Earlier Classic spell and item entries keep their texture-name keys.

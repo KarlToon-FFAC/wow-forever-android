@@ -33,6 +33,8 @@ private fun ControlElement.copyForView(view: InputControlsView) = ControlElement
     newElement.setText(text)
     newElement.setIconId(iconId.toInt())
     newElement.wowIconKey = wowIconKey
+    newElement.showIconLabel = showIconLabel
+    newElement.touchpadSensitivity = touchpadSensitivity
     newElement.setToggleSwitch(isToggleSwitch)
     newElement.copyButtonAppearanceFrom(this)
     newElement.radialMenuId = radialMenuId

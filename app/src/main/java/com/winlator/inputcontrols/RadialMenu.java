@@ -15,6 +15,13 @@ public class RadialMenu {
     public enum Style { WHEEL, DIRECTIONAL, GRID }
 
     private Style style = Style.WHEEL;
+    private int sizePercent = 100;
+    private boolean showIconLabels;
+    public int getSizePercent() { return sizePercent; }
+    public void setSizePercent(int percent) { sizePercent = Math.max(50, Math.min(200, percent)); }
+    public boolean getShowIconLabels() { return showIconLabels; }
+    public void setShowIconLabels(boolean show) { showIconLabels = show; }
+
     private String id = DEFAULT_ID;
     private String name = "Radial Menu";
     private final ArrayList<Slot> slots = new ArrayList<>();
@@ -164,6 +171,8 @@ public class RadialMenu {
             JSONObject object = new JSONObject();
             object.put("id", id);
             object.put("name", name);
+            object.put("sizePercent", sizePercent);
+            object.put("showIconLabels", showIconLabels);
             if (style != Style.WHEEL) object.put("style", style.name());
 
             JSONArray slotsJson = new JSONArray();
@@ -181,6 +190,8 @@ public class RadialMenu {
         if (object == null) return menu;
 
         menu.setId(object.optString("id", DEFAULT_ID));
+        menu.setSizePercent(object.optInt("sizePercent", 100));
+        menu.setShowIconLabels(object.optBoolean("showIconLabels", false));
         if (Style.DIRECTIONAL.name().equals(object.optString("style"))) menu.setStyle(Style.DIRECTIONAL);
         else if (Style.GRID.name().equals(object.optString("style"))) menu.setStyle(Style.GRID);
         menu.setName(object.optString("name", "Radial Menu"));

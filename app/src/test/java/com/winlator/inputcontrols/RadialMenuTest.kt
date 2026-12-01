@@ -6,6 +6,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RadialMenuTest {
+    @Test fun appearanceRoundTripAndLegacyDefaults() {
+        val menu = RadialMenu.fromJSONObject(org.json.JSONObject())
+        org.junit.Assert.assertEquals(100, menu.sizePercent)
+        org.junit.Assert.assertFalse(menu.showIconLabels)
+        menu.sizePercent = 160
+        menu.showIconLabels = true
+        val loaded = RadialMenu.fromJSONObject(menu.toJSONObject())
+        org.junit.Assert.assertEquals(160, loaded.sizePercent)
+        org.junit.Assert.assertTrue(loaded.showIconLabels)
+    }
+
     @Test
     fun `old menus open as wheels and new directional menus retain their id`() {
         assertEquals(RadialMenu.Style.WHEEL, RadialMenu.fromJSONObject(JSONObject()).style)

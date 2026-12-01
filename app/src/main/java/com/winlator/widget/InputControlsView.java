@@ -74,6 +74,8 @@ public class InputControlsView extends View {
     private final Map<Object, Binding> activeSequenceSources = new IdentityHashMap<>();
     private final Map<Object, Object> sequenceStepOwners = new IdentityHashMap<>();
     private int snappingSize = 1;
+    private final SnapAxis horizontalSnap = new SnapAxis();
+    private final SnapAxis verticalSnap = new SnapAxis();
     private float offsetX;
     private float offsetY;
     private ControlElement selectedElement;
@@ -217,6 +219,8 @@ public class InputControlsView extends View {
     public void setEditMode(boolean editMode) {
         if (this.editMode != editMode) cancelTouchRouting();
         this.editMode = editMode;
+        horizontalSnap.clear();
+        verticalSnap.clear();
         gyroController.setEditMode(editMode);
         invalidate(); // Trigger redraw to show/hide grid background immediately
     }
@@ -388,6 +392,13 @@ public class InputControlsView extends View {
             }
         }
 
+        if (editMode && selectedElement != null) {
+            paint.setColor(0xff50dfdf);
+            paint.setStrokeWidth(Math.max(1f, getResources().getDisplayMetrics().density));
+            if (horizontalSnap.active) canvas.drawLine(horizontalSnap.line, 0, horizontalSnap.line, height, paint);
+            if (verticalSnap.active) canvas.drawLine(0, verticalSnap.line, width, verticalSnap.line, paint);
+        }
+
         // Draw dynamic joysticks when shooter mode is active
         boolean anyShooterActive = shooterModeActive || containerShooterModeRuntime;
         if (anyShooterActive && joystickPointerId != -1) {
@@ -407,28 +418,66 @@ public class InputControlsView extends View {
         super.onDraw(canvas);
     }
 
+    private static final class SnapAxis {
+        boolean active;
+        float raw, distance;
+        int half, line, center;
+        void clear() { active = false; }
+        void begin(float value, int halfSize, float threshold, int grid) {
+            clear();
+            raw = value;
+            half = halfSize;
+            distance = threshold;
+            center = (int)Mathf.roundTo(value, grid);
+        }
+        void align(int target, int offset) {
+            int candidate = target - offset;
+            float delta = Math.abs(raw - candidate);
+            if (delta < distance) {
+                active = true;
+                line = target;
+                center = candidate;
+                distance = delta;
+            }
+        }
+        void alignBounds(int start, int middle, int end) {
+            align(middle, 0);
+            align(start, -half);
+            align(end, half);
+            align(start, half);
+            align(end, -half);
+        }
+    }
+
+    private void moveSelectedElement(float x, float y) {
+        android.graphics.Rect bounds = selectedElement.getBoundingBox();
+        float threshold = Math.max(2f, snappingSize * .7f);
+        horizontalSnap.begin(x, bounds.width() / 2, threshold, snappingSize);
+        verticalSnap.begin(y, bounds.height() / 2, threshold, snappingSize);
+        horizontalSnap.alignBounds(0, getMaxWidth() / 2, getMaxWidth());
+        verticalSnap.alignBounds(0, getMaxHeight() / 2, getMaxHeight());
+        for (ControlElement other : profile.getElements()) {
+            if (other == selectedElement || !isInCurrentLayer(other) || isStickHiddenByShooterMode(other)) continue;
+            android.graphics.Rect r = other.getBoundingBox();
+            horizontalSnap.alignBounds(r.left, r.centerX(), r.right);
+            verticalSnap.alignBounds(r.top, r.centerY(), r.bottom);
+        }
+        selectedElement.setX(horizontalSnap.center);
+        selectedElement.setY(verticalSnap.center);
+    }
+
     private void drawGrid(Canvas canvas) {
         canvas.drawColor(0x80000000);
-        paint.setStrokeWidth(snappingSize * 0.0625f);
-
+        paint.setStrokeWidth(1f);
         paint.setAntiAlias(false);
-        paint.setColor(0x80303030);
-
-        int width = getMaxWidth();
-        int height = getMaxHeight();
-
-        for (int i = 0; i < width; i += snappingSize) {
-            canvas.drawLine(i, 0, i, height, paint);
-            canvas.drawLine(0, i, width, i, paint);
+        int width = getWidth(), height = getHeight();
+        for (int x = 0; x < width; x += snappingSize) {
+            paint.setColor(x / snappingSize % 5 == 0 ? 0x70ffffff : 0x38ffffff);
+            canvas.drawLine(x, 0, x, height, paint);
         }
-
-        float cx = Mathf.roundTo(width * 0.5f, snappingSize);
-        float cy = Mathf.roundTo(height * 0.5f, snappingSize);
-        paint.setColor(0x99424242);
-
-        for (int i = 0; i < width; i += snappingSize * 2) {
-            canvas.drawLine(cx, i, cx, i + snappingSize, paint);
-            canvas.drawLine(i, cy, i + snappingSize, cy, paint);
+        for (int y = 0; y < height; y += snappingSize) {
+            paint.setColor(y / snappingSize % 5 == 0 ? 0x70ffffff : 0x38ffffff);
+            canvas.drawLine(0, y, width, y, paint);
         }
 
         paint.setAntiAlias(true);
@@ -1558,14 +1607,15 @@ public class InputControlsView extends View {
                 }
                 case MotionEvent.ACTION_MOVE: {
                     if (selectedElement != null) {
-                        selectedElement.setX((int)Mathf.roundTo(event.getX() - offsetX, snappingSize));
-                        selectedElement.setY((int)Mathf.roundTo(event.getY() - offsetY, snappingSize));
+                        moveSelectedElement(event.getX() - offsetX, event.getY() - offsetY);
                         invalidate();
                     }
                     break;
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
+                    horizontalSnap.clear();
+                    verticalSnap.clear();
                     if (selectedElement != null && profile != null) profile.save();
                     if (moveCursor) cursor.set((int)Mathf.roundTo(event.getX(), snappingSize), (int)Mathf.roundTo(event.getY(), snappingSize));
                     invalidate();
@@ -1717,7 +1767,12 @@ public class InputControlsView extends View {
                             handled = true;
                         }
                     }
-                    for (ControlElement element : profile.getElements()) if (element.handleTouchUp(pointerId)) handled = true;
+                    for (ControlElement element : profile.getElements()) {
+                        if (element.getType() == ControlElement.Type.NOTEBOOK_TOUCHPAD) {
+                            handled |= element.finishNotebookTouch(pointerId, event.getX(actionIndex), event.getY(actionIndex),
+                                    (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0);
+                        } else if (element.handleTouchUp(pointerId)) handled = true;
+                    }
                     touchpadPointers.up(touchpadView, event);
                     lookThroughPointerState.release(pointerId);
                     break;

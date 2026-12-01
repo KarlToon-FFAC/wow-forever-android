@@ -255,3 +255,906 @@ inv_stone_weightstone_05	神圣符印	Symbol of Divinity	物品 Item	15	13
 inv_misc_dust_01	魔粉	Arcane Powder	物品 Item	15	14
 inv_misc_rune_06	传送符文	Rune of Teleportation	物品 Item	15	15
 inv_misc_rune_08	传送门符文	Rune of Portals	物品 Item	16	0
+forever.465	虔诚光环	Devotion Aura	圣骑士 Paladin	0	15	spell_holy_devotionaura
+forever.498	圣佑术	Divine Protection	圣骑士 Paladin	0	7	spell_holy_restoration
+forever.633	圣疗术	Lay on Hands	圣骑士 Paladin	0	2	spell_holy_layonhands
+forever.635	圣光术	Holy Light	圣骑士 Paladin	0	0	spell_holy_holybolt
+forever.642	圣盾术	Divine Shield	圣骑士 Paladin	0	5	spell_holy_divineintervention
+forever.678	神圣打击	Holy Strike	圣骑士 Paladin	22	13	classicon_paladin
+forever.853	制裁之锤	Hammer of Justice	圣骑士 Paladin	0	3	spell_holy_sealofmight
+forever.879	驱邪术	Exorcism	圣骑士 Paladin	1	10	spell_holy_excorcism_02
+forever.1022	保护祝福	Blessing of Protection	圣骑士 Paladin	0	6	spell_holy_sealofprotection
+forever.1044	自由祝福	Blessing of Freedom	圣骑士 Paladin	0	8	spell_holy_sealofvalor
+forever.1152	纯净术	Purify	圣骑士 Paladin	1	15	spell_holy_purify
+forever.2812	神圣愤怒	Holy Wrath	圣骑士 Paladin	1	11	spell_holy_excorcism
+forever.2878	超度亡灵	Turn Undead	圣骑士 Paladin	31	6	spell_holy_turnundead
+forever.4987	清洁术	Cleanse	圣骑士 Paladin	2	0	spell_holy_renew
+forever.5502	感知亡灵	Sense Undead	圣骑士 Paladin	31	2	spell_holy_senseundead
+forever.6940	牺牲祝福	Blessing of Sacrifice	圣骑士 Paladin	0	9	spell_holy_sealofsacrifice
+forever.7294	惩罚光环	Retribution Aura	圣骑士 Paladin	1	0	spell_holy_auraoflight
+forever.7328	救赎	Redemption	圣骑士 Paladin	2	1	spell_holy_resurrection
+forever.19740	力量祝福	Blessing of Might	圣骑士 Paladin	0	10	spell_holy_fistofjustice
+forever.19742	智慧祝福	Blessing of Wisdom	圣骑士 Paladin	0	11	spell_holy_sealofwisdom
+forever.19746	专注光环	Concentration Aura	圣骑士 Paladin	1	1	spell_holy_mindsooth
+forever.19750	圣光闪现	Flash of Light	圣骑士 Paladin	0	1	spell_holy_flashheal
+forever.19752	神圣干涉	Divine Intervention	圣骑士 Paladin	2	2	spell_nature_timestop
+forever.19876	暗影抗性光环	Shadow Resistance Aura	圣骑士 Paladin	1	2	spell_shadow_sealofkings
+forever.19888	冰霜抗性光环	Frost Resistance Aura	圣骑士 Paladin	1	3	spell_frost_wizardmark
+forever.19891	火焰抗性光环	Fire Resistance Aura	圣骑士 Paladin	1	4	spell_fire_sealoffire
+forever.20042	强化力量祝福	Improved Blessing of Might	圣骑士 Paladin	0	10	spell_holy_fistofjustice
+forever.20091	强化惩罚光环	Improved Retribution Aura	圣骑士 Paladin	1	0	spell_holy_auraoflight
+forever.20116	奉献	Consecration	圣骑士 Paladin	1	12	spell_holy_innerfire
+forever.20138	强化虔诚光环	Improved Devotion Aura	圣骑士 Paladin	0	15	spell_holy_devotionaura
+forever.20148	盾牌专精	Shield Specialization	圣骑士 Paladin / 萨满 Shaman	26	7	inv_shield_06
+forever.20154	正义圣印	Seal of Righteousness	圣骑士 Paladin	1	5	ability_thunderbolt
+forever.20162	十字军圣印	Seal of the Crusader	圣骑士 Paladin	7	14	spell_holy_holysmite
+forever.20163	愤怒圣印	Seal of Fury	圣骑士 Paladin	30	15	spell_holy_retributionaura
+forever.20164	公正圣印	Seal of Justice	圣骑士 Paladin	1	7	spell_holy_sealofwrath
+forever.20165	光明圣印	Seal of Light	圣骑士 Paladin	1	8	spell_holy_healingaura
+forever.20166	智慧圣印	Seal of Wisdom	圣骑士 Paladin	1	9	spell_holy_righteousnessaura
+forever.20183	愤怒审判	Judgement of Fury	圣骑士 Paladin	30	15	spell_holy_retributionaura
+forever.20196	单手武器专精	One-Handed Weapon Specialization	圣骑士 Paladin	26	11	inv_sword_20
+forever.20217	王者祝福	Blessing of Kings	圣骑士 Paladin	0	12	spell_magic_magearmor
+forever.20244	强化智慧祝福	Improved Blessing of Wisdom	圣骑士 Paladin	0	11	spell_holy_sealofwisdom
+forever.20254	强化专注光环	Improved Concentration Aura	圣骑士 Paladin	1	1	spell_holy_mindsooth
+forever.20271	审判	Judgement	圣骑士 Paladin	0	4	spell_holy_righteousfury
+forever.20335	强化十字军圣印	Improved Seal of the Crusader	圣骑士 Paladin	7	14	spell_holy_holysmite
+forever.20359	持久审判	Lasting Judgement	圣骑士 Paladin	1	8	spell_holy_healingaura
+forever.20473	神圣震击	Holy Shock	圣骑士 Paladin	1	13	spell_holy_searinglight
+forever.20915	命令圣印	Seal of Command	圣骑士 Paladin	1	6	ability_warrior_innerrage
+forever.20927	神圣之盾	Holy Shield	圣骑士 Paladin	29	8	spell_holy_blessingofprotection
+forever.24239	愤怒之锤	Hammer of Wrath	圣骑士 Paladin	2	3	ability_thunderclap
+forever.25780	正义之怒	Righteous Fury	圣骑士 Paladin	31	1	spell_holy_sealoffury
+forever.25782	强效力量祝福	Greater Blessing of Might	圣骑士 Paladin	30	0	spell_holy_greaterblessingofkings
+forever.25894	强效智慧祝福	Greater Blessing of Wisdom	圣骑士 Paladin	30	1	spell_holy_greaterblessingofwisdom
+forever.25898	强效王者祝福	Greater Blessing of Kings	圣骑士 Paladin	31	9	spell_magic_greaterblessingofkings
+forever.407632	正义之锤	Hammer of the Righteous	圣骑士 Paladin	20	4	ability_paladin_hammeroftherighteous
+forever.407778	神圣风暴	Divine Storm	圣骑士 Paladin	20	3	ability_paladin_divinestorm
+forever.407788	复仇之怒	Avenging Wrath	圣骑士 Paladin	29	7	spell_holy_avenginewrath
+forever.407798	殉道圣印	Seal of Martyrdom	圣骑士 Paladin	31	0	spell_holy_sealofblood
+forever.407803	殉道审判	Judgement of Martyrdom	圣骑士 Paladin	31	0	spell_holy_sealofblood
+forever.407804	神圣牺牲	Divine Sacrifice	圣骑士 Paladin	30	10	spell_holy_powerwordbarrier
+forever.407880	激励典范	Inspiration Exemplar	圣骑士 Paladin	30	8	spell_holy_power
+forever.409999	铭刻手套 - 圣光道标	Engrave Gloves - Beacon of Light	圣骑士 Paladin	24	13	inv_misc_desecrated_leatherglove
+forever.410001	铭刻手套 - 清算之手	Engrave Gloves - Hand of Reckoning	圣骑士 Paladin	24	13	inv_misc_desecrated_leatherglove
+forever.410002	铭刻手套 - 十字军打击	Engrave Gloves - Crusader Strike	圣骑士 Paladin	24	13	inv_misc_desecrated_leatherglove
+forever.410008	铭刻裤子 - 复仇者之盾	Engrave Pants - Avenger's Shield	圣骑士 Paladin	26	5	inv_pants_cloth_02
+forever.410010	铭刻裤子 - 牺牲之手	Engrave Pants - Hand of Sacrifice	圣骑士 Paladin	26	5	inv_pants_cloth_02
+forever.410011	铭刻裤子 - 激励典范	Engrave Pants - Inspiration Exemplar	圣骑士 Paladin	26	5	inv_pants_cloth_02
+forever.410013	铭刻护腕 - 正义之锤	Engrave Bracers - Hammer of the Righteous	圣骑士 Paladin	24	8	inv_misc_desecrated_clothbracer
+forever.410014	铭刻胸甲 - 神圣风暴	Engrave Chest - Divine Storm	圣骑士 Paladin	24	12	inv_misc_desecrated_leatherchest
+forever.410015	铭刻披风 - 神圣之光	Engrave Cloak - Divine Light	圣骑士 Paladin	24	12	inv_misc_desecrated_leatherchest
+forever.412019	圣洁护盾	Sacred Shield	圣骑士 Paladin	20	1	ability_paladin_blessedmending
+forever.415076	驱魔人	Exorcist	圣骑士 Paladin	30	14	spell_holy_retribution
+forever.416028	铭刻靴子 - 圣洁护盾	Engrave Boots - Sacred Shield	圣骑士 Paladin	24	11	inv_misc_desecrated_leatherboots
+forever.416031	铭刻靴子 - 战争艺术	Engrave Boots - The Art of War	圣骑士 Paladin	24	11	inv_misc_desecrated_leatherboots
+forever.416035	铭刻靴子 - 圣光守护	Engrave Boots - Guarded by the Light	圣骑士 Paladin	24	11	inv_misc_desecrated_leatherboots
+forever.416037	铭刻裤子 - 光环掌握	Engrave Pants - Aura Mastery	圣骑士 Paladin	24	15	inv_misc_desecrated_leatherpants
+forever.425600	洛丹伦号角	Horn of Lordaeron	圣骑士 Paladin	26	1	inv_misc_horn_03
+forever.425609	责难	Rebuke	圣骑士 Paladin	26	6	inv_relics_totemofrage
+forever.425618	铭刻胸甲 - 神圣之地	Engrave Chest - Hallowed Ground	圣骑士 Paladin	24	12	inv_misc_desecrated_leatherchest
+forever.425619	铭刻胸甲 - 神盾	Engrave Chest - Aegis	圣骑士 Paladin	24	12	inv_misc_desecrated_leatherchest
+forever.425621	铭刻裤子 - 责难	Engrave Pants - Rebuke	圣骑士 Paladin	26	5	inv_pants_cloth_02
+forever.426175	铭刻腰带 - 灵活防护	Engrave Belt - Malleable Protection	圣骑士 Paladin	24	10	inv_misc_desecrated_leatherbelt
+forever.426178	铭刻腰带 - 圣光出鞘	Engrave Belt - Sheath of Light	圣骑士 Paladin	24	10	inv_misc_desecrated_leatherbelt
+forever.426180	铭刻腰带 - 圣光灌注	Engrave Belt - Infusion of Light	圣骑士 Paladin	24	10	inv_misc_desecrated_leatherbelt
+forever.429242	铭刻护腕 - 光之优雅	Engrave Bracers - Light's Grace	圣骑士 Paladin	24	14	inv_misc_desecrated_leatherhelm
+forever.429247	铭刻头盔 - 强化庇护	Engrave Helm - Improved Sanctuary	圣骑士 Paladin	24	14	inv_misc_desecrated_leatherhelm
+forever.429249	铭刻头盔 - 愤怒	Engrave Helm - Wrath	圣骑士 Paladin	24	14	inv_misc_desecrated_leatherhelm
+forever.429251	铭刻头盔 - 狂信	Engrave Helm - Fanaticism	圣骑士 Paladin	24	14	inv_misc_desecrated_leatherhelm
+forever.429255	铭刻护腕 - 净化之力	Engrave Bracers - Purifying Power	圣骑士 Paladin	24	8	inv_misc_desecrated_clothbracer
+forever.429261	铭刻护腕 - 强化愤怒之锤	Engrave Bracers - Improved Hammer of Wrath	圣骑士 Paladin	24	8	inv_misc_desecrated_clothbracer
+forever.435984	强化祝福	Enhanced Blessings	圣骑士 Paladin	20	0	ability_paladin_blessedhands
+forever.440658	正义盾击	Shield of Righteousness	圣骑士 Paladin	20	7	ability_paladin_shieldofvengeance
+forever.440677	正义审判	Righteous Judgement	圣骑士 Paladin	20	6	ability_paladin_righteousvengeance
+forever.440788	铭刻披风 - 正义盾击	Engrave Cloak - Shield of Righteousness	圣骑士 Paladin	24	5	inv_misc_cape_20
+forever.440790	铭刻披风 - 震慑	Engrave Cloak - Shock and Awe	圣骑士 Paladin	24	5	inv_misc_cape_20
+forever.440792	铭刻披风 - 正义复仇	Engrave Cloak - Righteous Vengeance	圣骑士 Paladin	24	5	inv_misc_cape_20
+forever.453635	铭刻戒指 - 剑类武器专精	Engrave Ring - Sword Specialization	圣骑士 Paladin / 法师 Mage / 猎人 Hunter / 潜行者 Rogue / 术士 Warlock / 战士 Warrior	24	0	inv_jewelry_ring_31
+forever.453688	铭刻戒指 - 斧类武器专精	Engrave Ring - Axe Specialization	圣骑士 Paladin / 猎人 Hunter / 战士 Warrior / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.453689	铭刻戒指 - 锤类武器专精	Engrave Ring - Mace Specialization	圣骑士 Paladin / 德鲁伊 Druid / 牧师 Priest / 潜行者 Rogue / 战士 Warrior / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.453694	铭刻戒指 - 长柄军械专精	Engrave Ring - Pole Weapon Specialization	圣骑士 Paladin / 德鲁伊 Druid / 法师 Mage / 猎人 Hunter / 牧师 Priest / 术士 Warlock / 战士 Warrior / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.453702	铭刻戒指 - 神圣专精	Engrave Ring - Holy Specialization	圣骑士 Paladin / 牧师 Priest	24	0	inv_jewelry_ring_31
+forever.458856	神圣之光	Divine Light	圣骑士 Paladin	31	5	spell_holy_surgeoflight
+forever.459313	铭刻戒指 - 防御专精符文	Engrave Ring - Defense Specialization	圣骑士 Paladin / 德鲁伊 Druid / 潜行者 Rogue / 术士 Warlock / 战士 Warrior / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.468761	铭刻戒指 - 治疗专精	Engrave Ring - Healing Specialization	圣骑士 Paladin / 德鲁伊 Druid / 法师 Mage / 牧师 Priest / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.468763	铭刻戒指 - 冥想专精	Engrave Ring - Meditation Specialization	圣骑士 Paladin / 德鲁伊 Druid / 法师 Mage / 猎人 Hunter / 牧师 Priest / 术士 Warlock / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.1310897	真理之音	Voice of Truth	圣骑士 Paladin	26	1	inv_misc_horn_03
+forever.1311590	圣光守望	Light's Vigil	圣骑士 Paladin	20	5	ability_paladin_judgementofthepure
+forever.1314103	强化愤怒圣印	Improved Seal of Fury	圣骑士 Paladin	1	9	spell_holy_righteousnessaura
+forever.99	挫志咆哮	Demoralizing Roar	德鲁伊 Druid	17	5	ability_druid_demoralizingroar
+forever.339	纠缠根须	Entangling Roots	德鲁伊 Druid	4	8	spell_nature_stranglevines
+forever.467	荆棘术	Thorns	德鲁伊 Druid	5	0	spell_nature_thorns
+forever.740	宁静	Tranquility	德鲁伊 Druid	4	12	spell_nature_tranquility
+forever.768	猎豹形态	Cat Form	德鲁伊 Druid	5	2	ability_druid_catform
+forever.769	挥击	Swipe	德鲁伊 Druid	5	13	inv_misc_monsterclaw_03
+forever.770	精灵之火	Faerie Fire	德鲁伊 Druid	6	6	spell_nature_faeriefire
+forever.774	回春术	Rejuvenation	德鲁伊 Druid	4	9	spell_nature_rejuvenation
+forever.783	旅行形态	Travel Form	德鲁伊 Druid	5	3	ability_druid_travelform
+forever.1066	水栖形态	Aquatic Form	德鲁伊 Druid	5	4	ability_druid_aquaticform
+forever.1079	撕扯	Rip	德鲁伊 Druid	5	10	ability_ghoulfrenzy
+forever.1082	爪击	Claw	德鲁伊 Druid	17	13	ability_druid_rake
+forever.1126	野性印记	Mark of the Wild	德鲁伊 Druid	4	15	spell_nature_regeneration
+forever.1822	扫击	Rake	德鲁伊 Druid	5	9	ability_druid_disembowel
+forever.1850	急奔	Dash	德鲁伊 Druid	5	5	ability_druid_dash
+forever.2637	休眠	Hibernate	德鲁伊 Druid	6	4	spell_nature_sleep
+forever.2782	解除诅咒	Remove Curse	德鲁伊 Druid	4	13	spell_holy_removecurse
+forever.2893	驱毒术	Abolish Poison	德鲁伊 Druid	4	14	spell_nature_nullifypoison_02
+forever.2908	安抚动物	Soothe Animal	德鲁伊 Druid	6	5	ability_hunter_beastsoothe
+forever.2912	星火术	Starfire	德鲁伊 Druid	27	10	spell_arcane_starfire
+forever.5176	愤怒	Wrath	德鲁伊 Druid	4	7	spell_nature_abolishmagic
+forever.5185	治疗之触	Healing Touch	德鲁伊 Druid	4	10	spell_nature_healingtouch
+forever.5209	挑战咆哮	Challenging Roar	德鲁伊 Druid	6	0	ability_druid_challangingroar
+forever.5211	重击	Bash	德鲁伊 Druid	17	2	ability_druid_bash
+forever.5215	潜行	Prowl	德鲁伊 Druid	5	6	ability_ambush
+forever.5221	撕碎	Shred	德鲁伊 Druid	5	8	spell_shadow_vampiricaura
+forever.5225	追踪人型生物	Track Humanoids	德鲁伊 Druid	21	7	ability_tracking
+forever.5229	狂怒	Enrage	德鲁伊 Druid	17	7	ability_druid_enrage
+forever.5487	熊形态	Bear Form	德鲁伊 Druid	5	1	ability_racial_bearform
+forever.6785	毁灭	Ravage	德鲁伊 Druid	17	14	ability_druid_ravage
+forever.6795	低吼	Growl	德鲁伊 Druid / 猎人 Hunter	5	15	ability_physical_taunt
+forever.6807	槌击	Maul	德鲁伊 Druid	5	12	ability_druid_maul
+forever.8921	月火术	Moonfire	德鲁伊 Druid	2	14	spell_nature_starfall
+forever.8936	愈合	Regrowth	德鲁伊 Druid	4	11	spell_nature_resistnature
+forever.8946	消毒术	Cure Poison	德鲁伊 Druid / 萨满 Shaman	32	11	spell_nature_nullifypoison
+forever.8998	畏缩	Cower	德鲁伊 Druid	17	4	ability_druid_cower
+forever.9005	突袭	Pounce	德鲁伊 Druid	18	0	ability_druid_supriseattack
+forever.9634	巨熊形态	Dire Bear Form	德鲁伊 Druid	5	1	ability_racial_bearform
+forever.16689	自然之握	Nature's Grasp	德鲁伊 Druid	6	7	spell_nature_natureswrath
+forever.16836	强化荆棘术	Improved Thorns	德鲁伊 Druid	5	0	spell_nature_thorns
+forever.16858	野性侵略	Feral Aggression	德鲁伊 Druid	17	5	ability_druid_demoralizingroar
+forever.16864	清晰预兆	Omen of Clarity	德鲁伊 Druid	31	14	spell_nature_crystalball
+forever.16896	月怒	Moonfury	德鲁伊 Druid	32	8	spell_nature_moonglow
+forever.16902	武器平衡	Natural Weapons	德鲁伊 Druid	26	8	inv_staff_01
+forever.16914	飓风	Hurricane	德鲁伊 Druid	31	15	spell_nature_cyclone
+forever.16968	强化撕碎	Improved Shred	德鲁伊 Druid	5	8	spell_shadow_vampiricaura
+forever.16979	野性冲锋（熊）	Feral Charge (Bear)	德鲁伊 Druid	6	8	ability_hunter_pet_bear
+forever.17050	强化野性印记	Improved Mark of the Wild	德鲁伊 Druid	4	15	spell_nature_regeneration
+forever.17079	强化狂怒	Improved Enrage	德鲁伊 Druid	17	7	ability_druid_enrage
+forever.18960	传送：月光林地	Teleport: Moonglade	德鲁伊 Druid	27	12	spell_arcane_teleportmoonglade
+forever.20484	复生	Rebirth	德鲁伊 Druid	6	3	spell_nature_reincarnation
+forever.20719	豹之优雅	Feline Grace	德鲁伊 Druid	23	15	inv_feather_01
+forever.21849	野性赐福	Gift of the Wild	德鲁伊 Druid	4	15	spell_nature_regeneration
+forever.22568	凶猛撕咬	Ferocious Bite	德鲁伊 Druid	5	11	ability_druid_ferociousbite
+forever.22812	树皮术	Barkskin	德鲁伊 Druid	6	1	spell_nature_stoneclawtotem
+forever.22842	狂暴回复	Frenzied Regeneration	德鲁伊 Druid	6	2	ability_bullrush
+forever.24974	虫群	Insect Swarm	德鲁伊 Druid	32	6	spell_nature_insectswarm
+forever.29166	激活	Innervate	德鲁伊 Druid	3	12	spell_nature_lightning
+forever.408024	生存本能	Survival Instincts	德鲁伊 Druid	18	1	ability_druid_tigersroar
+forever.408124	生命绽放	Lifebloom	德鲁伊 Druid	25	15	inv_misc_herb_felblossom
+forever.408245	生命绽放	Lifebloom	德鲁伊 Druid	4	10	spell_nature_healingtouch
+forever.408247	滋养	Nourish	德鲁伊 Druid	17	12	ability_druid_nourish
+forever.410021	铭刻胸甲 - 狂野打击	Engrave Chest - Wild Strikes	德鲁伊 Druid	23	5	inv_chest_cloth_45
+forever.410023	铭刻裤子 - 野蛮咆哮	Engrave Pants - Savage Roar	德鲁伊 Druid	24	15	inv_misc_desecrated_leatherpants
+forever.410025	铭刻手套 - 割碎	Engrave Gloves - Mangle	德鲁伊 Druid	24	13	inv_misc_desecrated_leatherglove
+forever.410027	铭刻靴子 - 生存本能	Engrave Boots - Survival Instincts	德鲁伊 Druid	24	11	inv_misc_desecrated_leatherboots
+forever.410028	铭刻手套 - 野性成长	Engrave Gloves - Wild Growth	德鲁伊 Druid	24	13	inv_misc_desecrated_leatherglove
+forever.410029	铭刻腰带 - 日月之蚀	Engrave Belt - Eclipse	德鲁伊 Druid	24	10	inv_misc_desecrated_leatherbelt
+forever.410033	铭刻裤子 - 生命绽放	Engrave Pants - Lifebloom	德鲁伊 Druid	24	15	inv_misc_desecrated_leatherpants
+forever.410059	铭刻腰带 - 滋养	Engrave Belt - Nourish	德鲁伊 Druid	24	10	inv_misc_desecrated_leatherbelt
+forever.410060	铭刻靴子 - 迷梦	Engrave Boots - Dreamstate	德鲁伊 Druid	24	11	inv_misc_desecrated_leatherboots
+forever.410061	铭刻胸甲 - 怒风之怒	Engrave Chest - Fury of Stormrage	德鲁伊 Druid	24	12	inv_misc_desecrated_leatherchest
+forever.410176	迎头痛击	Skull Bash	德鲁伊 Druid	24	3	inv_misc_bone_taurenskull_01
+forever.411128	横扫	Swipe	德鲁伊 Druid / 猎人 Hunter	5	13	inv_misc_monsterclaw_03
+forever.414644	割伤	Lacerate	德鲁伊 Druid	17	10	ability_druid_lacerate
+forever.414683	生命之种	Living Seed	德鲁伊 Druid	17	9	ability_druid_giftoftheearthmother
+forever.414684	阳炎术	Sunfire	德鲁伊 Druid	19	11	ability_mage_firestarter
+forever.416042	铭刻胸甲 - 优胜劣汰	Engrave Chest - Survival of the Fittest	德鲁伊 Druid	24	12	inv_misc_desecrated_leatherchest
+forever.416044	铭刻手套 - 阳炎术	Engrave Gloves - Sunfire	德鲁伊 Druid	24	13	inv_misc_desecrated_leatherglove
+forever.416046	铭刻手套 - 迎头痛击	Engrave Gloves - Skull Bash	德鲁伊 Druid	24	15	inv_misc_desecrated_leatherpants
+forever.416049	铭刻裤子 - 割伤	Engrave Pants - Lacerate	德鲁伊 Druid	24	13	inv_misc_desecrated_leatherglove
+forever.416050	铭刻胸甲 - 生命之种	Engrave Chest - Living Seed	德鲁伊 Druid	24	12	inv_misc_desecrated_leatherchest
+forever.416051	铭刻护腕 - 艾露恩之火	Engrave Bracers - Elune's Fires	德鲁伊 Druid	24	8	inv_misc_desecrated_clothbracer
+forever.417045	猛虎之怒	Tiger's Fury	德鲁伊 Druid	5	7	ability_mount_jungletiger
+forever.417123	强化恢复	Enhanced Restoration	德鲁伊 Druid	32	15	spell_nature_preservation
+forever.417141	狂暴	Berserk	德鲁伊 Druid	17	3	ability_druid_berserk
+forever.417148	百花齐放	Efflorescence	德鲁伊 Druid	26	0	inv_misc_herb_talandrasrose
+forever.417157	星涌术	Starsurge	德鲁伊 Druid	27	4	spell_arcane_arcane03
+forever.424718	铭刻裤子 - 星涌术	Engrave Pants - Starsurge	德鲁伊 Druid	26	5	inv_pants_cloth_02
+forever.424760	铭刻腰带 - 狂暴	Engrave Belt - Berserk	德鲁伊 Druid	24	10	inv_misc_desecrated_leatherbelt
+forever.424765	铭刻靴子 - 丛林之王	Engrave Boots - King of the Jungle	德鲁伊 Druid	24	11	inv_misc_desecrated_leatherboots
+forever.431447	铭刻头盔 - 淤血	Engrave Helm - Gore	德鲁伊 Druid	24	14	inv_misc_desecrated_leatherhelm
+forever.431449	铭刻头盔 - 强化树皮术	Engrave Helm - Improved Barkskin	德鲁伊 Druid	24	14	inv_misc_desecrated_leatherhelm
+forever.431451	铭刻头盔 - 烈风	Engrave Helm - Gale Winds	德鲁伊 Druid	24	14	inv_misc_desecrated_leatherhelm
+forever.431461	铭刻护腕 - 强化狂暴回复	Engrave Bracers - Improved Frenzied Regeneration	德鲁伊 Druid	24	8	inv_misc_desecrated_clothbracer
+forever.431468	铭刻护腕 - 百花齐放	Engrave Bracers - Efflorescence	德鲁伊 Druid	24	8	inv_misc_desecrated_clothbracer
+forever.436956	野性深远	Deeper Wilds	德鲁伊 Druid	17	6	ability_druid_empoweredrejuvination
+forever.437138	起死回生	Revive	德鲁伊 Druid	17	11	ability_druid_lunarguidance
+forever.439748	星辰坠落	Starfall	德鲁伊 Druid	17	15	ability_druid_starfall
+forever.439765	铭刻披风 - 强化横扫	Engrave Cloak - Improved Swipe	德鲁伊 Druid	24	5	inv_misc_cape_20
+forever.439767	铭刻披风 - 生命之树	Engrave Cloak - Tree of Life	德鲁伊 Druid	24	5	inv_misc_cape_20
+forever.439770	铭刻披风 - 星辰坠落	Engrave Cloak - Starfall	德鲁伊 Druid	24	5	inv_misc_cape_20
+forever.453690	铭刻戒指 - 匕首专精	Engrave Ring - Dagger Specialization	德鲁伊 Druid / 法师 Mage / 猎人 Hunter / 牧师 Priest / 潜行者 Rogue / 术士 Warlock / 战士 Warrior / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.453691	铭刻戒指 - 拳套专精	Engrave Ring - Fist Weapon Specialization	德鲁伊 Druid / 猎人 Hunter / 潜行者 Rogue / 战士 Warrior / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.453695	铭刻戒指 - 奥术专精	Engrave Ring - Arcane Specialization	德鲁伊 Druid / 法师 Mage / 猎人 Hunter	24	0	inv_jewelry_ring_31
+forever.453698	铭刻戒指 - 自然专精	Engrave Ring - Nature Specialization	德鲁伊 Druid / 猎人 Hunter / 潜行者 Rogue / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.453703	铭刻戒指 - 野性战斗专精	Engrave Ring - Feral Combat Specialization	德鲁伊 Druid	24	0	inv_jewelry_ring_31
+forever.1238069	原始撕咬	Primal Bite	德鲁伊 Druid	20	12	ability_racial_cannibalize
+forever.1238214	野性成长	Wild Growth	德鲁伊 Druid	17	8	ability_druid_flourish
+forever.1328829	蓄势待发	Poised	德鲁伊 Druid	20	13	ability_racial_darkflight
+forever.10	暴风雪	Blizzard	法师 Mage	3	6	spell_frost_icestorm
+forever.116	寒冰箭	Frostbolt	法师 Mage	2	7	spell_frost_frostbolt02
+forever.118	变形术	Polymorph	法师 Mage	2	10	spell_nature_polymorph
+forever.120	冰锥术	Cone of Cold	法师 Mage	2	12	spell_frost_glacier
+forever.122	冰霜新星	Frost Nova	法师 Mage	2	11	spell_frost_frostnova
+forever.130	缓落术	Slow Fall	法师 Mage	3	4	spell_magic_featherfall
+forever.133	火球术	Fireball	法师 Mage	2	6	spell_fire_flamebolt
+forever.168	霜甲术	Frost Armor	法师 Mage	3	2	spell_frost_frostarmor02
+forever.475	解除次级诅咒	Remove Lesser Curse	法师 Mage	3	5	spell_nature_removecurse
+forever.543	防护火焰结界	Fire Ward	法师 Mage	28	5	spell_fire_firearmor
+forever.587	造食术	Conjure Food	法师 Mage	3	15	inv_misc_food_10
+forever.597	造食术	Conjure Food	法师 Mage	25	2	inv_misc_food_09
+forever.604	魔法抑制	Dampen Magic	法师 Mage	4	7	spell_nature_abolishmagic
+forever.759	制造魔法玛瑙	Conjure Mana Agate	法师 Mage	3	14	inv_misc_gem_emerald_01
+forever.990	造食术	Conjure Food	法师 Mage	25	4	inv_misc_food_12
+forever.1008	魔法增效	Amplify Magic	法师 Mage	0	1	spell_holy_flashheal
+forever.1449	魔爆术	Arcane Explosion	法师 Mage	2	13	spell_nature_wispsplode
+forever.1459	奥术智慧	Arcane Intellect	法师 Mage	3	0	spell_holy_magicalsentry
+forever.1463	法力护盾	Mana Shield	法师 Mage	3	1	spell_shadow_detectlesserinvisibility
+forever.1953	闪现术	Blink	法师 Mage	2	15	spell_arcane_blink
+forever.2120	烈焰风暴	Flamestrike	法师 Mage	3	7	spell_fire_selfdestruct
+forever.2136	火焰冲击	Fire Blast	法师 Mage	2	8	spell_fire_fireball
+forever.2139	法术反制	Counterspell	法师 Mage	2	9	spell_frost_iceshock
+forever.2948	灼烧	Scorch	法师 Mage	28	10	spell_fire_soulburn
+forever.3552	制造魔法翡翠	Conjure Mana Jade	法师 Mage	25	8	inv_misc_gem_emerald_02
+forever.3561	传送：暴风城	Teleport: Stormwind	法师 Mage	4	1	spell_arcane_teleportstormwind
+forever.3562	传送：铁炉堡	Teleport: Ironforge	法师 Mage	4	2	spell_arcane_teleportironforge
+forever.3563	传送：幽暗城	Teleport: Undercity	法师 Mage	27	15	spell_arcane_teleportundercity
+forever.3565	传送：达纳苏斯	Teleport: Darnassus	法师 Mage	4	3	spell_arcane_teleportdarnassus
+forever.3566	传送：雷霆崖	Teleport: Thunder Bluff	法师 Mage	27	14	spell_arcane_teleportthunderbluff
+forever.3567	传送：奥格瑞玛	Teleport: Orgrimmar	法师 Mage	27	13	spell_arcane_teleportorgrimmar
+forever.5143	奥术飞弹	Arcane Missiles	法师 Mage	2	14	spell_nature_starfall
+forever.5504	造水术	Conjure Water	法师 Mage	4	0	inv_drink_06
+forever.5505	造水术	Conjure Water	法师 Mage	23	6	inv_drink_07
+forever.5506	造水术	Conjure Water	法师 Mage	23	11	inv_drink_milk_02
+forever.6117	魔甲术	Mage Armor	法师 Mage	3	3	spell_magearmor
+forever.6127	造水术	Conjure Water	法师 Mage	23	8	inv_drink_10
+forever.6129	造食术	Conjure Food	法师 Mage	25	1	inv_misc_food_08
+forever.6143	防护冰霜结界	Frost Ward	法师 Mage	29	2	spell_frost_frostward
+forever.7302	冰甲术	Ice Armor	法师 Mage	3	2	spell_frost_frostarmor02
+forever.10053	制造魔法黄水晶	Conjure Mana Citrine	法师 Mage	25	9	inv_misc_gem_opal_01
+forever.10054	制造魔法红宝石	Conjure Mana Ruby	法师 Mage	25	10	inv_misc_gem_ruby_01
+forever.10059	传送门：暴风城	Portal: Stormwind	法师 Mage	4	4	spell_arcane_portalstormwind
+forever.10138	造水术	Conjure Water	法师 Mage	23	7	inv_drink_09
+forever.10139	造水术	Conjure Water	法师 Mage	23	9	inv_drink_11
+forever.10140	造水术	Conjure Water	法师 Mage	23	10	inv_drink_18
+forever.10144	造食术	Conjure Food	法师 Mage	25	3	inv_misc_food_11
+forever.10145	造食术	Conjure Food	法师 Mage	25	5	inv_misc_food_33
+forever.11151	刺骨寒冰	Piercing Ice	法师 Mage	29	0	spell_frost_frostbolt
+forever.11222	奥术集中	Arcane Focus	法师 Mage	29	13	spell_holy_devotion
+forever.11416	传送门：铁炉堡	Portal: Ironforge	法师 Mage	4	5	spell_arcane_portalironforge
+forever.11417	传送门：奥格瑞玛	Portal: Orgrimmar	法师 Mage	27	7	spell_arcane_portalorgrimmar
+forever.11418	传送门：幽暗城	Portal: Undercity	法师 Mage	27	9	spell_arcane_portalundercity
+forever.11419	传送门：达纳苏斯	Portal: Darnassus	法师 Mage	4	6	spell_arcane_portaldarnassus
+forever.11420	传送门：雷霆崖	Portal: Thunder Bluff	法师 Mage	27	8	spell_arcane_portalthunderbluff
+forever.12051	唤醒	Evocation	法师 Mage	3	11	spell_nature_purge
+forever.12505	炎爆术	Pyroblast	法师 Mage	3	8	spell_fire_fireball02
+forever.12604	强化闪现术	Improved Blink	法师 Mage	6	4	spell_nature_sleep
+forever.12606	魔法协调	Magic Attunement	法师 Mage	4	7	spell_nature_abolishmagic
+forever.13018	冲击波	Blast Wave	法师 Mage	1	10	spell_holy_excorcism_02
+forever.13031	寒冰护体	Ice Barrier	法师 Mage	3	9	spell_ice_lament
+forever.23028	奥术光辉	Arcane Brilliance	法师 Mage	29	6	spell_holy_arcaneintellect
+forever.28270	变形术：奶牛	Polymorph: Cow	法师 Mage	32	14	spell_nature_polymorph_cow
+forever.28271	变形术	Polymorph	法师 Mage	19	5	ability_hunter_pet_turtle
+forever.28272	变形术	Polymorph	法师 Mage	31	10	spell_magic_polymorphpig
+forever.28612	造食术	Conjure Food	法师 Mage	25	6	inv_misc_food_73cinnamonroll
+forever.400610	奥术弹幕	Arcane Barrage	法师 Mage	19	10	ability_mage_arcanebarrage
+forever.400613	活动炸弹	Living Bomb	法师 Mage	19	13	ability_mage_livingbomb
+forever.400640	冰枪术	Ice Lance	法师 Mage	28	15	spell_frost_frostblast
+forever.401417	再生	Regeneration	法师 Mage	23	14	inv_enchant_essencemysticalsmall
+forever.401462	时光倒转	Rewind Time	法师 Mage	29	10	spell_holy_borrowedtime
+forever.401502	霜火之箭	Frostfire Bolt	法师 Mage	19	12	ability_mage_frostfirebolt
+forever.401556	活体烈焰	Living Flame	法师 Mage	28	9	spell_fire_masterofelements
+forever.401722	铭刻披风 - 奥术弹幕	Engrave Cloak - Arcane Barrage	法师 Mage	24	6	inv_misc_cape_21
+forever.401749	铭刻头盔 - 炽热连击	Engrave Helm - Hot Streak	法师 Mage	24	14	inv_misc_desecrated_leatherhelm
+forever.401752	铭刻靴子 - 冰冷智慧	Engrave Boots - Brain Freeze	法师 Mage	26	5	inv_pants_cloth_02
+forever.401754	铭刻头盔 - 进阶结界	Engrave Helm - Advanced Warding	法师 Mage	24	14	inv_misc_desecrated_leatherhelm
+forever.401757	铭刻手套 - 奥术冲击	Engrave Gloves - Arcane Blast	法师 Mage	24	13	inv_misc_desecrated_leatherglove
+forever.401759	铭刻胸甲 - 燃尽	Engrave Chest - Burnout	法师 Mage	23	5	inv_chest_cloth_45
+forever.401760	铭刻手套 - 冰枪术	Engrave Gloves - Ice Lance	法师 Mage	24	13	inv_misc_desecrated_leatherglove
+forever.401761	铭刻护腕 - 时光倒转	Engrave Bracers - Rewind Time	法师 Mage	24	13	inv_misc_desecrated_leatherglove
+forever.401762	铭刻腰带 - 霜火之箭	Engrave Belt - Frostfire Bolt	法师 Mage	24	11	inv_misc_desecrated_leatherboots
+forever.401763	铭刻腰带 - 飞弹连射	Engrave Belt - Missile Barrage	法师 Mage	24	10	inv_misc_desecrated_leatherbelt
+forever.401764	铭刻披风 - 过热	Engrave Cloak - Overheat	法师 Mage	24	6	inv_misc_cape_21
+forever.401765	铭刻胸甲 - 寒冰指	Engrave Chest - Fingers of Frost	法师 Mage	24	12	inv_misc_desecrated_leatherchest
+forever.401767	铭刻胸甲 - 再生	Engrave Chest - Regeneration	法师 Mage	24	12	inv_misc_desecrated_leatherchest
+forever.401768	铭刻裤子 - 活体烈焰	Engrave Pants - Living Flame	法师 Mage	24	15	inv_misc_desecrated_leatherpants
+forever.412510	群体再生	Mass Regeneration	法师 Mage	23	13	inv_enchant_essencemysticallarge
+forever.412532	法术冰霜箭	Spellfrost Bolt	法师 Mage	28	2	spell_fire_blueflamebolt
+forever.415934	铭刻靴子 - 法术强权	Engrave Boots - Spell Power	法师 Mage	24	11	inv_misc_desecrated_leatherboots
+forever.415936	铭刻手套 - 活动炸弹	Engrave Gloves - Living Bomb	法师 Mage	24	13	inv_misc_desecrated_leatherglove
+forever.415939	铭刻裤子 - 群体再生	Engrave Pants - Mass Regeneration	法师 Mage	24	15	inv_misc_desecrated_leatherpants
+forever.415942	铭刻胸甲 - 启迪	Engrave Chest - Enlightenment	法师 Mage	24	12	inv_misc_desecrated_leatherchest
+forever.415948	铭刻腰带 - 法术冰霜箭	Engrave Belt - Spellfrost Bolt	法师 Mage	24	10	inv_misc_desecrated_leatherbelt
+forever.425121	冰冷血脉	Icy Veins	法师 Mage	28	14	spell_frost_coldhearted
+forever.425124	奥术涌动	Arcane Surge	法师 Mage	27	5	spell_arcane_arcanetorrent
+forever.425170	铭刻裤子 - 冰冷血脉	Engrave Pants - Icy Veins	法师 Mage	24	15	inv_misc_desecrated_leatherpants
+forever.425171	铭刻裤子 - 奥术涌动	Engrave Pants - Arcane Surge	法师 Mage	24	15	inv_misc_desecrated_leatherpants
+forever.425189	铭刻靴子 - 凝时恩护	Engrave Boots - Chronostatic Preservation	法师 Mage	24	11	inv_misc_desecrated_leatherboots
+forever.428878	怨火之箭	Balefire Bolt	法师 Mage	28	6	spell_fire_firebolt
+forever.429304	铭刻头盔 - 深度冻结	Engrave Helm - Deep Freeze	法师 Mage	24	14	inv_misc_desecrated_leatherhelm
+forever.429306	铭刻头盔 - 时空畸体	Engrave Helm - Temporal Anomaly	法师 Mage	24	14	inv_misc_desecrated_leatherhelm
+forever.429308	铭刻护腕 - 熔岩护甲	Engrave Bracers - Molten Armor	法师 Mage	24	8	inv_misc_desecrated_clothbracer
+forever.429309	铭刻护腕 - 闪回	Engrave Bracers - Displacement	法师 Mage	24	8	inv_misc_desecrated_clothbracer
+forever.429311	铭刻护腕 - 怨火之箭	Engrave Bracers - Balefire Bolt	法师 Mage	24	8	inv_misc_desecrated_clothbracer
+forever.436949	智慧延展	Expanded Intellect	法师 Mage	22	12	achievement_dungeon_theviolethold_normal
+forever.440802	寒冰宝珠	Frozen Orb	法师 Mage	29	3	spell_frost_frozencore
+forever.440858	铭刻披风 - 寒冰宝珠	Engrave Cloak - Frozen Orb	法师 Mage	24	5	inv_misc_cape_20
+forever.453696	铭刻戒指 - 火焰专精	Engrave Ring - Fire Specialization	法师 Mage / 猎人 Hunter / 牧师 Priest / 术士 Warlock / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.453697	铭刻戒指 - 冰霜专精	Engrave Ring - Frost Specialization	法师 Mage / 猎人 Hunter / 萨满 Shaman	24	0	inv_jewelry_ring_31
+forever.468766	造水术	Conjure Water	法师 Mage	23	12	inv_drink_waterskin_11
+forever.1239696	奥术冲击	Arcane Blast	法师 Mage	27	6	spell_arcane_blast
+forever.1297659	传送：达拉然	Teleport: Dalaran	法师 Mage	27	11	spell_arcane_teleporthalloftheguardian
+forever.1326080	奥术愤怒	Arcane Wrath	法师 Mage	19	14	ability_mage_netherwindpresence
+forever.75	自动射击	Auto Shot	猎人 Hunter	10	1	ability_whirlwind
+forever.136	治疗宠物	Mend Pet	猎人 Hunter	11	2	ability_hunter_mendpet
+forever.781	逃脱	Disengage	猎人 Hunter	9	12	ability_rogue_feint
+forever.883	召唤宠物	Call Pet	猎人 Hunter	11	3	ability_hunter_beastcall
+forever.982	复活宠物	Revive Pet	猎人 Hunter	6	5	ability_hunter_beastsoothe
+forever.1002	野兽之眼	Eyes of the Beast	猎人 Hunter	18	2	ability_eyeoftheowl
+forever.1130	猎人印记	Hunter's Mark	猎人 Hunter	10	13	ability_hunter_snipershot
+forever.1462	野兽知识	Beast Lore	猎人 Hunter	5	15	ability_physical_taunt
+forever.1494	追踪野兽	Track Beasts	猎人 Hunter	21	7	ability_tracking
+forever.1495	猫鼬撕咬	Mongoose Bite	猎人 Hunter	19	9	ability_hunter_swiftstrike
+forever.1499	冰冻陷阱	Freezing Trap	猎人 Hunter	10	10	spell_frost_chainsofice
+forever.1510	乱射	Volley	猎人 Hunter	10	14	ability_marksmanship
+forever.1513	恐吓野兽	Scare Beast	猎人 Hunter	17	4	ability_druid_cower
+forever.1515	驯服野兽	Tame Beast	猎人 Hunter	11	4	ability_hunter_beasttaming
+forever.1543	照明弹	Flare	猎人 Hunter	10	8	spell_fire_flare
+forever.1978	毒蛇钉刺	Serpent Sting	猎人 Hunter	10	3	ability_hunter_quickshot
+forever.2641	解散野兽	Dismiss Pet	猎人 Hunter	13	0	spell_nature_spiritwolf
+forever.2643	多重射击	Multi-Shot	猎人 Hunter	10	4	ability_upgrademoonglaive
+forever.2973	猛禽一击	Raptor Strike	猎人 Hunter	7	1	ability_meleedamage
+forever.2974	摔绊	Wing Clip	猎人 Hunter	10	7	ability_rogue_trip
+forever.3034	蝰蛇钉刺	Viper Sting	猎人 Hunter	18	3	ability_hunter_aimedshot
+forever.3043	毒蝎钉刺	Scorpid Sting	猎人 Hunter	18	10	ability_hunter_criticalshot
+forever.3044	奥术射击	Arcane Shot	猎人 Hunter	10	2	ability_impalingbolt
+forever.3045	急速射击	Rapid Fire	猎人 Hunter	19	8	ability_hunter_runningshot
+forever.4195	持久耐力	Great Stamina	猎人 Hunter	33	10	spell_nature_unyeildingstamina
+forever.5116	震荡射击	Concussive Shot	猎人 Hunter	10	6	spell_frost_stun
+forever.5118	猎豹守护	Aspect of the Cheetah	猎人 Hunter	5	7	ability_mount_jungletiger
+forever.5384	假死	Feign Death	猎人 Hunter	10	12	ability_rogue_feigndeath
+forever.6197	鹰眼术	Eagle Eye	猎人 Hunter	18	11	ability_hunter_eagleeye
+forever.6991	喂养宠物	Feed Pet	猎人 Hunter	18	8	ability_hunter_beasttraining
+forever.13159	豹群守护	Aspect of the Pack	猎人 Hunter	11	1	ability_mount_whitetiger
+forever.13161	野兽守护	Aspect of the Beast	猎人 Hunter	19	15	ability_mount_pinktiger
+forever.13163	灵猴守护	Aspect of the Monkey	猎人 Hunter	18	6	ability_hunter_aspectofthemonkey
+forever.13165	雄鹰守护	Aspect of the Hawk	猎人 Hunter	11	0	spell_nature_ravenform
+forever.13795	献祭陷阱	Immolation Trap	猎人 Hunter	10	11	spell_fire_flameshock
+forever.13809	冰霜陷阱	Frost Trap	猎人 Hunter	10	9	spell_frost_freezingbreath
+forever.13813	爆炸陷阱	Explosive Trap	猎人 Hunter	3	7	spell_fire_selfdestruct
+forever.14274	扰乱射击	Distracting Shot	猎人 Hunter	2	15	spell_arcane_blink
+forever.19151	人型生物杀手	Humanoid Slaying	猎人 Hunter	1	14	spell_holy_prayerofhealing
+forever.19286	强化假死	Improved Feign Death	猎人 Hunter	10	12	ability_rogue_feigndeath
+forever.19370	杀戮本能	Killer Instinct	猎人 Hunter	29	9	spell_holy_blessingofstamina
+forever.19421	强化猎人印记	Improved Hunter's Mark	猎人 Hunter	10	13	ability_hunter_snipershot
+forever.19434	瞄准射击	Aimed Shot	猎人 Hunter	10	5	inv_spear_07
+forever.19464	强化毒蛇钉刺	Improved Serpent Sting	猎人 Hunter	10	3	ability_hunter_quickshot
+forever.19506	强击光环	Trueshot Aura	猎人 Hunter	21	8	ability_trueshot
+forever.19557	强化野兽之眼	Improved Eyes of the Beast	猎人 Hunter	18	2	ability_eyeoftheowl
+forever.19609	厚皮	Thick Hide	猎人 Hunter	26	2	inv_misc_pelt_bear_03
+forever.19801	宁神射击	Tranquilizing Shot	猎人 Hunter	32	1	spell_nature_drowsy
+forever.19878	追踪恶魔	Track Demons	猎人 Hunter	12	8	spell_shadow_summonfelhunter
+forever.19879	追踪龙类	Track Dragonkin	猎人 Hunter	25	12	inv_misc_head_dragon_01
+forever.19880	追踪元素生物	Track Elementals	猎人 Hunter	29	4	spell_frost_summonwaterelemental
+forever.19882	追踪巨人	Track Giants	猎人 Hunter	20	11	ability_racial_avatar
+forever.19883	追踪人型生物	Track Humanoids	猎人 Hunter	1	14	spell_holy_prayerofhealing
+forever.19884	追踪亡灵	Track Undead	猎人 Hunter	34	1	spell_shadow_darksummoning
+forever.19885	追踪隐藏生物	Track Hidden	猎人 Hunter	9	8	ability_stealth
+forever.20043	野性守护	Aspect of the Wild	猎人 Hunter	33	0	spell_nature_protectionformnature
+forever.20909	反击	Counterattack	猎人 Hunter	7	10	ability_warrior_challange
+forever.23989	准备就绪	Readiness	猎人 Hunter	19	7	ability_hunter_readiness
+forever.24118	割伤	Lacerate	猎人 Hunter	6	11	ability_gouge
+forever.24294	怪物杀手	Monster Slaying	猎人 Hunter	25	13	inv_misc_head_dragon_black
+forever.24440	火焰抗性	Fire Resistance	猎人 Hunter	28	5	spell_fire_firearmor
+forever.24475	冰霜抗性	Frost Resistance	猎人 Hunter	29	2	spell_frost_frostward
+forever.24490	暗影抗性	Shadow Resistance	猎人 Hunter	33	13	spell_shadow_antishadow
+forever.24494	自然抗性	Nature Resistance	猎人 Hunter	4	11	spell_nature_resistnature
+forever.24495	奥术抗性	Arcane Resistance	猎人 Hunter	2	14	spell_nature_starfall
+forever.24547	自然护甲	Natural Armor	猎人 Hunter	33	7	spell_nature_spiritarmor
+forever.409379	杀戮命令	Kill Command	猎人 Hunter	18	13	ability_hunter_killcommand
+forever.409433	奇美拉射击	Chimera Shot	猎人 Hunter	18	9	ability_hunter_chimerashot2
+forever.409493	奇美拉射击 - 毒蛇	Chimera Shot - Serpent	猎人 Hunter	25	14	inv_misc_head_dragon_bronze
+forever.409494	奇美拉射击 - 蝰蛇	Chimera Shot - Viper	猎人 Hunter	25	14	inv_misc_head_dragon_bronze
+forever.409495	奇美拉射击 - 毒蝎	Chimera Shot - Scorpid	猎人 Hunter	25	14	inv_misc_head_dragon_bronze
+forever.409580	雄狮之心	Heart of the Lion	猎人 Hunter	18	14	ability_hunter_pet_cat
+forever.410109	铭刻腰带 - 稳固射击	Engrave Belt - Steady Shot	猎人 Hunter	24	10	inv_misc_desecrated_leatherbelt
+forever.410110	铭刻胸甲 - 野兽控制	Engrave Chest - Beast Mastery	猎人 Hunter	24	9	inv_misc_desecrated_clothchest
+forever.410111	铭刻裤子 - 夺命射击	Engrave Pants - Kill Shot	猎人 Hunter	26	5	inv_pants_cloth_02
+forever.410113	铭刻胸甲 - 神射手	Engrave Chest - Master Marksman	猎人 Hunter	23	5	inv_chest_cloth_45
+forever.410114	铭刻腰带 - 破甲虚弱	Engrave Belt - Expose Weakness	猎人 Hunter	24	10	inv_misc_desecrated_leatherbelt
+forever.410115	眼镜蛇屠夫	Cobra Slayer	猎人 Hunter	23	5	inv_chest_cloth_45
+forever.410116	铭刻靴子 - 双武器专精	Engrave Boots - Dual Wield Specialization	猎人 Hunter	24	11	inv_misc_desecrated_leatherboots
+forever.410118	铭刻靴子 - 陷阱发射器	Engrave Boots - Trap Launcher	猎人 Hunter	24	11	inv_misc_desecrated_leatherboots
+forever.410121	铭刻手套 - 奇美拉射击	Engrave Gloves - Chimera Shot	猎人 Hunter	24	13	inv_misc_desecrated_leatherglove
+forever.410122	铭刻胸甲 - 独来独往	Engrave Chest - Lone Wolf	猎人 Hunter	23	5	inv_chest_cloth_45
+forever.410123	铭刻手套 - 爆炸射击	Engrave Gloves - Explosive Shot	猎人 Hunter	24	13	inv_misc_desecrated_leatherglove
+forever.415320	侧翼打击	Flanking Strike	猎人 Hunter	18	12	ability_hunter_harass
+forever.415423	蝰蛇守护	Aspect of the Viper	猎人 Hunter	18	7	ability_hunter_aspectoftheviper
+forever.416083	铭刻头盔 - 猎豹敏捷	Engrave Helm - Catlike Reflexes	猎人 Hunter	24	14	inv_misc_desecrated_leatherhelm
+forever.416085	铭刻头盔 - 荷枪实弹	Engrave Helm - Lock and Load	猎人 Hunter	24	14	inv_misc_desecrated_leatherhelm
+forever.416086	铭刻腰带 - 近战专家	Engrave Belt - Melee Specialist	猎人 Hunter	24	10	inv_misc_desecrated_leatherbelt
+forever.416089	铭刻靴子 - 翼龙打击	Engrave Boots - Wyvern Strike	猎人 Hunter	24	11	inv_misc_desecrated_leatherboots
+forever.416090	铭刻头盔 - 疾速杀戮	Engrave Helm - Rapid Killing	猎人 Hunter	24	14	inv_misc_desecrated_leatherhelm
+forever.416091	铭刻裤子 - 狙击训练	Engrave Pants - Sniper Training	猎人 Hunter	26	5	inv_pants_cloth_02
+forever.416093	铭刻护腕 - 猛禽之怒	Engrave Bracers - Raptor Fury	猎人 Hunter	24	8	inv_misc_desecrated_clothbracer
+forever.425711	削凿	Carve	猎人 Hunter	26	15	inv_throwingknife_06
+forever.425758	铭刻手套 - 削凿	Engrave Gloves - Carve	猎人 Hunter	24	13	inv_misc_desecrated_leatherglove
+forever.425759	铭刻胸甲 - 眼镜蛇打击	Engrave Chest - Cobra Strikes	猎人 Hunter	23	5	inv_chest_cloth_45
+forever.425760	铭刻裤子 - 毒蛇扩散	Engrave Pants - Serpent Spread	猎人 Hunter	26	5	inv_pants_cloth_02
+forever.425762	铭刻裤子 - 侧翼打击	Engrave Pants - Flanking Strike	猎人 Hunter	26	5	inv_pants_cloth_02
+forever.431601	铭刻护腕 - 集中火力	Engrave Bracers - Focus Fire	猎人 Hunter	24	8	inv_misc_desecrated_clothbracer
+forever.431611	铭刻护腕 - T.N.T.	Engrave Bracers - T.N.T.	猎人 Hunter	24	8	inv_misc_desecrated_clothbracer
+forever.440557	铭刻披风 - 游刃有余	Engrave Cloak - Resourcefulness	猎人 Hunter	24	5	inv_misc_cape_20
+forever.440560	铭刻披风 - 强化乱射	Engrave Cloak - Improved Volley	猎人 Hunter	24	5	inv_misc_cape_20
+forever.440563	铭刻披风 - 一击脱离	Engrave Cloak - Hit and Run	猎人 Hunter	24	5	inv_misc_cape_20
+forever.444680	熔岩吐息	Lava Breath	猎人 Hunter	28	12	spell_fire_windsofwoe
+forever.453692	铭刻戒指 - 远程武器专精	Engrave Ring - Ranged Weapon Specialization	猎人 Hunter / 潜行者 Rogue / 战士 Warrior	24	0	inv_jewelry_ring_31
+forever.469145	猎鹰守护	Aspect of the Falcon	猎人 Hunter	19	1	ability_hunter_pet_dragonhawk
+forever.1221404	魔化照明弹	Enchanted Flare	猎人 Hunter	19	10	ability_mage_arcanebarrage
+forever.1264456	雷蹄蜥蜴	Thunderstomp	猎人 Hunter	19	2	ability_hunter_pet_gorilla
+forever.1264745	钳夹	Pinch	猎人 Hunter	18	15	ability_hunter_pet_crab
+forever.1264937	裂噬	Dismember	猎人 Hunter	19	0	ability_hunter_pet_crocolisk
+forever.1265043	裂筋	Tendon Rip	猎人 Hunter	19	3	ability_hunter_pet_hyena
+forever.1265059	归我了！	Mine!	猎人 Hunter	6	7	spell_nature_natureswrath
+forever.1265831	野蛮撕扯	Savage Rend	猎人 Hunter	19	4	ability_hunter_pet_raptor
+forever.1265887	蛛网	Web	猎人 Hunter	33	11	spell_nature_web
+forever.1265907	尘雾之云	Dust Cloud	猎人 Hunter	6	4	spell_nature_sleep
+forever.1293525	召唤雄鹰	Summon Hawk	猎人 Hunter	18	4	ability_hunter_animalhandler
+forever.1310617	欺诈者之舞	Trickster's Dance	猎人 Hunter	18	5	ability_hunter_aspectofthefox
+forever.1310725	灵魂联结	Spirit Bond	猎人 Hunter	17	5	ability_druid_demoralizingroar
+forever.1310785	狙击	Sniper Shot	猎人 Hunter	22	14	hunter_pvp_snipershot
+forever.17	真言术：盾	Power Word: Shield	牧师 Priest	8	0	spell_holy_powerwordshield
+forever.139	恢复	Renew	牧师 Priest	2	0	spell_holy_renew
+forever.453	安抚心灵	Mind Soothe	牧师 Priest	1	1	spell_holy_mindsooth
+forever.527	驱散魔法	Dispel Magic	牧师 Priest	8	3	spell_holy_dispelmagic
+forever.528	祛病术	Cure Disease	牧师 Priest	8	4	spell_holy_nullifydisease
+forever.552	驱除疾病	Abolish Disease	牧师 Priest	32	10	spell_nature_nullifydisease
+forever.585	惩击	Smite	牧师 Priest	7	14	spell_holy_holysmite
+forever.586	渐隐术	Fade	牧师 Priest	8	5	spell_magic_lesserinvisibilty
+forever.588	心灵之火	Inner Fire	牧师 Priest	1	12	spell_holy_innerfire
+forever.589	暗言术：痛	Shadow Word: Pain	牧师 Priest	7	15	spell_shadow_shadowwordpain
+forever.596	治疗祷言	Prayer of Healing	牧师 Priest	8	2	spell_holy_prayerofhealing02
+forever.605	精神控制	Mind Control	牧师 Priest	8	12	spell_shadow_shadowworddominate
+forever.724	光明之泉	Lightwell	牧师 Priest	31	4	spell_holy_summonlightwell
+forever.976	防护暗影	Shadow Protection	牧师 Priest	33	13	spell_shadow_antishadow
+forever.1243	真言术：韧	Power Word: Fortitude	牧师 Priest	31	7	spell_holy_wordfortitude
+forever.1706	漂浮术	Levitate	牧师 Priest	0	2	spell_holy_layonhands
+forever.2006	复活术	Resurrection	牧师 Priest	2	1	spell_holy_resurrection
+forever.2050	次级治疗术	Lesser Heal	牧师 Priest	30	5	spell_holy_lesserheal
+forever.2054	治疗术	Heal	牧师 Priest	2	5	spell_holy_heal
+forever.2060	强效治疗术	Greater Heal	牧师 Priest	8	1	spell_holy_greaterheal
+forever.2061	快速治疗	Flash Heal	牧师 Priest	0	1	spell_holy_flashheal
+forever.2096	心灵视界	Mind Vision	牧师 Priest	8	13	spell_holy_mindvision
+forever.2651	艾露恩的赐福	Elune's Grace	牧师 Priest	29	15	spell_holy_elunesgrace
+forever.2652	虚弱之触	Touch of Weakness	牧师 Priest	34	2	spell_shadow_deadofnight
+forever.2944	噬灵瘟疫	Devouring Plague	牧师 Priest	34	7	spell_shadow_devouringplague
+forever.6063	治疗术	Heal	牧师 Priest	30	2	spell_holy_heal02
+forever.6346	防护恐惧结界	Fear Ward	牧师 Priest	1	11	spell_holy_excorcism
+forever.8092	心灵震爆	Mind Blast	牧师 Priest	8	7	spell_shadow_unholyfrenzy
+forever.8122	心灵尖啸	Psychic Scream	牧师 Priest	8	6	spell_shadow_psychicscream
+forever.8129	法力燃烧	Mana Burn	牧师 Priest	35	0	spell_shadow_manaburn
+forever.9035	虚弱妖术	Hex of Weakness	牧师 Priest	34	11	spell_shadow_fingerofdeath
+forever.9484	束缚亡灵	Shackle Undead	牧师 Priest	8	14	spell_nature_slow
+forever.10797	星辰碎片	Starshards	牧师 Priest	27	10	spell_arcane_starfire
+forever.13896	回馈	Feedback	牧师 Priest	8	15	spell_shadow_ritualofsacrifice
+forever.13908	绝望祷言	Desperate Prayer	牧师 Priest	0	7	spell_holy_restoration
+forever.14522	坚定意志	Unbreakable Will	牧师 Priest	0	12	spell_magic_magearmor
+forever.14749	强化真言术：韧	Improved Power Word: Fortitude	牧师 Priest	31	7	spell_holy_wordfortitude
+forever.14752	神圣之灵	Divine Spirit	牧师 Priest	29	14	spell_holy_divinespirit
+forever.14914	神圣之火	Holy Fire	牧师 Priest	1	13	spell_holy_searinglight
+forever.15268	昏阙	Blackout	牧师 Priest	34	12	spell_shadow_gathershadows
+forever.15274	强化渐隐术	Improved Fade	牧师 Priest	8	5	spell_magic_lesserinvisibilty
+forever.15318	暗影亲和	Shadow Affinity	牧师 Priest	9	11	spell_shadow_shadowward
+forever.15430	神圣新星	Holy Nova	牧师 Priest	30	3	spell_holy_holynova
+forever.17311	精神鞭笞	Mind Flay	牧师 Priest	8	8	spell_shadow_siphonmana
+forever.18137	暗影守卫	Shadowguard	牧师 Priest	0	14	spell_nature_lightningshield
+forever.18544	意志之力	Force of Will	牧师 Priest	33	6	spell_nature_slowingtotem
+forever.21562	坚韧祷言	Prayer of Fortitude	牧师 Priest	8	11	spell_holy_prayeroffortitude
+forever.27681	精神祷言	Prayer of Spirit	牧师 Priest	30	13	spell_holy_prayerofspirit
+forever.27683	暗影防护祷言	Prayer of Shadow Protection	牧师 Priest	30	12	spell_holy_prayerofshadowprotection
+forever.27839	强化吸血鬼的拥抱	Improved Vampiric Embrace	牧师 Priest	34	14	spell_shadow_improvedvampiricembrace
+forever.401863	愈合祷言	Prayer of Mending	牧师 Priest	30	11	spell_holy_prayerofmendingtga
+forever.401946	治疗之环	Circle of Healing	牧师 Priest	29	12	spell_holy_circleofrenewal
+forever.401955	暗言术：灭	Shadow Word: Death	牧师 Priest	34	5	spell_shadow_demonicfortitude
+forever.401977	暗影魔	Shadowfiend	牧师 Priest	35	7	spell_shadow_shadowfiend
+forever.402004	痛苦压制	Pain Suppression	牧师 Priest	30	6	spell_holy_painsupression
+forever.402284	苦修	Penance	牧师 Priest	30	7	spell_holy_penance
+forever.402668	吸血鬼之触	Vampiric Touch	牧师 Priest	31	3	spell_holy_stoicism
+forever.402789	虚空之眼	Eye of the Void	牧师 Priest	25	0	inv_misc_eye_03
+forever.402799	裂魂魔	Homunculi	牧师 Priest	35	11	spell_shadow_twistedfaith
+forever.402848	铭刻裤子 - 愈合祷言	Engrave Pants - Prayer of Mending	牧师 Priest	24	15	inv_misc_desecrated_leatherpants
+forever.402849	铭刻手套 - 暗言术：灭	Engrave Gloves - Shadow Word: Death	牧师 Priest	24	13	inv_misc_desecrated_leatherglove
+forever.402850	铭刻披风 - 灵魂守护	Engrave Cloak - Soul Warding	牧师 Priest	24	6	inv_misc_cape_21
+forever.402852	铭刻裤子 - 裂魂魔	Engrave Pants - Homunculi	牧师 Priest	24	15	inv_misc_desecrated_leatherpants
+forever.402853	铭刻披风 - 联结治疗	Engrave Cloak - Binding Heal	牧师 Priest	24	6	inv_misc_cape_21
+forever.402854	铭刻裤子 - 分担痛苦	Engrave Pants - Shared Pain	牧师 Priest	24	15	inv_misc_desecrated_leatherpants
+forever.402855	铭刻靴子 - 痛苦压制	Engrave Boots - Pain Suppression	牧师 Priest	24	11	inv_misc_desecrated_leatherboots
+forever.402857	铭刻披风 - 吸血鬼之触	Engrave Cloak - Vampiric Touch	牧师 Priest	24	6	inv_misc_cape_21
+forever.402859	铭刻手套 - 治疗之环	Engrave Gloves - Circle of Healing	牧师 Priest	24	13	inv_misc_desecrated_leatherglove
+forever.402862	铭刻手套 - 苦修	Engrave Gloves - Penance	牧师 Priest	24	13	inv_misc_desecrated_leatherglove
+forever.402864	铭刻头盔 - 虚空之眼	Engrave Helm - Eye of the Void	牧师 Priest	24	14	inv_misc_desecrated_leatherhelm
+forever.413259	精神灼烧	Mind Sear	牧师 Priest	35	2	spell_shadow_mindshear
+forever.415991	铭刻头盔 - 饱受折磨	Engrave Helm - Pain and Suffering	牧师 Priest	24	14	inv_misc_desecrated_leatherhelm
+forever.415995	铭刻胸甲 - 妙手回春	Engrave Chest - Serendipity	牧师 Priest	24	12	inv_misc_desecrated_leatherchest
+forever.415996	铭刻手套 - 精神灼烧	Engrave Gloves - Mind Sear	牧师 Priest	24	13	inv_misc_desecrated_leatherglove
+forever.415997	铭刻胸甲 - 灵魂之力	Engrave Chest - Strength of Soul	牧师 Priest	24	12	inv_misc_desecrated_leatherchest
+forever.424035	圣光的秘密	Secrets of the Light	牧师 Priest	31	5	spell_holy_surgeoflight
+forever.424036	艾露恩的秘密	Secrets of Elune	牧师 Priest	29	15	spell_holy_elunesgrace
+forever.424037	洛阿神灵的秘密	Secrets of the Loa	牧师 Priest	36	1	spell_totem_wardofdraining
+forever.424041	亡灵的秘密	Secrets of Undeath	牧师 Priest	35	10	spell_shadow_twilight
+forever.425204	虚空疫病	Void Plague	牧师 Priest	28	0	spell_deathknight_bloodplague
+forever.425207	真言术：障	Power Word: Barrier	牧师 Priest	30	10	spell_holy_powerwordbarrier
+forever.425213	铭刻护腕 - 真言术：障	Engrave Bracers - Power Word: Barrier	牧师 Priest	24	8	inv_misc_desecrated_clothbracer
+forever.425215	铭刻胸甲 - 扭曲信仰	Engrave Chest - Twisted Faith	牧师 Priest	24	12	inv_misc_desecrated_leatherchest
+forever.425216	铭刻靴子 - 虚空疫病	Engrave Boots - Void Plague	牧师 Priest	24	7	inv_misc_desecrated_clothboots
+forever.425294	消散	Dispersion	牧师 Priest	34	8	spell_shadow_dispersion
+forever.425309	铭刻腰带 - 恢复增效	Engrave Belt - Empowered Renew	牧师 Priest	24	10	inv_misc_desecrated_leatherbelt
+forever.425310	铭刻腰带 - 新生希望	Engrave Belt - Renewed Hope	牧师 Priest	24	10	inv_misc_desecrated_leatherbelt
+forever.425312	铭刻靴子 - 救赎者之魂	Engrave Boots - Spirit of the Redeemer	牧师 Priest	24	11	inv_misc_desecrated_leatherboots
+forever.425314	铭刻靴子 - 消散	Engrave Boots - Dispersion	牧师 Priest	24	11	inv_misc_desecrated_leatherboots
+forever.431650	铭刻头盔 - 神圣庇护	Engrave Helm - Divine Aegis	牧师 Priest	24	14	inv_misc_desecrated_leatherhelm
+forever.431655	心灵尖刺	Mind Spike	牧师 Priest	35	3	spell_shadow_painspike
+forever.431663	铭刻腰带 - 心灵尖刺	Engrave Belt - Mind Spike	牧师 Priest	24	10	inv_misc_desecrated_leatherbelt
+forever.431669	铭刻护腕 - 圣光涌动	Engrave Bracers - Surge of Light	牧师 Priest	24	8	inv_misc_desecrated_clothbracer
+forever.431673	铭刻护腕 - 绝望	Engrave Bracers - Despair	牧师 Priest	24	8	inv_misc_desecrated_clothbracer
+forever.431705	铭刻护腕 - 虚空领域	Engrave Bracers - Void Zone	牧师 Priest	24	8	inv_misc_desecrated_clothbracer
+forever.436951	强化坚韧	Increased Fortitude	牧师 Priest	30	4	spell_holy_hopeandgrace
+forever.453700	铭刻戒指 - 暗影专精	Engrave Ring - Shadow Specialization	牧师 Priest / 术士 Warlock	24	0	inv_jewelry_ring_31
+forever.459695	牧师种族特长	Priest Racial Ability	牧师 Priest	15	15	inv_misc_rune_06
+forever.1219274	Priest Racial Ability RAQ	Priest Racial Ability RAQ	牧师 Priest	15	15	inv_misc_rune_06
+forever.1277324	黑暗献祭	Dark Sacrifice	牧师 Priest	30	9	spell_holy_powerinfusion_shadow
+forever.1277331	惩击	Chastise	牧师 Priest	29	11	spell_holy_chastise
+forever.1277370	神圣恩典	Divine Grace	牧师 Priest	20	9	ability_priest_savinggrace
+forever.1277455	迷惑闪光	Confounding Flash	牧师 Priest	20	2	ability_paladin_blindinglight2
+forever.1277462	应急方案	Contingency Plan	牧师 Priest	20	10	ability_priest_soulwarding
+forever.53	背刺	Backstab	潜行者 Rogue	9	0	ability_backstab
+forever.408	肾击	Kidney Shot	潜行者 Rogue	9	4	ability_rogue_kidneyshot
+forever.703	绞喉	Garrote	潜行者 Rogue	9	2	ability_rogue_garrote
+forever.921	搜索	Pick Pocket	潜行者 Rogue	9	13	inv_misc_bag_11
+forever.1725	扰乱	Distract	潜行者 Rogue	9	15	ability_rogue_distract
+forever.1752	邪恶攻击	Sinister Strike	潜行者 Rogue	8	15	spell_shadow_ritualofsacrifice
+forever.1766	脚踢	Kick	潜行者 Rogue	9	5	ability_kick
+forever.1776	凿击	Gouge	潜行者 Rogue	6	11	ability_gouge
+forever.1784	潜行	Stealth	潜行者 Rogue	9	8	ability_stealth
+forever.1833	偷袭	Cheap Shot	潜行者 Rogue	9	9	ability_cheapshot
+forever.1842	解除陷阱	Disarm Trap	潜行者 Rogue	34	13	spell_shadow_grimward
+forever.1856	消失	Vanish	潜行者 Rogue	9	7	ability_vanish
+forever.1860	安全降落	Safe Fall	潜行者 Rogue	23	15	inv_feather_01
+forever.1943	割裂	Rupture	潜行者 Rogue	9	3	ability_rogue_rupture
+forever.1966	佯攻	Feint	潜行者 Rogue	9	12	ability_rogue_feint
+forever.2070	闷棍	Sap	潜行者 Rogue	9	10	ability_sap
+forever.2094	致盲	Blind	潜行者 Rogue	9	6	spell_shadow_mindsteal
+forever.2098	刺骨	Eviscerate	潜行者 Rogue	9	1	ability_rogue_eviscerate
+forever.2836	侦测陷阱	Detect Traps	潜行者 Rogue	21	5	ability_spy
+forever.2983	疾跑	Sprint	潜行者 Rogue	7	13	ability_rogue_sprint
+forever.5171	切割	Slice and Dice	潜行者 Rogue	21	2	ability_rogue_slicedice
+forever.5277	闪避	Evasion	潜行者 Rogue	9	11	spell_shadow_shadowward
+forever.8647	破甲	Expose Armor	潜行者 Rogue	22	9	ability_warrior_riposte
+forever.8676	伏击	Ambush	潜行者 Rogue	20	14	ability_rogue_ambush
+forever.13706	劈斩	Hack and Slash	潜行者 Rogue	27	2	inv_weapon_shortblade_05
+forever.13709	劈斩	Hack and Slash	潜行者 Rogue	24	1	inv_mace_01
+forever.14076	强化闷棍	Improved Sap	潜行者 Rogue	9	10	ability_sap
+forever.14158	密谋	Murder	潜行者 Rogue	11	13	spell_shadow_deathscream
+forever.30892	狡诈	Sleight of Hand	潜行者 Rogue	9	12	ability_rogue_feint
+forever.30902	极致	Deadliness	潜行者 Rogue	27	0	inv_weapon_crossbow_11
+forever.398196	速射	Quick Draw	潜行者 Rogue	26	4	inv_musket_02
+forever.399960	毁伤	Mutilate	潜行者 Rogue	20	15	ability_rogue_deadlybrew
+forever.399985	暗影打击	Shadowstrike	潜行者 Rogue	21	6	ability_theblackarrow
+forever.399986	飞镖投掷	Shuriken Toss	潜行者 Rogue	10	4	ability_upgrademoonglaive
+forever.400009	正中眉心	Between the Eyes	潜行者 Rogue	27	1	inv_weapon_rifle_01
+forever.400012	刃舞	Blade Dance	潜行者 Rogue	20	8	ability_parry
+forever.400080	铭刻胸甲 - 致命阴谋	Engrave Chest - Deadly Brew	潜行者 Rogue	23	5	inv_chest_cloth_45
+forever.400081	铭刻裤子 - 正中眉心	Engrave Pants - Between the Eyes	潜行者 Rogue	26	5	inv_pants_cloth_02
+forever.400082	铭刻胸甲 - 只是皮肉伤	Engrave Chest - Just a Flesh Wound	潜行者 Rogue	23	5	inv_chest_cloth_45
+forever.400093	铭刻靴子 - 闪转腾挪	Engrave Boots - Rolling with the Punches	潜行者 Rogue	24	11	inv_misc_desecrated_leatherboots
+forever.400094	铭刻手套 - 毁伤	Engrave Gloves - Mutilate	潜行者 Rogue	24	13	inv_misc_desecrated_leatherglove
+forever.400095	铭刻胸甲 - 速射	Engrave Chest - Quick Draw	潜行者 Rogue	23	5	inv_chest_cloth_45
+forever.400096	铭刻腰带 - 飞镖投掷	Engrave Belt - Shuriken Toss	潜行者 Rogue	24	10	inv_misc_desecrated_leatherbelt
+forever.400099	铭刻裤子 - 刃舞	Engrave Pants - Blade Dance	潜行者 Rogue	26	5	inv_pants_cloth_02
+forever.400101	铭刻腰带 - 暗影步	Engrave Belt - Shadowstep	潜行者 Rogue	24	10	inv_misc_desecrated_leatherbelt
+forever.400102	铭刻裤子 - 毒伤	Engrave Pants - Envenom	潜行者 Rogue	26	5	inv_pants_cloth_02
+forever.400105	铭刻手套 - 暗影打击	Engrave Gloves - Shadowstrike	潜行者 Rogue	24	13	inv_misc_desecrated_leatherglove
+forever.401488	铭刻裤子 - 阿刨的符文	Engrave Pants - Cutty's Rune	潜行者 Rogue	26	5	inv_pants_cloth_02
+forever.415918	铭刻披风 - 猩红风暴	Engrave Cloak - Crimson Tempest	潜行者 Rogue	24	5	inv_misc_cape_20
+forever.415922	铭刻披风 - 短枪射击	Engrave Cloak - Blunderbuss	潜行者 Rogue	24	5	inv_misc_cape_20
+forever.415926	铭刻靴子 - 埋伏	Engrave Boots - Waylay	潜行者 Rogue	24	11	inv_misc_desecrated_leatherboots
+forever.424785	军刀猛刺	Saber Slash	潜行者 Rogue	22	15	inv_1h_haremmatron_d_01
+forever.424799	毒刃	Shiv	潜行者 Rogue	26	14	inv_throwingknife_04
+forever.424919	左右开弓	Main Gauche	潜行者 Rogue	28	1	spell_deathknight_spelldeflection
+forever.424984	铭刻手套 - 军刀猛刺	Engrave Gloves - Saber Slash	潜行者 Rogue	24	13	inv_misc_desecrated_leatherglove
+forever.424988	铭刻手套 - 割喉	Engrave Gloves - Cutthroat	潜行者 Rogue	24	13	inv_misc_desecrated_leatherglove
+forever.424990	铭刻手套 - 左右开弓	Engrave Gloves - Main Gauche	潜行者 Rogue	24	13	inv_misc_desecrated_leatherglove
+forever.424992	铭刻胸甲 - 暗影杀手	Engrave Chest - Slaughter from the Shadows	潜行者 Rogue	23	5	inv_chest_cloth_45
+forever.425012	剧毒之刃	Poisoned Knife	潜行者 Rogue	27	3	inv_weapon_shortblade_59
+forever.425102	铭刻腰带 - 剧毒之刃	Engrave Belt - Poisoned Knife	潜行者 Rogue	24	10	inv_misc_desecrated_leatherbelt
+forever.425103	铭刻靴子 - 敏锐大师	Engrave Boots - Master of Subtlety	潜行者 Rogue	24	11	inv_misc_desecrated_leatherboots
+forever.432291	铭刻头盔 - 专注攻击	Engrave Helm - Focused Attacks	潜行者 Rogue	24	14	inv_misc_desecrated_leatherhelm
+forever.432293	铭刻头盔 - 作战潜能	Engrave Helm - Combat Potency	潜行者 Rogue	24	14	inv_misc_desecrated_leatherhelm
+forever.432295	铭刻头盔 - 盗贼的尊严	Engrave Helm - Honor Among Thieves	潜行者 Rogue	24	14	inv_misc_desecrated_leatherhelm
+forever.432297	铭刻护腕 - 穷追猛砍	Engrave Bracers - Cut to the Chase	潜行者 Rogue	24	8	inv_misc_desecrated_clothbracer
+forever.432299	铭刻护腕 - 诛灭	Engrave Bracers - Carnage	潜行者 Rogue	24	8	inv_misc_desecrated_clothbracer
+forever.432301	铭刻护腕 - 压倒优势	Engrave Bracers - Unfair Advantage	潜行者 Rogue	24	8	inv_misc_desecrated_clothbracer
+forever.436609	铭刻披风 - 刀扇	Engrave Cloak - Fan of Knives	潜行者 Rogue	24	5	inv_misc_cape_20
+forever.438040	转嫁	Redirect	潜行者 Rogue	26	13	inv_throwingknife_01
+forever.1325756	死亡印记	Death Mark	潜行者 Rogue	17	0	ability_creature_cursed_02
+forever.1328825	蓄势待发	Poised	潜行者 Rogue	21	0	ability_rogue_fleetfooted
+forever.1329283	刺击	Shank	潜行者 Rogue	21	6	ability_theblackarrow
+forever.126	基尔罗格之眼	Eye of Kilrogg	术士 Warlock	12	9	spell_shadow_evileye
+forever.132	侦测隐形	Detect Invisibility	术士 Warlock	34	6	spell_shadow_detectinvisibility
+forever.172	腐蚀术	Corruption	术士 Warlock	11	6	spell_shadow_abominationexplosion
+forever.348	献祭	Immolate	术士 Warlock	11	7	spell_fire_immolation
+forever.603	末日灾祸	Bane of Doom	术士 Warlock	33	14	spell_shadow_auraofdarkness
+forever.686	暗影箭	Shadow Bolt	术士 Warlock	11	5	spell_shadow_shadowbolt
+forever.687	恶魔皮肤	Demon Skin	术士 Warlock	35	4	spell_shadow_ragingscream
+forever.688	召唤小鬼	Summon Imp	术士 Warlock	12	5	spell_shadow_summonimp
+forever.689	吸取生命	Drain Life	术士 Warlock	12	1	spell_shadow_lifedrain02
+forever.691	召唤地狱猎犬	Summon Felhunter	术士 Warlock	12	8	spell_shadow_summonfelhunter
+forever.693	制造灵魂石	Create Soulstone	术士 Warlock	12	4	inv_misc_orb_04
+forever.697	召唤虚空行者	Summon Voidwalker	术士 Warlock	12	6	spell_shadow_summonvoidwalker
+forever.698	召唤仪式	Ritual of Summoning	术士 Warlock	35	10	spell_shadow_twilight
+forever.702	虚弱诅咒	Curse of Weakness	术士 Warlock	11	9	spell_shadow_curseofmannoroth
+forever.704	鲁莽诅咒	Curse of Recklessness	术士 Warlock	11	10	spell_shadow_unholystrength
+forever.706	魔甲术	Demon Armor	术士 Warlock	35	4	spell_shadow_ragingscream
+forever.710	放逐术	Banish	术士 Warlock	11	14	spell_shadow_cripple
+forever.712	召唤魅魔	Summon Succubus	术士 Warlock	12	7	spell_shadow_summonsuccubus
+forever.713	召唤夜魔	Summon Incubus	术士 Warlock	21	14	ability_warlock_incubus
+forever.755	生命通道	Health Funnel	术士 Warlock	34	15	spell_shadow_lifedrain
+forever.980	痛苦灾祸	Bane of Agony	术士 Warlock	11	8	spell_shadow_curseofsargeras
+forever.1098	征服恶魔	Subjugate Demon	术士 Warlock	34	9	spell_shadow_enslavedemon
+forever.1120	吸取灵魂	Drain Soul	术士 Warlock	12	0	spell_shadow_haunting
+forever.1122	地狱火	Inferno	术士 Warlock	35	9	spell_shadow_summoninfernal
+forever.1454	生命分流	Life Tap	术士 Warlock	12	2	spell_shadow_burningspirit
+forever.1714	语言诅咒	Curse of Tongues	术士 Warlock	34	0	spell_shadow_curseoftounges
+forever.1949	地狱烈焰	Hellfire	术士 Warlock	28	8	spell_fire_incinerate
+forever.2362	制造法术石	Create Spellstone	术士 Warlock	25	11	inv_misc_gem_sapphire_01
+forever.5138	吸取法力	Drain Mana	术士 Warlock	8	8	spell_shadow_siphonmana
+forever.5484	恐惧嚎叫	Howl of Terror	术士 Warlock	11	13	spell_shadow_deathscream
+forever.5500	感知恶魔	Sense Demons	术士 Warlock	35	1	spell_shadow_metamorphosis
+forever.5676	灼热之痛	Searing Pain	术士 Warlock	28	10	spell_fire_soulburn
+forever.5697	魔息术	Unending Breath	术士 Warlock	34	3	spell_shadow_demonbreath
+forever.5699	制造治疗石	Create Healthstone	术士 Warlock	12	3	inv_stone_04
+forever.5740	火焰之雨	Rain of Fire	术士 Warlock	35	5	spell_shadow_rainoffire
+forever.5782	恐惧术	Fear	术士 Warlock	11	12	spell_shadow_possession
+forever.6229	防护暗影结界	Shadow Ward	术士 Warlock	33	13	spell_shadow_antishadow
+forever.6353	灵魂之火	Soul Fire	术士 Warlock	3	8	spell_fire_fireball02
+forever.6366	制造火焰石	Create Firestone	术士 Warlock	25	7	inv_misc_gem_bloodstone_02
+forever.6789	死亡缠绕	Death Coil	术士 Warlock	11	15	spell_shadow_deathcoil
+forever.17815	强化献祭	Improved Immolate	术士 Warlock	11	7	spell_fire_immolation
+forever.17954	琥珀风暴	Emberstorm	术士 Warlock	3	7	spell_fire_selfdestruct
+forever.17962	燃烧	Conflagrate	术士 Warlock	2	8	spell_fire_fireball
+forever.18096	天启	Apocalypse	术士 Warlock	28	11	spell_fire_volcano
+forever.18126	强化火焰箭	Improved Firebolt	术士 Warlock	28	6	spell_fire_firebolt
+forever.18130	破坏	Devastation	术士 Warlock	10	11	spell_fire_flameshock
+forever.18179	强化虚弱诅咒	Improved Curse of Weakness	术士 Warlock	11	9	spell_shadow_curseofmannoroth
+forever.18310	强化疲劳诅咒	Improved Curse of Exhaustion	术士 Warlock	34	13	spell_shadow_grimward
+forever.18540	末日仪式	Ritual of Doom	术士 Warlock	33	12	spell_shadow_antimagicshell
+forever.18692	强化治疗石	Improved Healthstone	术士 Warlock	12	3	inv_stone_04
+forever.18767	强化火焰石	Improved Firestone	术士 Warlock	23	0	inv_ammo_firetar
+forever.18774	强化法术石	Improved Spellstone	术士 Warlock	25	11	inv_misc_gem_sapphire_01
+forever.18821	强化征服恶魔	Improved Subjugate Demon	术士 Warlock	34	9	spell_shadow_enslavedemon
+forever.18867	暗影灼烧	Shadowburn	术士 Warlock	12	10	spell_shadow_scourgebuild
+forever.18879	生命虹吸	Siphon Life	术士 Warlock	35	6	spell_shadow_requiem
+forever.403619	邪甲术	Fel Armor	术士 Warlock	34	10	spell_shadow_felarmour
+forever.403629	混乱之箭	Chaos Bolt	术士 Warlock	21	9	ability_warlock_chaosbolt
+forever.403789	恶魔变形	Metamorphosis	术士 Warlock	34	4	spell_shadow_demonform
+forever.403828	威吓	Menace	术士 Warlock	35	8	spell_shadow_soulleech_3
+forever.403835	暗影顺劈	Shadow Cleave	术士 Warlock	24	2	inv_mace_1h_stratholme_d_02
+forever.403919	铭刻手套 - 鬼影缠身	Engrave Gloves - Haunt	术士 Warlock	24	13	inv_misc_desecrated_leatherglove
+forever.403920	铭刻披风 - 灵魂虹吸	Engrave Cloak - Soul Siphon	术士 Warlock	24	12	inv_misc_desecrated_leatherchest
+forever.403925	铭刻手套 - 混乱之箭	Engrave Gloves - Chaos Bolt	术士 Warlock	24	13	inv_misc_desecrated_leatherglove
+forever.403932	铭刻胸甲 - 引导大师	Engrave Chest - Master Channeler	术士 Warlock	24	12	inv_misc_desecrated_leatherchest
+forever.403936	铭刻手套 - 暗影箭雨	Engrave Gloves - Shadow Bolt Volley	术士 Warlock	24	13	inv_misc_desecrated_leatherglove
+forever.403937	铭刻胸甲 - 火焰之湖	Engrave Chest - Lake of Fire	术士 Warlock	24	12	inv_misc_desecrated_leatherchest
+forever.403938	铭刻手套 - 恶魔变形	Engrave Gloves - Metamorphosis	术士 Warlock	24	13	inv_misc_desecrated_leatherglove
+forever.412783	恶魔变形：恶魔冲锋	Metamorphosis : Demon Charge	术士 Warlock	15	15	inv_misc_rune_06
+forever.412784	恶魔变形：恶魔嚎叫	Metamorphosis : Demonic Howl	术士 Warlock	15	15	inv_misc_rune_06
+forever.412788	恶魔冲锋	Demon Charge	术士 Warlock	21	1	ability_rogue_quickrecovery
+forever.412789	恶魔嚎叫	Demonic Howl	术士 Warlock	6	2	ability_bullrush
+forever.412798	堕落之舞	Dance of the Wicked	术士 Warlock	21	12	ability_warlock_eradication
+forever.416008	铭刻裤子 - 持久痛苦	Engrave Pants - Everlasting Affliction	术士 Warlock	24	15	inv_misc_desecrated_leatherpants
+forever.416009	铭刻胸甲 - 恶魔战术	Engrave Chest - Demonic Tactics	术士 Warlock	24	12	inv_misc_desecrated_leatherchest
+forever.416014	铭刻靴子 - 恶魔知识	Engrave Boots - Demonic Knowledge	术士 Warlock	24	11	inv_misc_desecrated_leatherboots
+forever.416015	铭刻护腕 - 烧尽	Engrave Bracers - Incinerate	术士 Warlock	24	15	inv_misc_desecrated_leatherpants
+forever.416017	铭刻靴子 - 堕落之舞	Engrave Boots - Dance of the Wicked	术士 Warlock	24	11	inv_misc_desecrated_leatherboots
+forever.425463	恶魔优雅	Demonic Grace	术士 Warlock	21	10	ability_warlock_demonicpower
+forever.425476	铭刻裤子 - 恶魔契约	Engrave Pants - Demonic Pact	术士 Warlock	24	15	inv_misc_desecrated_leatherpants
+forever.425477	铭刻裤子 - 恶魔优雅	Engrave Pants - Demonic Grace	术士 Warlock	24	15	inv_misc_desecrated_leatherpants
+forever.426195	复仇	Vengeance	术士 Warlock	21	13	ability_warlock_improveddemonictactics
+forever.426241	祈告	Invocation	术士 Warlock	33	15	spell_shadow_corpseexplode
+forever.426301	协同魔典	Grimoire of Synergy	术士 Warlock	24	4	inv_misc_book_06
+forever.426320	暗影烈焰	Shadowflame	术士 Warlock	21	15	ability_warlock_shadowflame
+forever.426443	铭刻腰带 - 祈告	Engrave Belt - Invocation	术士 Warlock	24	10	inv_misc_desecrated_leatherbelt
+forever.426445	铭刻腰带 - 协同魔典	Engrave Belt - Grimoire of Synergy	术士 Warlock	24	10	inv_misc_desecrated_leatherbelt
+forever.426452	铭刻腰带 - 影与焰	Engrave Belt - Shadow and Flame	术士 Warlock	24	10	inv_misc_desecrated_leatherbelt
+forever.426467	铭刻靴子 - 暗影烈焰	Engrave Boots - Shadowflame	术士 Warlock	24	11	inv_misc_desecrated_leatherboots
+forever.426470	铭刻头盔 - 复仇	Engrave Helm - Vengeance	术士 Warlock	24	14	inv_misc_desecrated_leatherhelm
+forever.431743	铭刻头盔 - 恶疾	Engrave Helm - Pandemic	术士 Warlock	24	14	inv_misc_desecrated_leatherhelm
+forever.431745	铭刻头盔 - 爆燃	Engrave Helm - Backdraft	术士 Warlock	24	14	inv_misc_desecrated_leatherhelm
+forever.431747	铭刻护腕 - 痛苦无常	Engrave Bracers - Unstable Affliction	术士 Warlock	24	8	inv_misc_desecrated_clothbracer
+forever.431756	铭刻护腕 - 召唤恶魔卫士	Engrave Bracers - Summon Felguard	术士 Warlock	24	8	inv_misc_desecrated_clothbracer
+forever.431758	铭刻护腕 - 献祭光环	Engrave Bracers - Immolation Aura	术士 Warlock	24	8	inv_misc_desecrated_clothbracer
+forever.437169	召唤传送门	Portal of Summoning	术士 Warlock	26	3	inv_misc_rune_10
+forever.440892	元素诅咒	Curse of the Elements	术士 Warlock	36	2	warlock_curse_shadow
+forever.440922	铭刻靴子 - 屠戮	Engrave Boots - Decimation	术士 Warlock	24	11	inv_misc_desecrated_leatherboots
+forever.440924	铭刻披风 - 混沌标记	Engrave Cloak - Mark of Chaos	术士 Warlock	24	5	inv_misc_cape_20
+forever.440926	铭刻披风 - 地狱火护甲	Engrave Cloak - Infernal Armor	术士 Warlock	24	5	inv_misc_cape_20
+forever.445459	探险小鬼	Explorer Imp	术士 Warlock	21	11	ability_warlock_empoweredimp
+forever.1293812	烧尽	Incinerate	术士 Warlock	28	3	spell_fire_burnout
+forever.71	防御姿态	Defensive Stance	战士 Warrior	22	3	ability_warrior_defensivestance
+forever.72	盾击	Shield Bash	战士 Warrior	6	14	ability_warrior_shieldbash
+forever.78	英勇打击	Heroic Strike	战士 Warrior	20	14	ability_rogue_ambush
+forever.100	冲锋	Charge	战士 Warrior	6	10	ability_warrior_charge
+forever.355	嘲讽	Taunt	战士 Warrior	6	3	spell_nature_reincarnation
+forever.676	缴械	Disarm	战士 Warrior	22	5	ability_warrior_disarm
+forever.694	惩戒痛击	Mocking Blow	战士 Warrior	10	0	ability_warrior_punishingblow
+forever.772	撕裂	Rend	战士 Warrior	6	11	ability_gouge
+forever.845	顺劈斩	Cleave	战士 Warrior	22	0	ability_warrior_cleave
+forever.871	盾墙	Shield Wall	战士 Warrior	6	15	ability_warrior_shieldwall
+forever.1160	挫志怒吼	Demoralizing Shout	战士 Warrior	7	8	ability_warrior_warcry
+forever.1161	挑战怒吼	Challenging Shout	战士 Warrior	6	2	ability_bullrush
+forever.1464	猛击	Slam	战士 Warrior	22	2	ability_warrior_decisivestrike
+forever.1680	旋风斩	Whirlwind	战士 Warrior	10	1	ability_whirlwind
+forever.1715	断筋	Hamstring	战士 Warrior	6	12	ability_shockwave
+forever.1719	鲁莽	Recklessness	战士 Warrior	17	1	ability_criticalstrike
+forever.2457	战斗姿态	Battle Stance	战士 Warrior	22	6	ability_warrior_offensivestance
+forever.2458	狂暴姿态	Berserker Stance	战士 Warrior	20	11	ability_racial_avatar
+forever.2565	盾牌格挡	Shield Block	战士 Warrior	7	0	ability_defend
+forever.2687	血性狂暴	Bloodrage	战士 Warrior	7	11	ability_racial_bloodrage
+forever.5242	战斗怒吼	Battle Shout	战士 Warrior	7	7	ability_warrior_battleshout
+forever.5246	破胆怒吼	Intimidating Shout	战士 Warrior	7	12	ability_golemthunderclap
+forever.5308	斩杀	Execute	战士 Warrior	7	2	inv_sword_48
+forever.6343	雷霆一击	Thunder Clap	战士 Warrior	7	6	spell_nature_thunderclap
+forever.6552	拳击	Pummel	战士 Warrior	6	13	inv_gauntlets_04
+forever.6572	复仇	Revenge	战士 Warrior	22	8	ability_warrior_revenge
+forever.7384	压制	Overpower	战士 Warrior	7	1	ability_meleedamage
+forever.7386	破甲攻击	Sunder Armor	战士 Warrior	22	11	ability_warrior_sunder
+forever.12281	武器大师	Weaponmaster	战士 Warrior	26	12	inv_sword_27
+forever.12284	武器大师	Weaponmaster	战士 Warrior	24	1	inv_mace_01
+forever.12288	强化拳击	Improved Pummel	战士 Warrior	6	13	inv_gauntlets_04
+forever.12299	坚韧	Toughness	战士 Warrior	29	13	spell_holy_devotion
+forever.12302	强化嘲讽	Improved Taunt	战士 Warrior	6	3	spell_nature_reincarnation
+forever.12307	强化盾牌格挡	Improved Shield Block	战士 Warrior	7	0	ability_defend
+forever.12318	强化战斗怒吼	Improved Battle Shout	战士 Warrior	7	7	ability_warrior_battleshout
+forever.12324	强化挫志怒吼	Improved Demoralizing Shout	战士 Warrior	7	8	ability_warrior_warcry
+forever.12329	强化顺劈斩	Improved Cleave	战士 Warrior	22	0	ability_warrior_cleave
+forever.12700	武器大师	Weaponmaster	战士 Warrior	23	2	inv_axe_06
+forever.12963	强化压制	Improved Overpower	战士 Warrior	26	9	inv_sword_05
+forever.18499	狂暴之怒	Berserker Rage	战士 Warrior	31	11	spell_nature_ancestralguardian
+forever.20230	反击风暴	Retaliation	战士 Warrior	7	10	ability_warrior_challange
+forever.20252	拦截	Intercept	战士 Warrior	7	13	ability_rogue_sprint
+forever.21551	致死打击	Mortal Strike	战士 Warrior	7	3	ability_warrior_savageblow
+forever.23892	嗜血	Bloodthirst	战士 Warrior	7	4	spell_nature_bloodlust
+forever.23923	盾牌猛击	Shield Slam	战士 Warrior	7	5	inv_shield_05
+forever.402911	怒击	Raging Blow	战士 Warrior	19	9	ability_hunter_swiftstrike
+forever.402913	狂怒回复	Enraged Regeneration	战士 Warrior	18	12	ability_hunter_harass
+forever.402927	乘胜追击	Victory Rush	战士 Warrior	22	4	ability_warrior_devastate
+forever.403196	毁灭打击	Devastate	战士 Warrior	26	10	inv_sword_11
+forever.403215	命令怒吼	Commanding Shout	战士 Warrior	22	7	ability_warrior_rallyingcry
+forever.403228	肉钩	Meathook	战士 Warrior	23	4	inv_belt_18
+forever.403467	铭刻靴子 - 狂怒回复	Engrave Boots - Enraged Regeneration	战士 Warrior	24	11	inv_misc_desecrated_leatherboots
+forever.403470	铭刻手套 - 乘胜追击	Engrave Gloves - Victory Rush	战士 Warrior	24	13	inv_misc_desecrated_leatherglove
+forever.403472	铭刻靴子 - 援护	Engrave Boots - Intervene	战士 Warrior	24	11	inv_misc_desecrated_leatherboots
+forever.403474	铭刻胸甲 - 血之狂暴	Engrave Chest - Blood Frenzy	战士 Warrior	24	12	inv_misc_desecrated_leatherchest
+forever.403475	铭刻手套 - 毁灭打击	Engrave Gloves - Devastate	战士 Warrior	24	13	inv_misc_desecrated_leatherglove
+forever.403476	铭刻裤子 - 狂怒雷霆	Engrave Pants - Furious Thunder	战士 Warrior	24	15	inv_misc_desecrated_leatherpants
+forever.403480	铭刻胸甲 - 狂热鞭笞	Engrave Chest - Flagellation	战士 Warrior	23	5	inv_chest_cloth_45
+forever.403489	铭刻头盔 - 无尽怒气	Engrave Helm - Endless Rage	战士 Warrior	24	11	inv_misc_desecrated_leatherboots
+forever.409163	铭刻腰带 - 怒火聚焦	Engrave Belt - Focused Rage	战士 Warrior	24	10	inv_misc_desecrated_leatherbelt
+forever.416002	铭刻靴子 - 角斗姿态	Engrave Boots - Gladiator Stance	战士 Warrior	24	10	inv_misc_desecrated_leatherbelt
+forever.416003	铭刻手套 - 鲁莽怒火	Engrave Gloves - Single-Minded Fury	战士 Warrior	24	13	inv_misc_desecrated_leatherglove
+forever.416004	铭刻腰带 - 血涌	Engrave Belt - Blood Surge	战士 Warrior	24	10	inv_misc_desecrated_leatherbelt
+forever.416005	铭刻腰带 - 精准猛击	Engrave Belt - Precise Timing	战士 Warrior	24	10	inv_misc_desecrated_leatherbelt
+forever.425443	铭刻手套 - 迅捷打击	Engrave Gloves - Quick Strike	战士 Warrior	24	13	inv_misc_desecrated_leatherglove
+forever.425444	铭刻胸甲 - 怒击	Engrave Chest - Raging Blow	战士 Warrior	24	12	inv_misc_desecrated_leatherchest
+forever.425445	铭刻胸甲 - 战神	Engrave Chest - Warbringer	战士 Warrior	24	12	inv_misc_desecrated_leatherchest
+forever.425446	铭刻裤子 - 噬心狂怒	Engrave Pants - Consumed by Rage	战士 Warrior	24	15	inv_misc_desecrated_leatherpants
+forever.425447	铭刻裤子 - 狂乱攻击	Engrave Pants - Frenzied Assault	战士 Warrior	24	15	inv_misc_desecrated_leatherpants
+forever.426490	集结呐喊	Rallying Cry	战士 Warrior	22	1	ability_warrior_commandingshout
+forever.426491	铭刻靴子 - 集结呐喊	Engrave Boots - Rallying Cry	战士 Warrior	24	11	inv_misc_desecrated_leatherboots
+forever.427076	铭刻头盔 - 血之气息	Engrave Helm - Taste for Blood	战士 Warrior	24	14	inv_misc_desecrated_leatherhelm
+forever.427078	铭刻头盔 - 警戒	Engrave Helm - Vigilance	战士 Warrior	24	14	inv_misc_desecrated_leatherhelm
+forever.427080	铭刻头盔 - 盾牌精通	Engrave Helm - Shield Mastery	战士 Warrior	24	14	inv_misc_desecrated_leatherhelm
+forever.427081	铭刻护腕 - 暴怒	Engrave Bracers - Rampage	战士 Warrior	24	8	inv_misc_desecrated_clothbracer
+forever.427082	铭刻护腕 - 剑盾猛攻	Engrave Bracers - Sword and Board	战士 Warrior	24	8	inv_misc_desecrated_clothbracer
+forever.427084	铭刻护腕 - 破坏能手	Engrave Bracers - Wrecking Crew	战士 Warrior	24	8	inv_misc_desecrated_clothbracer
+forever.429765	迅捷打击	Quick Strike	战士 Warrior	23	1	inv_axe_03
+forever.440488	震荡波	Shockwave	战士 Warrior	22	10	ability_warrior_shockwave
+forever.440492	铭刻披风 - 新鲜血肉	Engrave Cloak - Fresh Meat	战士 Warrior	24	5	inv_misc_cape_20
+forever.440494	铭刻披风 - 猝死	Engrave Cloak - Sudden Death	战士 Warrior	24	5	inv_misc_cape_20
+forever.440496	铭刻披风 - 震荡波	Engrave Cloak - Shockwave	战士 Warrior	24	5	inv_misc_cape_20
+forever.461475	艾泽拉斯之勇	Valor of Azeroth	战士 Warrior	1	6	ability_warrior_innerrage
+forever.1310185	战术掌握	Tactical Mastery	战士 Warrior	3	13	spell_nature_enchantarmor
+forever.131	水下呼吸	Water Breathing	萨满 Shaman	34	3	spell_shadow_demonbreath
+forever.324	闪电之盾	Lightning Shield	萨满 Shaman	0	14	spell_nature_lightningshield
+forever.331	治疗波	Healing Wave	萨满 Shaman	12	13	spell_nature_magicimmunity
+forever.370	净化术	Purge	萨满 Shaman	3	11	spell_nature_purge
+forever.403	闪电箭	Lightning Bolt	萨满 Shaman	3	12	spell_nature_lightning
+forever.421	闪电链	Chain Lightning	萨满 Shaman	31	13	spell_nature_chainlightning
+forever.546	水上行走	Water Walking	萨满 Shaman	8	9	spell_frost_windwalkon
+forever.556	星界传送	Astral Recall	萨满 Shaman	31	12	spell_nature_astralrecal
+forever.1064	治疗链	Chain Heal	萨满 Shaman	12	15	spell_nature_healingwavegreater
+forever.2008	先祖之魂	Ancestral Spirit	萨满 Shaman	33	1	spell_nature_regenerate
+forever.2484	地缚图腾	Earthbind Totem	萨满 Shaman	33	9	spell_nature_strengthofearthtotem02
+forever.2645	幽魂之狼	Ghost Wolf	萨满 Shaman	13	0	spell_nature_spiritwolf
+forever.2870	祛病术	Cure Disease	萨满 Shaman	33	2	spell_nature_removedisease
+forever.3599	灼热图腾	Searing Totem	萨满 Shaman	13	1	spell_fire_searingtotem
+forever.5394	治疗之泉图腾	Healing Stream Totem	萨满 Shaman	13	2	inv_spear_04
+forever.5675	法力之泉图腾	Mana Spring Totem	萨满 Shaman	13	3	spell_nature_manaregentotem
+forever.5730	石爪图腾	Stoneclaw Totem	萨满 Shaman	6	1	spell_nature_stoneclawtotem
+forever.6196	视界术	Far Sight	萨满 Shaman	32	4	spell_nature_farsight
+forever.6495	岗哨图腾	Sentry Totem	萨满 Shaman	3	5	spell_nature_removecurse
+forever.8004	次级治疗波	Lesser Healing Wave	萨满 Shaman	12	14	spell_nature_healingwavelesser
+forever.8017	石化武器	Rockbiter Weapon	萨满 Shaman	33	4	spell_nature_rockbiter
+forever.8024	火舌武器	Flametongue Weapon	萨满 Shaman	28	7	spell_fire_flametounge
+forever.8033	冰封武器	Frostbrand Weapon	萨满 Shaman	29	1	spell_frost_frostbrand
+forever.8042	地震术	Earth Shock	萨满 Shaman	12	11	spell_nature_earthshock
+forever.8050	烈焰震击	Flame Shock	萨满 Shaman	10	11	spell_fire_flameshock
+forever.8056	冰霜震击	Frost Shock	萨满 Shaman	12	12	spell_frost_frostshock
+forever.8071	石肤图腾	Stoneskin Totem	萨满 Shaman	33	8	spell_nature_stoneskintotem
+forever.8075	大地之力图腾	Strength of Earth Totem	萨满 Shaman	32	3	spell_nature_earthbindtotem
+forever.8143	战栗图腾	Tremor Totem	萨满 Shaman	13	6	spell_nature_tremortotem
+forever.8166	清毒图腾	Poison Cleansing Totem	萨满 Shaman	32	13	spell_nature_poisoncleansingtotem
+forever.8170	祛病图腾	Disease Cleansing Totem	萨满 Shaman	32	0	spell_nature_diseasecleansingtotem
+forever.8177	根基图腾	Grounding Totem	萨满 Shaman	13	5	spell_nature_groundingtotem
+forever.8181	抗寒图腾	Frost Resistance Totem	萨满 Shaman	29	5	spell_frostresistancetotem_01
+forever.8184	抗火图腾	Fire Resistance Totem	萨满 Shaman	28	13	spell_fireresistancetotem_01
+forever.8190	熔岩图腾	Magma Totem	萨满 Shaman	3	7	spell_fire_selfdestruct
+forever.8227	火舌图腾	Flametongue Totem	萨满 Shaman	32	5	spell_nature_guardianward
+forever.8232	风怒武器	Windfury Weapon	萨满 Shaman	31	15	spell_nature_cyclone
+forever.8512	风怒图腾	Windfury Totem	萨满 Shaman	13	4	spell_nature_windfury
+forever.8835	风之优雅图腾	Grace of Air Totem	萨满 Shaman	32	7	spell_nature_invisibilitytotem
+forever.10595	自然抗性图腾	Nature Resistance Totem	萨满 Shaman	32	9	spell_nature_natureresistancetotem
+forever.15107	风墙图腾	Windwall Totem	萨满 Shaman	32	2	spell_nature_earthbind
+forever.16180	自然指引	Nature's Guidance	萨满 Shaman	10	6	spell_frost_stun
+forever.16259	强化图腾	Enhancing Totems	萨满 Shaman	32	3	spell_nature_earthbindtotem
+forever.16269	双手斧和锤	Two-Handed Axes and Maces	萨满 Shaman	23	3	inv_axe_10
+forever.16579	闪电掌握	Lightning Mastery	萨满 Shaman	31	8	spell_lightning_lightningbolt01
+forever.17354	法力之潮图腾	Mana Tide Totem	萨满 Shaman	29	4	spell_frost_summonwaterelemental
+forever.20608	复生	Reincarnation	萨满 Shaman	6	3	spell_nature_reincarnation
+forever.29082	武器掌握	Weapon Mastery	萨满 Shaman	19	9	ability_hunter_swiftstrike
+forever.29189	治疗之赐	Healing Grace	萨满 Shaman	4	10	spell_nature_healingtouch
+forever.29192	强化武器图腾	Improved Weapon Totems	萨满 Shaman	28	4	spell_fire_enchantweapon
+forever.36936	收回图腾	Totemic Recall	萨满 Shaman	36	0	spell_shaman_totemrecall
+forever.66842	元素的召唤	Call of the Elements	萨满 Shaman	35	12	spell_shaman_dropall_01
+forever.66843	先祖的召唤	Call of the Ancestors	萨满 Shaman	35	13	spell_shaman_dropall_02
+forever.66844	灵魂的召唤	Call of the Spirits	萨满 Shaman	35	14	spell_shaman_dropall_03
+forever.408341	火焰新星	Fire Nova	萨满 Shaman	1	4	spell_fire_sealoffire
+forever.408507	熔岩猛击	Lava Lash	萨满 Shaman	21	3	ability_shaman_lavalash
+forever.408514	大地之盾	Earth Shield	萨满 Shaman	33	5	spell_nature_skinofearth
+forever.408696	头狼之魂	Spirit of the Alpha	萨满 Shaman	19	6	ability_hunter_pet_wolf
+forever.409324	先祖指引	Ancestral Guidance	萨满 Shaman	17	11	ability_druid_lunarguidance
+forever.410093	铭刻腰带 - 火焰新星	Engrave Belt - Fire Nova	萨满 Shaman	24	10	inv_misc_desecrated_leatherbelt
+forever.410094	铭刻胸甲 - 过载	Engrave Chest - Overload	萨满 Shaman	24	12	inv_misc_desecrated_leatherchest
+forever.410095	铭刻手套 - 熔岩爆裂	Engrave Gloves - Lava Burst	萨满 Shaman	24	13	inv_misc_desecrated_leatherglove
+forever.410096	铭刻胸甲 - 双武器专精	Engrave Chest - Dual Wield Specialization	萨满 Shaman	23	5	inv_chest_cloth_45
+forever.410097	铭刻手套 - 水之护盾	Engrave Gloves - Water Shield	萨满 Shaman	24	13	inv_misc_desecrated_leatherglove
+forever.410098	铭刻胸甲 - 盾牌精通	Engrave Chest - Shield Mastery	萨满 Shaman	23	5	inv_chest_cloth_45
+forever.410099	铭刻裤子 - 先祖指引	Engrave Pants - Ancestral Guidance	萨满 Shaman	24	15	inv_misc_desecrated_leatherpants
+forever.410100	铭刻腰带 - 漩涡武器	Engrave Belt - Maelstrom Weapon	萨满 Shaman	24	10	inv_misc_desecrated_leatherbelt
+forever.410101	铭刻裤子 - 大地之盾	Engrave Pants - Earth Shield	萨满 Shaman	24	15	inv_misc_desecrated_leatherpants
+forever.410103	铭刻靴子 - 头狼之魂	Engrave Boots - Spirit of the Alpha	萨满 Shaman	24	11	inv_misc_desecrated_leatherboots
+forever.410104	铭刻手套 - 熔岩猛击	Engrave Gloves - Lava Lash	萨满 Shaman	24	13	inv_misc_desecrated_leatherglove
+forever.410105	铭刻护腕 - 激流	Engrave Bracers - Riptide	萨满 Shaman	24	8	inv_misc_desecrated_clothbracer
+forever.410107	铭刻裤子 - 土之道	Engrave Pants - Way of Earth	萨满 Shaman	26	5	inv_pants_cloth_02
+forever.415236	治疗之雨	Healing Rain	萨满 Shaman	4	12	spell_nature_tranquility
+forever.416054	铭刻腰带 - 能量涌动	Engrave Belt - Power Surge	萨满 Shaman	24	10	inv_misc_desecrated_leatherbelt
+forever.416055	铭刻头盔 - 聪慧	Engrave Helm - Mental Dexterity	萨满 Shaman	24	14	inv_misc_desecrated_leatherhelm
+forever.416057	铭刻胸甲 - 治疗之雨	Engrave Chest - Healing Rain	萨满 Shaman	24	12	inv_misc_desecrated_leatherchest
+forever.416062	铭刻披风 - 连贯链条	Engrave Cloak - Coherence	萨满 Shaman	24	6	inv_misc_cape_21
+forever.416066	铭刻头盔 - 燃烧	Engrave Helm - Burn	萨满 Shaman	24	14	inv_misc_desecrated_leatherhelm
+forever.425339	熔火爆裂	Molten Blast	萨满 Shaman	35	15	spell_shaman_lavaflow
+forever.425343	铭刻裤子 - 强效幽魂之狼	Engrave Pants - Greater Ghost Wolf	萨满 Shaman	24	15	inv_misc_desecrated_leatherpants
+forever.425344	铭刻手套 - 熔火爆裂	Engrave Gloves - Molten Blast	萨满 Shaman	24	13	inv_misc_desecrated_leatherglove
+forever.425874	诱饵图腾	Decoy Totem	萨满 Shaman	32	12	spell_nature_nullward
+forever.425882	铭刻靴子 - 诱饵图腾	Engrave Boots - Decoy Totem	萨满 Shaman	24	11	inv_misc_desecrated_leatherboots
+forever.425883	铭刻靴子 - 先祖复苏	Engrave Boots - Ancestral Awakening	萨满 Shaman	24	11	inv_misc_desecrated_leatherboots
+forever.432234	铭刻头盔 - 潮汐奔涌	Engrave Helm - Tidal Waves	萨满 Shaman	24	14	inv_misc_desecrated_leatherhelm
+forever.432236	铭刻护腕 - 滚雷	Engrave Bracers - Rolling Thunder	萨满 Shaman	24	8	inv_misc_desecrated_clothbracer
+forever.432238	铭刻护腕 - 静电震击	Engrave Bracers - Static Shock	萨满 Shaman	24	8	inv_misc_desecrated_clothbracer
+forever.432241	铭刻护腕 - 能量超载	Engrave Bracers - Overcharged	萨满 Shaman	24	8	inv_misc_desecrated_clothbracer
+forever.436368	铭刻胸甲 - 双手精通	Engrave Chest - Two-Handed Mastery	萨满 Shaman	23	5	inv_chest_cloth_45
+forever.437009	图腾呼唤	Totemic Call	萨满 Shaman	21	4	ability_shaman_totemrelocation
+forever.440630	铭刻披风 - 野性狼魂	Engrave Cloak - Feral Spirit	萨满 Shaman	24	5	inv_misc_cape_20
+forever.440634	铭刻披风 - 风火雷电	Engrave Cloak - Storm, Earth, and Fire	萨满 Shaman	24	5	inv_misc_cape_20
+forever.1239242	激流	Riptide	萨满 Shaman	33	3	spell_nature_riptide

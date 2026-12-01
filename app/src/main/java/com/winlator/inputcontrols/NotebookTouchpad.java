@@ -14,6 +14,9 @@ final class NotebookTouchpad {
     private final float scrollStep;
     private final int tapSlop;
     private float lastX, lastY, wheelY, wheelStartX, wheelStartY, wheelRemainder;
+    private float moveStartX, moveStartY, remainderX, remainderY;
+    private boolean tapCandidate;
+    private long downTime;
     private boolean wheelDragged;
 
     NotebookTouchpad(InputControlsView view) {
@@ -44,10 +47,19 @@ final class NotebookTouchpad {
     boolean down(Rect r, int id, float x, float y) {
         if (!r.contains((int)x, (int)y)) return false;
         int part = x >= wheelLeft(r) ? WHEEL : y < buttonTop(r) ? MOVE : x < buttonCenter(r) ? LEFT : RIGHT;
+        boolean alone = true;
+        for (int finger : fingers) if (finger != -1) alone = false;
+        if (!alone) tapCandidate = false;
         if (fingers[part] != -1) return true;
         fingers[part] = id;
         if (part == LEFT || part == RIGHT) setButton(part, true);
-        if (part == MOVE) { lastX = x; lastY = y; }
+        if (part == MOVE) {
+            moveStartX = lastX = x;
+            moveStartY = lastY = y;
+            remainderX = remainderY = 0;
+            tapCandidate = alone;
+            downTime = android.os.SystemClock.uptimeMillis();
+        }
         if (part == WHEEL) {
             wheelY = wheelStartY = y;
             wheelStartX = x;
@@ -57,9 +69,16 @@ final class NotebookTouchpad {
         return true;
     }
 
-    boolean move(int id, float x, float y) {
+    boolean move(int id, float x, float y, float sensitivity) {
         if (fingers[MOVE] == id) {
-            view.getTouchpadView().movePointerFromLookThrough(x - lastX, y - lastY);
+            if (tapCandidate && Math.hypot(x - moveStartX, y - moveStartY) <= tapSlop) return true;
+            tapCandidate = false;
+            remainderX += (x - lastX) * sensitivity;
+            remainderY += (y - lastY) * sensitivity;
+            int dx = (int)remainderX, dy = (int)remainderY;
+            if (dx != 0 || dy != 0) view.getTouchpadView().movePointerFromLookThrough(dx, dy);
+            remainderX -= dx;
+            remainderY -= dy;
             lastX = x; lastY = y;
             return true;
         }
@@ -71,7 +90,7 @@ final class NotebookTouchpad {
             wheelRemainder -= ticks * scrollStep;
             if (ticks != 0) {
                 wheelDragged = true;
-                view.getTouchpadView().sendWheelTicks(ticks);
+                view.getTouchpadView().sendSwipeWheelTicks(ticks);
             }
             return true;
         }
@@ -83,10 +102,26 @@ final class NotebookTouchpad {
             if (fingers[part] != id) continue;
             fingers[part] = -1;
             if (part == LEFT || part == RIGHT) setButton(part, false);
+            if (part == MOVE && tapCandidate &&
+                    android.os.SystemClock.uptimeMillis() - downTime < ViewConfiguration.getLongPressTimeout()) {
+                setButton(LEFT, true);
+                setButton(LEFT, false);
+            }
             if (part == WHEEL && !wheelDragged) {
                 view.getTouchpadView().sendMouseButton(Pointer.Button.BUTTON_MIDDLE, true);
                 view.getTouchpadView().sendMouseButton(Pointer.Button.BUTTON_MIDDLE, false);
             }
+            return true;
+        }
+        return false;
+    }
+
+    boolean cancelPointer(int id) {
+        for (int part = 0; part < fingers.length; part++) {
+            if (fingers[part] != id) continue;
+            if (part == LEFT || part == RIGHT) setButton(part, false);
+            fingers[part] = -1;
+            tapCandidate = false;
             return true;
         }
         return false;

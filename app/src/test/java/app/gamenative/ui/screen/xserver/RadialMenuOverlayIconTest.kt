@@ -40,7 +40,11 @@ class RadialMenuOverlayIconTest {
         for (style in RadialMenu.Style.values()) {
             menu.style = style
             val text = render("")
-            assertFalse(style.name, text.sameAs(render("spell_holy_sealofmight")))
+            val iconOnly = render("spell_holy_sealofmight")
+            assertFalse(style.name, text.sameAs(iconOnly))
+            menu.showIconLabels = true
+            assertFalse(style.name, iconOnly.sameAs(render("spell_holy_sealofmight")))
+            menu.showIconLabels = false
             assertTrue(style.name, text.sameAs(render("missing_icon")))
             assertTrue(style.name, text.sameAs(render("")))
         }

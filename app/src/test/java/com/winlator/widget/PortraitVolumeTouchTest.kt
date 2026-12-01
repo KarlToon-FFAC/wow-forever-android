@@ -49,12 +49,22 @@ class PortraitVolumeTouchTest {
         view.setVolumeTouchLayer(ControlLayer.B)
         touch(MotionEvent.ACTION_DOWN, 200f)
         touch(MotionEvent.ACTION_MOVE, 200f - step * 1.5f)
+        verify(exactly = 1) { server.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_DOWN) }
         touch(MotionEvent.ACTION_MOVE, 200f - step * 2.5f)
         touch(MotionEvent.ACTION_UP, 200f)
         verify(exactly = 2) { server.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_UP) }
         verify(exactly = 2) { server.injectPointerButtonRelease(Pointer.Button.BUTTON_SCROLL_DOWN) }
         verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
         verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT) }
+    }
+
+    @Test fun threeFingerWheelCanUseTheOriginalDirection() {
+        view.setSwipeWheelReversed(false)
+        view.sendWheelAt(50f, 50f, -1)
+        verify(exactly = 1) { server.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_DOWN) }
+        view.setSwipeWheelReversed(true)
+        view.sendWheelAt(50f, 50f, -1)
+        verify(exactly = 1) { server.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_UP) }
     }
 
     @Test fun hiddenLayoutCanTapHudAndOverrideItWithTheVolumeKey() {

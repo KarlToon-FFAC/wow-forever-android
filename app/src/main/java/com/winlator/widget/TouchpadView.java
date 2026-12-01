@@ -78,12 +78,16 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         hudTouchStream = false;
     }
 
+    private boolean swipeWheelReversed = true;
+    public void setSwipeWheelReversed(boolean reversed) { swipeWheelReversed = reversed; }
+    public void sendSwipeWheelTicks(int ticks) { sendWheelTicks(swipeWheelReversed ? -ticks : ticks); }
+
     public void sendWheelAt(float x, float y, int ticks) {
         if (!xServer.isRelativeMouseMovement()) {
             float[] point = XForm.transformPoint(xform, x, y);
             xServer.injectPointerMove((int)point[0], (int)point[1]);
         }
-        sendWheelTicks(ticks);
+        sendSwipeWheelTicks(ticks);
     }
     private Runnable delayedPress;
     private String delayedPressAction;
@@ -443,7 +447,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             if (volumeTouchLayer == ControlLayer.B) {
                 int ticks = (int)((volumeScrollY - y) / volumeWheelStep);
                 volumeScrollY -= ticks * volumeWheelStep;
-                sendWheelTicks(ticks);
+                sendSwipeWheelTicks(ticks);
             } else {
                 volumeTapMoved |= Math.hypot(x - volumeStartX, y - volumeStartY) > volumeTapSlop;
                 if (action == MotionEvent.ACTION_UP && !volumeTapMoved) {
@@ -2180,17 +2184,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 if (currDistance < MAX_TWO_FINGERS_SCROLL_DISTANCE) {
                     float f = this.scrollAccumY + (((finger1.y + finger2.y) * 0.5f) - ((finger1.lastY + finger2.lastY) * 0.5f));
                     this.scrollAccumY = f;
-                    if (f < -100.0f) {
-                        XServer xServer = this.xServer;
-                        Pointer.Button button = Pointer.Button.BUTTON_SCROLL_DOWN;
-                        xServer.injectPointerButtonPress(button);
-                        this.xServer.injectPointerButtonRelease(button);
-                        this.scrollAccumY = 0.0f;
-                    } else if (f > 100.0f) {
-                        XServer xServer2 = this.xServer;
-                        Pointer.Button button2 = Pointer.Button.BUTTON_SCROLL_UP;
-                        xServer2.injectPointerButtonPress(button2);
-                        this.xServer.injectPointerButtonRelease(button2);
+                    if (Math.abs(f) > 100.0f) {
+                        sendSwipeWheelTicks(f > 0 ? -1 : 1);
                         this.scrollAccumY = 0.0f;
                     }
                     scrolling = true;

@@ -88,6 +88,8 @@ fun ElementEditorDialog(
     val originalText by remember { mutableStateOf(element.text) } // Keep null as null
     val originalType by remember { mutableStateOf(element.type) }
     var wowIconKey by remember(element) { mutableStateOf(element.wowIconKey) }
+    var showIconLabel by remember(element) { mutableStateOf(element.showIconLabel) }
+    var sensitivity by remember(element) { mutableFloatStateOf(element.touchpadSensitivity) }
     var choosingWowIcon by remember(element) { mutableStateOf(false) }
     val originalShape by remember { mutableStateOf(element.shape) }
     val originalLayer = remember(element) { element.controlLayer }
@@ -270,6 +272,8 @@ fun ElementEditorDialog(
         element.setScale(currentScale)
         element.setText(textForSave())
         element.wowIconKey = wowIconKey
+        element.showIconLabel = showIconLabel
+        element.touchpadSensitivity = sensitivity
 
         val selectedType = types[currentTypeIndex]
         if (element.type != selectedType) {
@@ -589,6 +593,15 @@ fun ElementEditorDialog(
 
                 // Bindings Section
                 // Use key() with bindingsRefreshKey to force recomposition when bindings change
+                if (types[currentTypeIndex] == ControlElement.Type.NOTEBOOK_TOUCHPAD) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Text(stringResource(R.string.notebook_pointer_speed, sensitivity))
+                        Slider(value = sensitivity, onValueChange = {
+                            sensitivity = (it * 10).roundToInt() / 10f
+                            hasUnsavedChanges = true
+                        }, valueRange = .1f..3f, steps = 28)
+                    }
+                }
                 if (element.type != ControlElement.Type.MODE_SHIFT && element.type != ControlElement.Type.NOTEBOOK_TOUCHPAD) key(bindingsRefreshKey) {
                     SettingsGroup(title = { Text(stringResource(R.string.bindings)) }) {
                         // Quick Presets for directional controls (D-Pad and Stick only)
@@ -937,6 +950,9 @@ fun ElementEditorDialog(
                             },
                             onClick = { choosingWowIcon = true },
                         )
+                        SettingsSwitch(colors = settingsTileColors(), title = { Text(stringResource(R.string.icon_with_label)) },
+                            state = showIconLabel, onCheckedChange = { showIconLabel = it; hasUnsavedChanges = true })
+
                     }
 
                     ControlColorField(
@@ -1349,7 +1365,7 @@ private fun SizeAdjusterOverlay(
                         style = MaterialTheme.typography.labelLarge
                     )
                     Text(
-                        text = String.format(Locale.US, "%.2fx", currentScale),
+                        text = String.format(Locale.US, "%.1fx", currentScale),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                     )
@@ -1358,8 +1374,9 @@ private fun SizeAdjusterOverlay(
                 // Slider - more compact
                 Slider(
                     value = currentScale,
-                    onValueChange = onScaleChange,
+                    onValueChange = { onScaleChange((it * 10).roundToInt() / 10f) },
                     valueRange = 0.1f..5.0f,
+                    steps = 48,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(32.dp)

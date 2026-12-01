@@ -5,8 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 
-internal data class WowIcon(val key: String, val chinese: String, val english: String, val group: String, val page: Int, val tile: Int) {
-    private val keywords = "$chinese $english $group $key".lowercase()
+internal data class WowIcon(val key: String, val chinese: String, val english: String, val group: String, val page: Int, val tile: Int, val texture: String = key) {
+    private val keywords = "$chinese $english $group $key $texture".lowercase()
     fun matches(terms: List<String>) = terms.all(keywords::contains)
 }
 
@@ -20,7 +20,7 @@ object WowButtonIcons {
         .bufferedReader().useLines { lines ->
             lines.map { line ->
                 val fields = line.split('\t')
-                WowIcon(fields[0], fields[1], fields[2], fields[3], fields[4].toInt(), fields[5].toInt())
+                WowIcon(fields[0], fields[1], fields[2], fields[3], fields[4].toInt(), fields[5].toInt(), fields.getOrElse(6) { fields[0] })
             }.associateBy { it.key }
         }.also { index = it }
 

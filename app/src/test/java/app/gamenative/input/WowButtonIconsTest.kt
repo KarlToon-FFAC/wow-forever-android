@@ -18,6 +18,10 @@ class WowButtonIconsTest {
         for (query in listOf("制裁之锤", "hammer of justice", "圣骑士 制裁", "spell_holy_sealofmight")) {
             assertTrue(query, icon.matches(query.split(" ")))
         }
+        val forever = WowButtonIcons.entries(context).values.filter { it.key.startsWith("forever.") }
+        assertEquals("spell_holy_holysmite", forever.single { it.chinese == "十字军圣印" }.texture)
+        assertEquals("spell_holy_retributionaura", forever.single { it.chinese == "愤怒圣印" }.texture)
+        assertTrue(forever.size >= 900)
         assertFalse(icon.matches(listOf("炉石")))
         assertNull(WowButtonIcons.bitmap(context, "../unlisted"))
     }
@@ -27,7 +31,7 @@ class WowButtonIconsTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val entries = WowButtonIcons.entries(context).values
         assertTrue(entries.isNotEmpty())
-        for (entry in entries) {
+        for (entry in entries.distinctBy { it.page to it.tile }) {
             assertTrue(entry.tile in 0..15)
             val bitmap = requireNotNull(WowButtonIcons.bitmap(context, entry.key))
             assertEquals(64, bitmap.width)

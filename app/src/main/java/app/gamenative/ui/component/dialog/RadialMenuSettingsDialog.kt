@@ -186,6 +186,8 @@ private fun RadialMenuEditor(
 ) {
     var menuName by remember(menu) { mutableStateOf(menu.name) }
     var menuStyle by remember(menu) { mutableStateOf(menu.style) }
+    var menuSize by remember(menu) { mutableIntStateOf(menu.sizePercent) }
+    var displayLabels by remember(menu) { mutableStateOf(menu.showIconLabels) }
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
     var slotCount by remember {
         mutableIntStateOf(initialSlots.size.coerceIn(1, RadialMenu.MAX_SLOTS))
@@ -230,6 +232,8 @@ private fun RadialMenuEditor(
             id = menu.id
             name = menuName.trim()
             style = menuStyle
+            sizePercent = menuSize
+            showIconLabels = displayLabels
         }
         for (index in 0 until slotCount) {
             nextMenu.addSlot(RadialMenu.Slot(labels[index], bindings[index]).apply { wowIconKey = icons[index] })
@@ -287,6 +291,15 @@ private fun RadialMenuEditor(
                     })
                 },
                 onItemSelected = { menuStyle = styles[it] },
+            )
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text(stringResource(R.string.menu_display_size, menuSize))
+                Slider(value = menuSize.toFloat(), onValueChange = { menuSize = (it / 10).roundToInt() * 10 },
+                    valueRange = 50f..200f, steps = 14)
+            }
+            com.alorma.compose.settings.ui.SettingsSwitch(
+                colors = settingsTileColors(), title = { Text(stringResource(R.string.icon_with_label)) },
+                state = displayLabels, onCheckedChange = { displayLabels = it },
             )
             SectionHeader(text = stringResource(R.string.radial_menu_slot_count))
             SlotCountSetting(

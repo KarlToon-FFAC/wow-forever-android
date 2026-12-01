@@ -1119,6 +1119,8 @@ public class Container {
     }
 
     // Shooter mode
+    public boolean isSwipeWheelReversed() { return Boolean.parseBoolean(getExtra("swipeWheelReversed", "true")); }
+    public void setSwipeWheelReversed(boolean value) { putExtra("swipeWheelReversed", Boolean.toString(value)); }
     public boolean isStickHapticsEnabled() { return Boolean.parseBoolean(getExtra("stickDirectionHaptics", "false")); }
     public void setStickHapticsEnabled(boolean enabled) { putExtra("stickDirectionHaptics", Boolean.toString(enabled)); }
 

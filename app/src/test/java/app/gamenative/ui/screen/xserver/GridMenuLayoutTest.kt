@@ -5,6 +5,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GridMenuLayoutTest {
+    @Test fun scaledGridDrawAndHitBoundsAgree() {
+        val normal = GridMenuLayout.create(4, 1f, 1000f, 1000f)
+        val large = GridMenuLayout.create(4, 1f, 1000f, 1000f, 200)
+        org.junit.Assert.assertEquals(2f * normal.cellWidth, large.cellWidth, .001f)
+        org.junit.Assert.assertEquals(3, large.slotAt(large.halfWidth - 1f, large.halfHeight - 1f))
+        val fitted = GridMenuLayout.create(12, 3f, 400f, 500f, 200)
+        org.junit.Assert.assertTrue(fitted.halfWidth <= 200f && fitted.halfHeight <= 250f)
+    }
+
     @Test
     fun cellsGapsAndScreenEdgesUseTheSameGeometry() {
         for (n in 1..12) {

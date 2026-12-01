@@ -22,7 +22,7 @@ import app.gamenative.input.WowButtonIcons
 @Composable
 internal fun WowButtonIconPicker(onSelect: (String) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
-    val catalog = remember(context) { WowButtonIcons.entries(context).values.toList() }
+    val catalog = remember(context) { WowButtonIcons.entries(context).values.sortedByDescending { it.key.startsWith("forever.") } }
     val chinese = context.resources.configuration.locales[0].language == "zh"
     var query by rememberSaveable { mutableStateOf("") }
     val results = remember(query, catalog) {

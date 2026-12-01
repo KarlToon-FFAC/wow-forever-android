@@ -394,8 +394,9 @@ class RadialMenuCoordinator(
         val height = host.height.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.heightPixels.toFloat()
         val density = context.resources.displayMetrics.density
+        overlayView.prepareGeometry(menu, width, height)
         val grid = if (menu.style == RadialMenu.Style.GRID)
-            GridMenuLayout.create(menu.selectionSlots.size, density, width, height) else null
+            GridMenuLayout.create(menu.selectionSlots.size, density, width, height, menu.sizePercent) else null
         activeGrid = grid
         val center = if (grid != null) {
             val (cx, cy) = grid.centerNear(point.x, point.y, width, height, 8f * density, source == Opener.CONTROL)

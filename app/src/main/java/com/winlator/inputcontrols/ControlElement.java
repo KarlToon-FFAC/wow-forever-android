@@ -102,6 +102,15 @@ public class ControlElement {
     }
 
     private byte iconId;
+    private boolean showIconLabel;
+    private float touchpadSensitivity = 1.0f;
+    public boolean getShowIconLabel() { return showIconLabel; }
+    public void setShowIconLabel(boolean value) { showIconLabel = value; }
+    public float getTouchpadSensitivity() { return touchpadSensitivity; }
+    public void setTouchpadSensitivity(float value) {
+        touchpadSensitivity = Float.isNaN(value) ? 1f : Math.max(.1f, Math.min(3f, value));
+    }
+
     private String wowIconKey = "";
     private final Rect wowIconBounds = new Rect();
 
@@ -932,7 +941,29 @@ public class ControlElement {
 
                 Bitmap wowIcon = wowIconKey.isEmpty() ? null
                         : app.gamenative.input.WowButtonIcons.bitmap(inputControlsView.getContext(), wowIconKey);
-                if (wowIcon != null) {
+                if (showIconLabel && (wowIcon != null || iconId > 0) && !getDisplayText().isEmpty()) {
+                    float width = boundingBox.width() * (shape == Shape.CIRCLE ? .84f : .92f);
+                    float side = Math.min(width * .4f, boundingBox.height() * .6f);
+                    float gap = width * .04f;
+                    String label = getDisplayText();
+                    float available = width - side - gap;
+                    paint.setTextSize(Math.min(getTextSizeForWidth(paint, label, available), snappingSize * 2 * scale));
+                    float labelWidth = paint.measureText(label);
+                    float left = cx - (side + gap + labelWidth) * .5f;
+                    if (wowIcon != null) {
+                        wowIconBounds.set(Math.round(left), Math.round(cy - side / 2), Math.round(left + side), Math.round(cy + side / 2));
+                        paint.setColor(contentColor | 0x00ffffff);
+                        if (pressedFace) paint.setColorFilter(PressedIcon.FILTER);
+                        canvas.drawBitmap(wowIcon, null, wowIconBounds, paint);
+                        paint.setColorFilter(null);
+                    } else {
+                        drawIcon(canvas, left + side / 2, cy, (int)side, (int)side, iconId, contentColor);
+                    }
+                    paint.setColor(contentColor);
+                    paint.setTextAlign(Paint.Align.LEFT);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawText(label, left + side + gap, cy - (paint.ascent() + paint.descent()) / 2, paint);
+                } else if (wowIcon != null) {
                     float ratio = shape == Shape.CIRCLE ? 0.68f : 0.80f;
                     int half = Math.round(Math.min(boundingBox.width(), boundingBox.height()) * ratio * 0.5f);
                     wowIconBounds.set((int)cx - half, (int)cy - half, (int)cx + half, (int)cy + half);
@@ -1234,6 +1265,8 @@ public class ControlElement {
             elementJSONObject.put("text", text);
             elementJSONObject.put("iconId", iconId);
             if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
+            if (showIconLabel) elementJSONObject.put("showIconLabel", true);
+            if (type == Type.NOTEBOOK_TOUCHPAD) elementJSONObject.put("touchpadSensitivity", touchpadSensitivity);
             if (!RadialMenu.DEFAULT_ID.equals(radialMenuId)) elementJSONObject.put("radialMenuId", radialMenuId);
 
             if (type == Type.RANGE_BUTTON && range != null) {
@@ -1387,7 +1420,7 @@ public class ControlElement {
     }
 
     public boolean handleTouchMove(int pointerId, float x, float y) {
-        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().move(pointerId, x, y);
+        if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().move(pointerId, x, y, touchpadSensitivity);
         if (pointerId == currentPointerId && isRadialMenuButton()) {
             inputControlsView.handleRadialMenuTouchMove(pointerId, x, y);
             return true;
@@ -1567,6 +1600,13 @@ public class ControlElement {
             return true;
         }
         else return false;
+    }
+
+    public boolean finishNotebookTouch(int id, float x, float y, boolean canceled) {
+        if (notebook == null) return false;
+        if (canceled) return notebook.cancelPointer(id);
+        notebook.move(id, x, y, touchpadSensitivity);
+        return notebook.up(id);
     }
 
     public boolean handleTouchUp(int pointerId) {

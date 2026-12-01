@@ -43,7 +43,7 @@ internal class GridMenuLayout private constructor(
     }
 
     companion object {
-        fun create(count: Int, density: Float, width: Float, height: Float): GridMenuLayout {
+        fun create(count: Int, density: Float, width: Float, height: Float, sizePercent: Int = 100): GridMenuLayout {
             require(count in 1..12)
             val columns = when (count) {
                 1 -> 1
@@ -58,7 +58,7 @@ internal class GridMenuLayout private constructor(
             val totalWidth = columns * cellWidth + (columns - 1) * gap
             val totalHeight = rows * cellHeight + (rows - 1) * gap
             val margin = 8f * density
-            val scale = min(1f, min((width - 2f * margin).coerceAtLeast(1f) / totalWidth,
+            val scale = min(sizePercent.coerceIn(50, 200) / 100f, min((width - 2f * margin).coerceAtLeast(1f) / totalWidth,
                 (height - 2f * margin).coerceAtLeast(1f) / totalHeight))
             return GridMenuLayout(count, columns, rows, cellWidth * scale, cellHeight * scale, gap * scale)
         }
