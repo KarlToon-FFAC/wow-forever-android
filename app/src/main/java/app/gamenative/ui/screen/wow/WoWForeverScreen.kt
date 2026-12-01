@@ -50,6 +50,7 @@ import app.gamenative.BuildConfig
 import app.gamenative.PluviaApp
 import app.gamenative.events.AndroidEvent
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
+import app.gamenative.ui.screen.wow.auth.WowLoginProfiles
 import app.gamenative.ui.screen.wow.WowClientDownloader.BUILD_INFO
 import app.gamenative.ui.screen.wow.WowClientDownloader.EXE_NAME
 import app.gamenative.ui.screen.wow.WowClientDownloader.FLAVOR_DIR
@@ -116,6 +117,10 @@ fun WoWForeverScreen(
     var showIdentityDialog by remember { mutableStateOf(false) }
     var showIdentityResetConfirm by remember { mutableStateOf(false) }
     var driverChoice by remember { mutableStateOf(DriverCatalog.current(context, gpu.family)) }
+    var loginSlot by remember { mutableIntStateOf(WowLoginProfiles.current(context)) }
+    var showAccounts by remember { mutableStateOf(false) }
+    var signingOut by remember { mutableStateOf(false) }
+    var showFrameGeneration by remember { mutableStateOf(false) }
     var showDriverDialog by remember { mutableStateOf(false) }
     var showAddonManager by remember { mutableStateOf(false) }
     var addonRefreshKey by remember { mutableStateOf(0) }
@@ -241,7 +246,7 @@ fun WoWForeverScreen(
     }
 
     fun launchGame() {
-        if (isLaunching || files.isWrongGame) return
+        if (isLaunching || signingOut || showAccounts || showFrameGeneration || files.isWrongGame) return
         if (!files.hasStorageAccess) {
             showStoragePermissionDialog = true
             return
@@ -357,7 +362,7 @@ fun WoWForeverScreen(
         }
     }
 
-    val canPlay = !isLaunching && !isUpdating && !files.needsInstall && !files.isWrongGame
+    val canPlay = !signingOut && !isLaunching && !isUpdating && !files.needsInstall && !files.isWrongGame
 
     val view = LocalView.current
     DisposableEffect(isUpdating) {
@@ -452,7 +457,7 @@ fun WoWForeverScreen(
         }
         Timber.i("WoWForeverScreen LaunchedEffect: gamePath=$gamePath, ready=$ready, browserLogin=$browserLogin, shouldAutoLaunch=${WoWLauncherState.shouldAutoLaunch}")
         when {
-            !ready || !browserLogin -> {
+            !ready || !browserLogin || WowLoginProfiles.hasTwoAccounts(context) -> {
                 WoWLauncherState.shouldAutoLaunch = false
                 PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                 if (files.isLegacyBeta) showUpgradeDialog = true
@@ -478,7 +483,9 @@ fun WoWForeverScreen(
                 if (versionStatus?.isOutdated == true || update != null || unseenUpstream != null) {
                     PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                 } else {
-                    launchGame()
+                    if (showAccounts || showFrameGeneration || signingOut) {
+                        PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+                    } else launchGame()
                 }
             }
         }
@@ -824,19 +831,28 @@ fun WoWForeverScreen(
                             text = if (browserLogin) "浏览器登录：开" else "浏览器登录：关",
                             icon = Icons.Default.Key,
                         ) {
-                            browserLogin = !browserLogin
-                            BattleNetBrowserLogin.setEnabled(context, browserLogin)
+                            if (WowLoginProfiles.hasTwoAccounts(context)) {
+                                SnackbarManager.show("双账号切换需要浏览器登录。可在「切换账号」中恢复单账号启动。")
+                            } else {
+                                browserLogin = !browserLogin
+                                BattleNetBrowserLogin.setEnabled(context, browserLogin)
+                            }
                         }
-                        // The sign-in WebView keeps the account signed in (cookies + DOM storage), so without
-                        // this there is no way to make Battle.net ask for the account again, e.g. after the
-                        // client rejects a stale session.
-                        LinkButton("重新登录", Icons.Default.Delete, enabled = !isLaunching && !isUpdating) {
-                            BattleNetBrowserLogin.signOut()
-                            // Browser login is the only supported sign-in; with it off the client would reuse
-                            // the launch token left in the prefix registry by the previous browser launch.
-                            browserLogin = true
-                            BattleNetBrowserLogin.setEnabled(context, true)
-                            SnackbarManager.show("已清除战网登录状态，并已开启浏览器登录。点击“开始游戏”后需要重新登录。")
+                        LinkButton("切换账号 · 账号 $loginSlot", Icons.Default.Key, enabled = !isLaunching && !isUpdating && !signingOut) {
+                            showAccounts = true
+                        }
+                        LinkButton("重新登录", Icons.Default.Delete, enabled = !isLaunching && !isUpdating && !signingOut) {
+                            if (loginSlot == 2 && !WowLoginProfiles.supportsSecond()) {
+                                showAccounts = true
+                            } else {
+                                signingOut = true
+                                WowLoginProfiles.signOut(loginSlot) {
+                                    signingOut = false
+                                    browserLogin = true
+                                    BattleNetBrowserLogin.setEnabled(context, true)
+                                    SnackbarManager.show("账号 $loginSlot 已退出战网登录，下次启动时可重新登录。")
+                                }
+                            }
                         }
                         // A client build can reach Battle.net but still be refused at the login screen (1.60.1.71037
                         // was); a pinned build keeps the launcher from advertising it and the auto-launch from waiting.
@@ -874,6 +890,7 @@ fun WoWForeverScreen(
                             PerfMode.save(context, perfMode)
                         }
                         LinkButton("设备身份", Icons.Default.Info) { showIdentityDialog = true }
+                        LinkButton("LSFG 插帧", Icons.Default.Speed, enabled = !isLaunching && !isUpdating) { showFrameGeneration = true }
                         LinkButton("驱动", Icons.Default.Build) { showDriverDialog = true }
                     }
                 }
@@ -883,6 +900,37 @@ fun WoWForeverScreen(
         }
     }
 
+    if (showAccounts) {
+        val supportsSecond = remember { WowLoginProfiles.supportsSecond() }
+        AlertDialog(
+            onDismissRequest = { showAccounts = false },
+            title = { Text("切换战网账号") },
+            text = {
+                Column {
+                    Text(if (supportsSecond) "两个账号共用游戏文件，各自保留浏览器登录状态。首次使用账号 2 时，请登录另一个战网账号。"
+                         else "当前 WebView 只支持一个登录档案。请更新 Android System WebView，或用「重新登录」更换战网账号。")
+                    for (slot in 1..2) {
+                        TextButton(enabled = slot == 1 || supportsSecond, onClick = {
+                            WowLoginProfiles.select(context, slot)
+                            loginSlot = slot
+                            browserLogin = true
+                            showAccounts = false
+                        }) { Text(if (slot == loginSlot) "账号 $slot（当前）" else "账号 $slot") }
+                    }
+                    if (WowLoginProfiles.hasTwoAccounts(context)) {
+                        TextButton(onClick = {
+                            WowLoginProfiles.singleAccount(context)
+                            loginSlot = 1
+                            browserLogin = true
+                            showAccounts = false
+                        }) { Text("恢复账号 1 单账号启动") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAccounts = false }) { Text("关闭") } },
+        )
+    }
+    if (showFrameGeneration) WowFrameGenerationDialog { showFrameGeneration = false }
     if (showDriverDialog) {
         DriverManagerDialog(
             family = gpu.family,
@@ -1557,15 +1605,12 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     val containerManager = ContainerManager(context)
     val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context), PerfMode.load(context), driver)
     config.put("portraitMode", portrait)
-    val container = containerManager.getContainerById(CONTAINER_ID)
-    if (container == null) {
+    val container = containerManager.getContainerById(CONTAINER_ID)?.apply { loadData(config) } ?: run {
         onStatus("首次创建运行环境…")
-        containerManager.createContainer(CONTAINER_ID, config)
-    } else {
-        container.loadData(config)
-        container.saveData()
+        checkNotNull(containerManager.createContainer(CONTAINER_ID, config)) { "Container creation failed. Check system storage and logs." }
     }
-    check(containerManager.hasContainer(CONTAINER_ID)) { "Container creation failed. Check system storage and logs." }
+    WowFrameGeneration.prepare(context, container)
+    container.saveData()
     if (BattleNetBrowserLogin.enabled(context)) {
         // Even an empty login.txt can select the password path instead of the launcher session.
         File(gameRoot, "${FLAVOR_DIR}/login.txt").delete()

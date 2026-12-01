@@ -30,7 +30,7 @@ import kotlin.jvm.JvmStatic
  * Flow:
  * 1. At launch time: install the layer .so + manifest into the container's
  *    filesystem where the Vulkan loader discovers implicit layers.
- * 2. Copy Lossless.dll from the Steam install dir (app 993090) into the
+ * 2. The launcher installs the imported Lossless.dll (Steam app 993090) in the
  *    container's ~/.local/share/lsfg-vk/ directory.
  * 3. Write conf.toml with the DLL path, multiplier, flow scale, and
  *    performance mode. Set env vars so the layer finds its config.
@@ -98,23 +98,18 @@ object LsfgVkManager {
     fun isSupported(container: Container): Boolean =
         container.containerVariant.equals(Container.BIONIC, ignoreCase = true)
 
-    /** Whether LSFG is armed (enabled + Lossless.dll available in Steam dir) for this container. The DLL is copied into the container at launch time by ensureRuntimeInstalled(). */
+    /** Whether this container has both permission and an installed shader source. */
     @JvmStatic
     fun isArmed(container: Container): Boolean =
         isSupported(container) &&
             parseBool(container.getExtra(EXTRA_ARMED, "false")) &&
-            isDllAvailable()
+            dllFile(container).isFile
 
-    /** Whether Lossless Scaling is installed (Lossless.dll exists in Steam dir). */
-    @JvmStatic
-    fun isDllAvailable(): Boolean = findSteamDll() != null
+    fun dllFile(container: Container) = File(container.rootDir, "$DLL_RELATIVE_DIR/$LOSSLESS_DLL_NAME")
 
-    /** Get the DLL path inside the container, or null if the copy doesn't exist. */
     @JvmStatic
-    fun containerDllPath(container: Container): String? {
-        val dllFile = File(container.rootDir, "$DLL_RELATIVE_DIR/$LOSSLESS_DLL_NAME")
-        return dllFile.absolutePath.takeIf { dllFile.isFile }
-    }
+    fun containerDllPath(container: Container): String? =
+        dllFile(container).takeIf { it.isFile }?.absolutePath
 
     /** Get the multiplier (0=Off, 2-4, default 2). */
     fun multiplier(container: Container): Int {
@@ -277,6 +272,12 @@ object LsfgVkManager {
     @Volatile private var rendererRef: WeakReference<VulkanRenderer>? = null
     @Volatile private var appContext: Context? = null
 
+    @Synchronized
+    fun resetNativeSession() {
+        rendererRef = null
+        nativeCachePath = null
+    }
+
     /**
      * Compile (or reuse) the SPIR-V shader cache the native pipeline needs,
      * derived from the container's copy of Lossless.dll. Takes ~200 ms on a
@@ -285,8 +286,8 @@ object LsfgVkManager {
     @JvmStatic
     @Synchronized
     fun prepareNativeCache(context: Context, container: Container): String? {
-        val dll = containerDllPath(container)?.let { File(it) } ?: findSteamDll()
-        if (dll == null || !dll.isFile) return null
+        val dll = dllFile(container)
+        if (!dll.isFile) return null
         val driverName = LosslessScaling.getDriverName(container)
         val cache = LosslessScaling.resolveOrBuildCache(context, dll, driverName)
         nativeCachePath = cache?.absolutePath
@@ -318,8 +319,11 @@ object LsfgVkManager {
             val ctx = context.applicationContext
             vsyncWriteExecutor.execute {
                 val built = prepareNativeCache(ctx, container)
-                if (built != null) renderer.setFrameGenerationShaders(built)
-                renderer.setFrameGenerationEnabled(built != null)
+                if (rendererRef?.get() === renderer && isArmed(container) &&
+                    isNativeBackend(container) && multiplier(container) >= 2) {
+                    if (built != null) renderer.setFrameGenerationShaders(built)
+                    renderer.setFrameGenerationEnabled(built != null)
+                }
             }
             return
         }
@@ -336,13 +340,12 @@ object LsfgVkManager {
     }
 
     /**
-     * Install the layer runtime + DLL into the container's filesystem.
+     * Install the layer runtime into the container's filesystem.
      * Called during container startup in BionicProgramLauncherComponent.
      *
      * Installs:
      * - liblsfg-vk-layer.so → ~/.local/lib/
      * - VkLayer_LS_frame_generation.json → ~/.local/share/vulkan/implicit_layer.d/
-     * - Lossless.dll → ~/.local/share/lsfg-vk/  (copied from Steam install dir)
      *
      * Uses versioned caching to skip redundant copies.
      *
@@ -355,7 +358,6 @@ object LsfgVkManager {
         val rootDir = container.rootDir
         val localLibDir = File(rootDir, LIB_RELATIVE_DIR)
         val layerDir = File(rootDir, LAYER_RELATIVE_DIR)
-        val dllDir = File(rootDir, DLL_RELATIVE_DIR)
         val libFile = File(localLibDir, LIB_FILENAME)
         val manifestFile = File(layerDir, MANIFEST_FILENAME)
         val versionFile = File(layerDir, VERSION_FILENAME)
@@ -411,29 +413,6 @@ object LsfgVkManager {
             }
         } else {
             Timber.tag(TAG).d("Runtime %s already installed in %s", RUNTIME_VERSION, rootDir)
-        }
-
-        val dllFile = File(dllDir, LOSSLESS_DLL_NAME)
-        val steamDll = findSteamDll()
-        if (steamDll != null) {
-            try {
-                if (!dllFile.isFile || dllFile.length() != steamDll.length()) {
-                    dllDir.mkdirs()
-                    steamDll.inputStream().use { input ->
-                        dllFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                    if (dllFile.exists()) FileUtils.chmod(dllFile, 0b110100100)
-                    Timber.tag(TAG).i("Copied Lossless.dll (%d bytes) into %s", dllFile.length(), dllDir)
-                }
-            } catch (t: Throwable) {
-                Timber.tag(TAG).e(t, "Failed to copy Lossless.dll into container")
-                success = false
-            }
-        } else if (parseBool(container.getExtra(EXTRA_ARMED, "false"))) {
-            Timber.tag(TAG).w("LSFG enabled but Lossless.dll not found in Steam dir")
-            success = false
         }
 
         return success
@@ -537,10 +516,6 @@ object LsfgVkManager {
             Timber.tag(TAG).d("Removed LSFG manifest to disable layer")
         }
     }
-
-    // ---- DLL discovery -----------------------------------------------------
-
-    private fun findSteamDll(): File? = null
 
     // ---- Helpers -----------------------------------------------------------
 

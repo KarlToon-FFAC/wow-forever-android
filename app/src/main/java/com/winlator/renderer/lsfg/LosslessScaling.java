@@ -75,6 +75,15 @@ public final class LosslessScaling {
         }
     }
 
+    /** Parse the candidate with the same loader used at runtime, leaving the live cache intact. */
+    public static boolean verifyImport(File dll, File temporaryCache) {
+        try {
+            return nativeBuildCache(dll.getAbsolutePath(), temporaryCache.getAbsolutePath(), true) == STATUS_OK;
+        } catch (UnsatisfiedLinkError error) {
+            throw new IllegalStateException("当前安装包缺少 LSFG 渲染组件。", error);
+        }
+    }
+
     private static native int nativeBuildCache(String dllPath, String cachePath, boolean preferFp16);
 
     private static native boolean nativeCacheMatchesSource(String cachePath, String dllPath);

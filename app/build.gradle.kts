@@ -203,6 +203,7 @@ dependencies {
 
     // Support
     implementation(libs.androidx.core.ktx)
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.datastore.preferences)
     implementation(libs.jetbrains.kotlinx.json)

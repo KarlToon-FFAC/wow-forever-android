@@ -1,8 +1,10 @@
 package app.gamenative.ui.screen.wow.auth
 
 import android.content.Context
-import android.webkit.CookieManager
-import android.webkit.WebStorage
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +54,7 @@ internal object BattleNetBrowserLogin {
         class Waiting(val text: String) : Ui
         // Deliberately no generated toString: a challenge URL is sensitive.
         class Browser(val url: String) : Ui
+        class Accounts(val choices: List<BgsClient.GameAccount>) : Ui
         class Failed(val text: String) : Ui
     }
 
@@ -60,19 +63,6 @@ internal object BattleNetBrowserLogin {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply()
-    }
-
-    /**
-     * Signs out of Battle.net's sign-in page. Its cookies and web storage keep the last account signed in,
-     * so without this the next browser login goes straight back into that account and asks for nothing.
-     * This app's only WebView is the Battle.net page.
-     */
-    fun signOut() {
-        CookieManager.getInstance().apply {
-            removeAllCookies(null)
-            flush()
-        }
-        WebStorage.getInstance().deleteAllData()
     }
 
     /**
@@ -182,12 +172,13 @@ internal object BattleNetBrowserLogin {
                         client.webChallenge(device, attempt.build)
                         client.verifyAndGenerateGameToken(ticket)
                     }
-                    // A sole account is passed as the game account; with several (or an unreadable list) the game
-                    // asks, as the reference implementation does, instead of guessing a licence.
-                    val account = login.accounts.singleOrNull()
-                    diag(attempt.context, "token: ${login.token.size} bytes, accounts: ${login.accounts.size}" +
-                        (account?.let { " region=${it.region}" } ?: ""))
                     try {
+                        val choices = login.accounts.distinct()
+                        val account = if (choices.size > 1) {
+                            publish(attempt, Ui.Accounts(choices))
+                            attempt.account.await()
+                        } else choices.singleOrNull()
+                        diag(attempt.context, "game accounts: ${choices.size}")
                         publish(attempt, Ui.Waiting("Starting WoW with the Battle.net session…"))
                         peer.launch(login.token, account)
                         diag(attempt.context, "helper: STARTED")
@@ -255,6 +246,13 @@ internal object BattleNetBrowserLogin {
         } else {
             attempt.ticketBytes.set(ticket)
             attempt.ticket.complete(ticket)
+        }
+    }
+
+    @Synchronized
+    fun choose(state: Ui.Accounts, choice: BgsClient.GameAccount?) {
+        if (mutableUi.value === state && (choice == null || choice in state.choices)) {
+            active?.account?.complete(choice)
         }
     }
 
@@ -373,6 +371,7 @@ internal object BattleNetBrowserLogin {
         val build: Int,
     ) {
         val ticket = CompletableDeferred<ByteArray>()
+        val account = CompletableDeferred<BgsClient.GameAccount?>()
         val client = AtomicReference<BgsClient?>()
         val ticketBytes = AtomicReference<ByteArray?>()
         val device = AtomicReference<ByteArray?>()
@@ -405,6 +404,21 @@ internal fun BattleNetBrowserLoginHost() {
             onTicket = { BattleNetBrowserLogin.submit(current, it) },
             onCancel = { BattleNetBrowserLogin.abort(current) },
             onError = { BattleNetBrowserLogin.webError(current, it) },
+        )
+        is BattleNetBrowserLogin.Ui.Accounts -> AlertDialog(
+            onDismissRequest = { BattleNetBrowserLogin.abort(current) },
+            title = { Text("选择魔兽游戏账号") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    current.choices.forEach { choice ->
+                        TextButton(onClick = { BattleNetBrowserLogin.choose(current, choice) }) {
+                            Text("${choice.name} · ${choice.region}")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { BattleNetBrowserLogin.choose(current, null) }) { Text("在游戏内选择") } },
+            dismissButton = { TextButton(onClick = { BattleNetBrowserLogin.abort(current) }) { Text("取消") } },
         )
         else -> AlertDialog(
             onDismissRequest = { BattleNetBrowserLogin.abort(current) },

@@ -58,9 +58,15 @@ internal fun BattleNetWebDialog(
     }
 
     val context = LocalContext.current
+    val slot = remember(url) { WowLoginProfiles.current(context) }
+    if (slot == 2 && !WowLoginProfiles.supportsSecond()) {
+        LaunchedEffect(url) { errorCallback("当前 WebView 不支持账号 2，请更新 Android System WebView 或返回启动页选账号 1。") }
+        return
+    }
     var origin by remember(url) { mutableStateOf(BrowserAuthUrl.displayOrigin(url) ?: "Battle.net") }
     val webView = remember(url) {
         WebView(context).apply {
+            WowLoginProfiles.bind(this, slot)
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -152,7 +158,7 @@ internal fun BattleNetWebDialog(
         Surface(modifier = Modifier.fillMaxSize()) {
             Column {
                 Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(origin, modifier = Modifier.weight(1f))
+                    Text("账号 $slot · $origin", modifier = Modifier.weight(1f))
                     TextButton(onClick = cancel) { Text("Cancel") }
                 }
                 AndroidView(factory = { webView }, modifier = Modifier.weight(1f).fillMaxSize())
