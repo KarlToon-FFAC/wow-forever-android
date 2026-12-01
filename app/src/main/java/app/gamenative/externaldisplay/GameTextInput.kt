@@ -71,21 +71,19 @@ internal class GameTextInput(
                 }
             }
         }
-        window.setOnShowListener {
-            editor.requestFocus()
-            window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { insert() }
-            editor.setOnEditorActionListener { _, action, event ->
-                if (action == EditorInfo.IME_ACTION_DONE ||
-                    (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN)) {
-                    insert(); true
-                } else false
-            }
-            editor.post { context.getSystemService(InputMethodManager::class.java)?.showSoftInput(editor, 0) }
-        }
         window.setOnDismissListener { if (dialog === window) dialog = null }
         dialog = window
         window.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         window.show()
+        window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { insert() }
+        editor.setOnEditorActionListener { _, action, event ->
+            if (action == EditorInfo.IME_ACTION_DONE ||
+                (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN)) {
+                insert(); true
+            } else false
+        }
+        editor.requestFocus()
+        editor.post { context.getSystemService(InputMethodManager::class.java)?.showSoftInput(editor, 0) }
     }
 
     private fun insertText(context: Context, container: Container, runner: GuestProgramLauncherComponent, text: String): Boolean {

@@ -35,6 +35,7 @@ class GameTextInputTest {
         input.show()
         assertSame(dialog, ShadowAlertDialog.getLatestAlertDialog())
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(dialog.isShowing)
         assertNotNull(field.error)
         assertEquals("集合，准备出发", field.text.toString())
