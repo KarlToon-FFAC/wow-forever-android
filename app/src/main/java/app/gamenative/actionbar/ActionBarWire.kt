@@ -1,0 +1,72 @@
+package app.gamenative.actionbar
+
+import java.nio.IntBuffer
+import kotlin.math.abs
+
+/** Zero means a manual binding. Positive IDs are numbered in the game's Settings order. */
+object ActionBarSlot {
+    @JvmStatic fun valid(id: Int) = if (id in 1..96) id else 0
+    @JvmStatic fun label(id: Int) = if (valid(id) == 0) "手动按键" else "动作条 ${(id - 1) / 12 + 1} · 第 ${(id - 1) % 12 + 1} 格"
+}
+
+internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0)
+internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>)
+
+/** Reads only the cells belonging to the declared packet. Row pitch can exceed visible width. */
+internal object ActionBarWire {
+    fun decode(pixels: IntBuffer, width: Int, height: Int, stride: Int): BarFrame? {
+        if (width < 96 || height < 2 || stride < width) return null
+        fun sample(x: Int, y: Int): Int {
+            val offset = y.toLong() * stride + x
+            return if (x < width && y < height && offset < pixels.limit()) pixels.get(offset.toInt()) else 0
+        }
+        fun signature(c: Int): Int = (if (c shr 16 and 255 > 127) 4 else 0) +
+            (if (c shr 8 and 255 > 127) 2 else 0) + (if (c and 255 > 127) 1 else 0)
+        // Keep one pixel of slack for fractional UI scale and viewport rounding.
+        var ox = -1
+        var oy = 0
+        search@ for (y in 0..3) for (x in 0..7) {
+            if (signature(sample(x + 1, y)) == 5 && signature(sample(x + 5, y)) == 2 &&
+                signature(sample(x + 9, y)) == 1 && signature(sample(x + 13, y)) == 6) {
+                ox = x; oy = y; break@search
+            }
+        }
+        if (ox < 0) return null
+        fun pixel(cell: Int): Int = sample(ox + cell % 64 * 4 + 1, oy + cell / 64 * 2)
+        val ramp = IntArray(16) { pixel(it + 4) }
+        val levels = Array(3) { channel -> IntArray(16) { (ramp[it] ushr (channel * 8)) and 255 } }
+        if (levels.any { lane -> (1..15).any { lane[it] <= lane[it - 1] } }) return null
+        fun nibble(byte: Int, lane: IntArray): Int {
+            val result = lane.binarySearch(byte)
+            if (result >= 0) return result
+            val upper = (-result - 1).coerceIn(1, 15)
+            return if (abs(byte - lane[upper]) < abs(byte - lane[upper - 1])) upper else upper - 1
+        }
+        fun word(index: Int): Int {
+            val c = pixel(index)
+            return (nibble(c ushr 16 and 255, levels[2]) shl 8) or (nibble(c ushr 8 and 255, levels[1]) shl 4) or nibble(c and 255, levels[0])
+        }
+        val beat = word(20)
+        val count = word(21)
+        if (count !in 1..96) return null
+        val tail = 23 + count * 6
+        if (width < ox + minOf(tail + 1, 64) * 4 || height < oy + (tail / 64 + 1) * 2 || signature(pixel(tail)) != 3) return null
+        val readings = arrayOfNulls<SlotReading>(97)
+        var pos = 22
+        var checksum = (beat * 31 + count) % 4093
+        fun next(): Int = word(pos++).also { checksum = (checksum * 31 + it) % 4093 }
+        repeat(count) {
+            val taggedSlot = next()
+            val id = taggedSlot and 127
+            val flags = taggedSlot ushr 7
+            val key = next()
+            if (id !in 1..96 || flags > 3 || readings[id] != null || key !in 0..511) return null
+            val icon = next() * 4096 + next()
+            val time = next()
+            val fraction = next() / 4095f
+            val seconds = if (time < 3600) time / 10f else 360f + (time - 3600) * 30f
+            readings[id] = SlotReading(key, icon, seconds, fraction, flags)
+        }
+        return if (checksum == word(pos)) BarFrame(beat, readings) else null
+    }
+}

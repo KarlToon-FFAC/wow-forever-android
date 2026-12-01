@@ -6,6 +6,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RadialMenuTest {
+    @Test fun numberedActionSlotSurvivesSaveAndEnablesAnOtherwiseEmptyWheelSlot() {
+        val slot = RadialMenu.Slot().apply { actionBarSlot = 96 }
+        val loaded = RadialMenu.Slot.fromJSONObject(slot.toJSONObject())
+        assertEquals(96, loaded.actionBarSlot)
+        org.junit.Assert.assertTrue(loaded.isEnabled)
+        assertEquals("动作条 8 · 第 12 格", loaded.displayLabel)
+        loaded.actionBarSlot = 0
+        org.junit.Assert.assertFalse(loaded.isEnabled)
+    }
+
     @Test fun appearanceRoundTripAndLegacyDefaults() {
         val menu = RadialMenu.fromJSONObject(org.json.JSONObject())
         org.junit.Assert.assertEquals(100, menu.sizePercent)

@@ -205,6 +205,7 @@ private fun RadialMenuEditor(
             repeat(RadialMenu.MAX_SLOTS) { add(RadialSlotDraft(initialSlots.getOrNull(it))) }
         }
     }
+    var actionSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var iconSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var bindingSlotToEdit by remember { mutableStateOf<Int?>(null) }
 
@@ -328,6 +329,8 @@ private fun RadialMenuEditor(
                     label = slots[index].label,
                     binding = slots[index].binding,
                     iconKey = slots[index].icon,
+                    actionSlot = slots[index].actionSlot,
+                    onEditAction = { actionSlotToEdit = index },
                     count = slotCount,
                     onMove = { target -> slots.moveRadialItem(index, target) },
                     onEditIcon = { iconSlotToEdit = index },
@@ -341,6 +344,11 @@ private fun RadialMenuEditor(
         }
     }
 
+    actionSlotToEdit?.let { index ->
+        ActionBarPicker(slots[index].actionSlot, onSelect = {
+            slots[index] = slots[index].copy(actionSlot = it); actionSlotToEdit = null
+        }, onClose = { actionSlotToEdit = null })
+    }
     iconSlotToEdit?.let { index ->
         WowButtonIconPicker(onSelect = { key ->
             slots[index] = slots[index].copy(icon = key)
@@ -360,7 +368,7 @@ private fun RadialMenuEditor(
                 } else {
                     bindingCombo ?: BindingCombo.none()
                 }
-                slots[slotIndex] = slots[slotIndex].copy(binding = binding)
+                slots[slotIndex] = slots[slotIndex].copy(binding = binding, actionSlot = 0)
                 bindingSlotToEdit = null
             },
         )
@@ -499,9 +507,9 @@ internal fun <T> MutableList<T>.moveRadialItem(from: Int, to: Int) {
     if (from in indices && to in indices && from != to) add(to, removeAt(from))
 }
 
-internal data class RadialSlotDraft(val label: String, val binding: BindingCombo, val icon: String) {
-    constructor(slot: RadialMenu.Slot?) : this(slot?.label.orEmpty(), slot?.bindingCombo ?: BindingCombo.none(), slot?.wowIconKey.orEmpty())
-    fun toSlot() = RadialMenu.Slot(label, binding).also { it.wowIconKey = icon }
+internal data class RadialSlotDraft(val label: String, val binding: BindingCombo, val icon: String, val actionSlot: Int = 0) {
+    constructor(slot: RadialMenu.Slot?) : this(slot?.label.orEmpty(), slot?.bindingCombo ?: BindingCombo.none(), slot?.wowIconKey.orEmpty(), slot?.actionBarSlot ?: 0)
+    fun toSlot() = RadialMenu.Slot(label, binding).also { it.wowIconKey = icon; it.actionBarSlot = actionSlot }
 }
 
 @Composable
@@ -520,13 +528,15 @@ private fun SlotSetting(
     label: String,
     binding: BindingCombo,
     iconKey: String,
+    actionSlot: Int,
+    onEditAction: () -> Unit,
     count: Int,
     onMove: (Int) -> Unit,
     onEditIcon: () -> Unit,
     onLabelChange: (String) -> Unit,
     onEditBinding: () -> Unit,
 ) {
-    val bindingText = if (binding.isEmpty) stringResource(R.string.not_set) else binding.toString()
+    val bindingText = if (actionSlot > 0) app.gamenative.actionbar.ActionBarSlot.label(actionSlot) else if (binding.isEmpty) stringResource(R.string.not_set) else binding.toString()
     SettingsMenuLink(
         colors = if (index % 2 == 0) settingsTileColorsAlt() else settingsTileColors(),
         title = { Text(stringResource(R.string.radial_menu_slot_title, index + 1)) },
@@ -548,7 +558,8 @@ private fun SlotSetting(
         if (iconKey.isEmpty()) null else WowButtonIcons.bitmap(context, iconKey)?.asImageBitmap()
     }
     Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onEditIcon) {
+        TextButton(onClick = onEditAction) { Text("绑定游戏动作条") }
+        if (actionSlot == 0) TextButton(onClick = onEditIcon) {
             if (image != null) {
                 Image(image, null, Modifier.size(30.dp))
                 Spacer(Modifier.width(8.dp))

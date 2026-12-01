@@ -87,6 +87,8 @@ fun ElementEditorDialog(
     val originalScale by remember { mutableFloatStateOf(element.scale) }
     val originalText by remember { mutableStateOf(element.text) } // Keep null as null
     val originalType by remember { mutableStateOf(element.type) }
+    var actionSlot by remember(element) { mutableIntStateOf(element.actionBarSlot) }
+    var choosingAction by remember(element) { mutableStateOf(false) }
     var wowIconKey by remember(element) { mutableStateOf(element.wowIconKey) }
     var showIconLabel by remember(element) { mutableStateOf(element.showIconLabel) }
     var sensitivity by remember(element) { mutableFloatStateOf(element.touchpadSensitivity) }
@@ -276,6 +278,7 @@ fun ElementEditorDialog(
     fun saveChanges() {
         element.setScale(currentScale)
         element.setText(textForSave())
+        element.actionBarSlot = if (types[currentTypeIndex] == ControlElement.Type.BUTTON) actionSlot else 0
         element.wowIconKey = wowIconKey
         element.showIconLabel = showIconLabel
         element.touchpadSensitivity = sensitivity
@@ -955,7 +958,11 @@ fun ElementEditorDialog(
                         strokeScale = currentButtonStrokeScale
                     )
 
-                    if (types[currentTypeIndex] == ControlElement.Type.BUTTON || types[currentTypeIndex] == ControlElement.Type.MODE_SHIFT) {
+                    if (types[currentTypeIndex] == ControlElement.Type.BUTTON) {
+                        SettingsMenuLink(colors = settingsTileColors(), title = { Text("绑定游戏动作条") },
+                            subtitle = { Text(app.gamenative.actionbar.ActionBarSlot.label(actionSlot)) }, onClick = { choosingAction = true })
+                    }
+                    if ((types[currentTypeIndex] == ControlElement.Type.BUTTON && actionSlot == 0) || types[currentTypeIndex] == ControlElement.Type.MODE_SHIFT) {
                         SettingsMenuLink(
                             colors = settingsTileColors(),
                             title = { Text(stringResource(R.string.wow_button_icon)) },
@@ -1232,6 +1239,7 @@ fun ElementEditorDialog(
                 // If this is a button and slot 0 (primary), update label text to match new binding
                 // (ControlElement.getDisplayText() returns custom text if set, otherwise binding text)
                 if (element.type == ControlElement.Type.BUTTON && slotIndex == 0) {
+                    actionSlot = 0
                     // Check if custom text is empty or same as old binding text
                     val customText = element.text
                     if (customText.isNullOrEmpty() || customText == bindingShortLabel(currentBindingCombo)) {
@@ -1270,6 +1278,9 @@ fun ElementEditorDialog(
         )
     }
 
+    if (choosingAction) ActionBarPicker(actionSlot, onSelect = {
+        actionSlot = it; hasUnsavedChanges = true; choosingAction = false
+    }, onClose = { choosingAction = false })
     if (choosingWowIcon) {
         WowButtonIconPicker(onSelect = { key ->
             if (key != wowIconKey) { wowIconKey = key; hasUnsavedChanges = true }

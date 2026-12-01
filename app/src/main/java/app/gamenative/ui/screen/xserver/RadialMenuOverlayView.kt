@@ -225,7 +225,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
     private fun drawIconAndLabel(canvas: Canvas, index: Int, x: Float, y: Float, side: Float, width: Float): Boolean {
-        if (icons.getOrNull(index) == null) return false
+        if (slots[index].actionBarSlot == 0 && icons.getOrNull(index) == null) return false
         if (menu?.showIconLabels != true) return drawIcon(canvas, index, x, y, side)
         val imageSize = min(side, width * .4f)
         val gap = min(3f * density, width * .05f)
@@ -238,6 +238,11 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
     private fun drawIcon(canvas: Canvas, index: Int, x: Float, y: Float, side: Float): Boolean {
+        val action = slots[index].actionBarSlot
+        if (action > 0) {
+            app.gamenative.actionbar.ActionBarFace.draw(this, canvas, action, x, y, side, 255, index == selectedIndex)
+            return true
+        }
         val icon = icons.getOrNull(index) ?: return false
         val half = side / 2f
         iconBounds.set(x - half, y - half, x + half, y + half)
@@ -315,7 +320,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.textSize = textSizePx
         textPaint.isFakeBoldText = selectedIndex >= 0
         val label = slots.getOrNull(selectedIndex)?.displayLabel ?: centerLabel
-        val maxLabelWidth = if (icons.any { it != null }) iconRadius * 1.4f else radius * 1.65f
+        val maxLabelWidth = if (slots.any { it.actionBarSlot > 0 } || icons.any { it != null }) iconRadius * 1.4f else radius * 1.65f
         canvas.drawText(fitLabel(label, maxLabelWidth), centerX, centeredTextBaseline(centerY, textPaint), textPaint)
     }
 

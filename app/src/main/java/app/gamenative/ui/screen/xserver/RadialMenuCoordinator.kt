@@ -417,7 +417,8 @@ class RadialMenuCoordinator(
         activeGrid = null
         opener = null
         activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
-        if (commit && slot != null) dispatchBinding(slot.bindingCombo)
+        if (commit && slot != null) dispatchBinding(if (slot.actionBarSlot > 0)
+            app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot) else slot.bindingCombo)
     }
 
     private fun updateSelection(point: PointF) {

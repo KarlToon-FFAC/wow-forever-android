@@ -1,0 +1,34 @@
+package app.gamenative.actionbar
+
+import java.nio.IntBuffer
+import org.junit.Assert.*
+import org.junit.Test
+
+class ActionBarWireTest {
+    // Emitted by tools/tests/actionbar_relay.lua. Keep Lua and the decoder interoperable.
+    private val words = javaClass.getResourceAsStream("/actionbar/relay-frame.csv")!!.bufferedReader().use {
+        it.readText().trim().split(',').map(String::toInt)
+    }
+    private fun buffer(values: List<Int>): IntBuffer {
+        val pixels = IntBuffer.allocate(320 * 4)
+        for ((i, v) in values.withIndex()) {
+            fun channel(shift: Int): Int { val n = (v shr shift and 15); return n*n+2*n }
+            val rgb = channel(8) shl 16 or (channel(4) shl 8) or channel(0)
+            repeat(2) { y -> repeat(4) { x -> pixels.put((i/64*2+y)*320+i%64*4+x,rgb) } }
+        }
+        return pixels
+    }
+    @Test fun decodesActualLuaFrameWithGammaPaddingAndWrappedRows() {
+        val frame = ActionBarWire.decode(buffer(words), 256,4,320)!!
+        assertEquals(1, frame.heartbeat); assertEquals(9, frame.slots.count { it != null })
+        assertEquals(SlotReading(27,135826,20f,1f), frame.slots[1]); assertNotNull(frame.slots[96])
+        assertEquals(3,frame.slots[13]?.flags); assertNull(frame.slots[2]); assertEquals("动作条 8 · 第 12 格", ActionBarSlot.label(96))
+    }
+    @Test fun rejectsMixedFramesClippedFramesAndMissingHeader() {
+        val bad = words.toMutableList(); bad[25] = bad[25] xor 1
+        assertNull(ActionBarWire.decode(buffer(bad), 256,4,320))
+        assertNull(ActionBarWire.decode(buffer(words), 240,4,320))
+        assertNull(ActionBarWire.decode(buffer(words), 256,2,320))
+        assertNull(ActionBarWire.decode(IntBuffer.allocate(3),256,4,320))
+    }
+}

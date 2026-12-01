@@ -30,6 +30,9 @@ public class RadialMenu {
     public static class Slot {
         private String label = "";
         private String wowIconKey = "";
+        private int actionBarSlot;
+        public int getActionBarSlot() { return actionBarSlot; }
+        public void setActionBarSlot(int slot) { actionBarSlot = app.gamenative.actionbar.ActionBarSlot.valid(slot); }
         private BindingCombo bindingCombo = BindingCombo.none();
 
         public String getWowIconKey() { return wowIconKey; }
@@ -76,16 +79,19 @@ public class RadialMenu {
         }
 
         public boolean isEnabled() {
-            return !bindingCombo.isEmpty();
+            return actionBarSlot > 0 || !bindingCombo.isEmpty();
         }
 
         public String getDisplayLabel() {
-            return !label.isEmpty() ? label : bindingCombo.toString();
+            if (!label.isEmpty()) return label;
+            if (actionBarSlot > 0) return app.gamenative.actionbar.ActionBarSlot.label(actionBarSlot);
+            return bindingCombo.toString();
         }
 
         public JSONObject toJSONObject() throws JSONException {
             JSONObject object = new JSONObject();
             object.put("label", label);
+            if (actionBarSlot != 0) object.put("actionBarSlot", actionBarSlot);
             if (!wowIconKey.isEmpty()) object.put("wowIcon", wowIconKey);
             object.put("binding", getBinding().name());
             if (!bindingCombo.isSingleBinding()) {
@@ -96,6 +102,7 @@ public class RadialMenu {
 
         public static Slot fromJSONObject(JSONObject object) {
             Slot slot = new Slot();
+            slot.setActionBarSlot(object.optInt("actionBarSlot"));
             slot.setWowIconKey(object.optString("wowIcon", ""));
             slot.setLabel(object.optString("label", ""));
             if (object.has("bindings")) {
