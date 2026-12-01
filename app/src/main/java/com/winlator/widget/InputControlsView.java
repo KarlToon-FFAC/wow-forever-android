@@ -121,6 +121,8 @@ public class InputControlsView extends View {
     private final LookThroughPointerState lookThroughPointerState = new LookThroughPointerState();
     private final TouchpadPointerRouter touchpadPointers = new TouchpadPointerRouter();
     private final int lookThroughTouchSlop;
+    private final ShooterZoneTaps zoneTaps = new ShooterZoneTaps();
+    private final Map<Binding, Runnable> zoneTapReleases = new EnumMap<>(Binding.class);
     // Right dynamic joystick (for gamepad_right_stick look type)
     private int rightJoystickPointerId = -1;
     private float rightJoystickCenterX, rightJoystickCenterY;
@@ -255,6 +257,7 @@ public class InputControlsView extends View {
         }
         ControlLayer current = modeLayers.active();
         if (profile == null || current == previous) return;
+        zoneTaps.clear();
         for (ControlElement element : profile.getElements()) {
             if (!isVisibleIn(element, previous) || isVisibleIn(element, current)) continue;
             int pointer = element.getCurrentPointerId();
@@ -1067,11 +1070,36 @@ public class InputControlsView extends View {
     }
 
     private void releaseAllShooterInputs() {
+        zoneTaps.clear();
+        for (Binding binding : zoneTapReleases.keySet().toArray(new Binding[0])) releaseZoneTap(binding);
         releaseShooterJoystick();
         releaseShooterLook();
         releaseRightJoystick();
         releasePendingButtonLook();
         releaseShooterSprint();
+    }
+
+    private void releaseZoneTap(Binding binding) {
+        Runnable pending = zoneTapReleases.remove(binding);
+        if (pending == null) return;
+        removeCallbacks(pending);
+        handleInputEvent(binding, false);
+        commitGamepadStateIfNeeded(binding);
+    }
+
+    private void pulseZoneTap(Binding binding) {
+        if (binding == Binding.NONE) return;
+        releaseZoneTap(binding);
+        handleInputEvent(binding, true);
+        if (binding.isKeyboard()) {
+            handleInputEvent(binding, false);
+        } else {
+            // A gamepad button must stay down long enough for the game to poll it.
+            commitGamepadStateIfNeeded(binding);
+            Runnable release = () -> releaseZoneTap(binding);
+            zoneTapReleases.put(binding, release);
+            postDelayed(release, SHOOTER_SPRINT_TAP_DURATION_MS);
+        }
     }
 
     private Binding getShooterSprintBinding() {
@@ -1429,8 +1457,9 @@ public class InputControlsView extends View {
         return true;
     }
 
-    private boolean handleShooterTouchDown(int pointerId, float x, float y, boolean allowButtonLookThrough) {
+    private boolean handleShooterTouchDown(int pointerId, float x, float y, boolean allowButtonLookThrough, long eventTime) {
         boolean handled = false;
+        boolean overControl = false;
 
         // Check container shooter mode toggle button first
         if (containerShooterMode && isRuntimeToggleVisible()) {
@@ -1458,6 +1487,7 @@ public class InputControlsView extends View {
             // Skip hidden sticks in container shooter mode
             if (!showTouchscreenControls || !isInCurrentLayer(element) || isStickHiddenByShooterMode(element)
                     || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
+            overControl |= element.containsPoint(x, y);
             if (element.handleTouchDown(pointerId, x, y)) {
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 handled = true;
@@ -1474,6 +1504,10 @@ public class InputControlsView extends View {
                 handled = startShooterJoystickPointer(pointerId, x, y);
             } else {
                 handled = startRightSideShooterPointer(pointerId, x, y, null);
+            }
+            if (handled && !overControl && shooterModeConfig != null) {
+                String name = isLeftSideTouch(x) ? shooterModeConfig.getLeftTapBinding() : shooterModeConfig.getRightTapBinding();
+                zoneTaps.start(pointerId, x, y, eventTime, Binding.fromString(name));
             }
         }
         return handled;
@@ -1643,7 +1677,7 @@ public class InputControlsView extends View {
 
                     // Shooter mode intercept (use containerShooterMode so toggle button is always reachable)
                     if ((shooterModeActive || containerShooterMode)
-                            && handleShooterTouchDown(pointerId, x, y, !touchscreenMode)) {
+                            && handleShooterTouchDown(pointerId, x, y, !touchscreenMode, event.getEventTime())) {
                         break;
                     }
 
@@ -1693,6 +1727,11 @@ public class InputControlsView extends View {
                         // Shooter mode intercept per pointer
                         if (shooterModeActive || containerShooterModeRuntime) {
                             int pid = event.getPointerId(i);
+                            if (zoneTaps.tracks(pid)) {
+                                for (int h = 0; h < event.getHistorySize(); h++)
+                                    zoneTaps.move(pid, event.getHistoricalX(i, h), event.getHistoricalY(i, h), lookThroughTouchSlop);
+                                zoneTaps.move(pid, x, y, lookThroughTouchSlop);
+                            }
                             if (handleShooterTouchMovePointer(pid, x, y)) continue;
                             // Non-intercepted pointer in shooter mode: try elements with correct ID
                             handled = false;
@@ -1765,6 +1804,9 @@ public class InputControlsView extends View {
                             releaseShooterLook();
                             handled = true;
                         }
+                        boolean canceled = (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
+                        pulseZoneTap(zoneTaps.finish(pointerId, event.getX(actionIndex), event.getY(actionIndex),
+                                event.getEventTime(), lookThroughTouchSlop, canceled));
                     }
                     for (ControlElement element : profile.getElements()) {
                         if (element.getType() == ControlElement.Type.NOTEBOOK_TOUCHPAD) {

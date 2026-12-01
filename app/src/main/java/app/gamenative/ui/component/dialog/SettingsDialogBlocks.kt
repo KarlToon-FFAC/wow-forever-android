@@ -462,15 +462,16 @@ fun BindingActionPicker(
     includeKeyboard: Boolean,
     includeGamepad: Boolean,
     allowedBindings: Set<String>? = null,
+    quickSection: SettingsActionCategory? = null,
     onBindingSelected: (String) -> Unit,
 ) {
     val binding = Binding.fromString(currentBinding)
     CategorizedActionPicker(
         currentValue = currentBinding,
-        currentLabel = if (binding != Binding.NONE) binding.toString() else currentBinding,
+        currentLabel = quickSection?.actions?.firstOrNull { it.first == currentBinding }?.second ?: binding.toString(),
         rowLabel = rowLabel,
         dialogTitle = rowLabel,
-        categories = buildBindingActionCategories(
+        categories = listOfNotNull(quickSection) + buildBindingActionCategories(
             includeKeyboard = includeKeyboard,
             includeGamepad = includeGamepad,
             allowedBindings = allowedBindings,

@@ -124,6 +124,24 @@ fun ShooterModeSettingsDialog(
                             onValueChange = { config = config.copy(lookType = it) },
                         )
 
+                        val tapShortcuts = SettingsActionCategory(stringResource(R.string.zone_tap_shortcuts), listOf(
+                            "NONE" to stringResource(R.string.zone_tap_disabled),
+                            "KEY_SPACE" to stringResource(R.string.zone_tap_jump),
+                            "KEY_NUM_LOCK" to stringResource(R.string.zone_tap_run),
+                        ))
+                        BindingActionPicker(
+                            rowLabel = stringResource(R.string.zone_tap_left), currentBinding = config.leftTapBinding,
+                            includeKeyboard = true, includeGamepad = true,
+                            allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
+                            onBindingSelected = { config = config.copy(leftTapBinding = it) },
+                        )
+                        BindingActionPicker(
+                            rowLabel = stringResource(R.string.zone_tap_right), currentBinding = config.rightTapBinding,
+                            includeKeyboard = true, includeGamepad = true,
+                            allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
+                            onBindingSelected = { config = config.copy(rightTapBinding = it) },
+                        )
+
                         SettingsDialogSectionHeader(stringResource(R.string.shooter_section_runtime))
 
                         SliderSettingBlock(

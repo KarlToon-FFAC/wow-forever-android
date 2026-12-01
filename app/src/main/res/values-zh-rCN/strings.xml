@@ -727,4 +727,10 @@
     <string name="wow_filter_menus">菜单</string>
     <string name="wow_filter_skills">技能</string>
     <string name="wow_filter_equipment">装备</string>
+    <string name="zone_tap_left">左侧空白区轻点</string>
+    <string name="zone_tap_right">右侧空白区轻点</string>
+    <string name="zone_tap_shortcuts">常用动作</string>
+    <string name="zone_tap_disabled">关闭</string>
+    <string name="zone_tap_jump">跳跃（空格）</string>
+    <string name="zone_tap_run">自动奔跑（Num Lock）</string>
 </resources>

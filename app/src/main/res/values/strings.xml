@@ -716,4 +716,10 @@
     <string name="wow_filter_menus">Menus</string>
     <string name="wow_filter_skills">Skills</string>
     <string name="wow_filter_equipment">Equipment</string>
+    <string name="zone_tap_left">Tap left empty area</string>
+    <string name="zone_tap_right">Tap right empty area</string>
+    <string name="zone_tap_shortcuts">Quick choices</string>
+    <string name="zone_tap_disabled">Off</string>
+    <string name="zone_tap_jump">Jump (Space)</string>
+    <string name="zone_tap_run">Auto-run (Num Lock)</string>
 </resources>

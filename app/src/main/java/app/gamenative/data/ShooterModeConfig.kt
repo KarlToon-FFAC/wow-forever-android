@@ -38,6 +38,8 @@ data class ShooterModeConfig(
     val outerRingSprintThreshold: Float = 0.85f,
     val outerRingSprintPressMode: Boolean = false,
     val sprintBinding: String = SPRINT_BINDING_SHIFT,
+    val leftTapBinding: String = "NONE",
+    val rightTapBinding: String = "NONE",
 ) {
     fun toJson(): String {
         return JSONObject().apply {
@@ -74,6 +76,8 @@ data class ShooterModeConfig(
             put(KEY_OUTER_RING_SPRINT_THRESHOLD, outerRingSprintThreshold.toDouble())
             put(KEY_OUTER_RING_SPRINT_PRESS_MODE, outerRingSprintPressMode)
             put(KEY_SPRINT_BINDING, sprintBinding)
+            put("leftTapBinding", leftTapBinding)
+            put("rightTapBinding", rightTapBinding)
         }.toString()
     }
 
@@ -272,6 +276,8 @@ data class ShooterModeConfig(
                         1.0f,
                     ),
                     outerRingSprintPressMode = obj.optBoolean(KEY_OUTER_RING_SPRINT_PRESS_MODE, false),
+                    leftTapBinding = normalizeTapBinding(obj.optString("leftTapBinding", "NONE")),
+                    rightTapBinding = normalizeTapBinding(obj.optString("rightTapBinding", "NONE")),
                     sprintBinding = normalizeSprintBinding(
                         obj.optString(KEY_SPRINT_BINDING, SPRINT_BINDING_SHIFT),
                     ),
@@ -292,6 +298,8 @@ data class ShooterModeConfig(
         private fun normalizeJoystickBehavior(value: String): String {
             return if (value in JOYSTICK_BEHAVIORS) value else JOYSTICK_ANCHORED
         }
+
+        private fun normalizeTapBinding(value: String) = value.takeIf { it in SPRINT_BINDINGS } ?: "NONE"
 
         private fun normalizeSprintBinding(value: String): String {
             val binding = Binding.fromString(value)
