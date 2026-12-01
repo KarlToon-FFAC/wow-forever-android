@@ -49,6 +49,6 @@
     <string name="standalone_mouse_wheel">鼠标滚轮</string>
     <string name="standalone_mouse_wheel_help">向上滑动向上滚，向下滑动向下滚。轻点为鼠标中键。</string>
     <string name="standalone_wheel_speed">滚轮灵敏度 · %1$.1f×</string>
-    <string name="quadrant_hold_left_drag">长按后左键拖动</string>
-    <string name="quadrant_hold_left_drag_help">直接滑动可移动指针。先按住再滑动会按住鼠标左键，抬指松开。</string>
+    <string name="quadrant_mouse_hold">长按后拖动</string>
+    <string name="quadrant_mouse_hold_help">直接滑动可移动指针。先按住再滑动会按住所选鼠标键，抬指松开。</string>
 </resources>

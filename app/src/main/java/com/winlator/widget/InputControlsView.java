@@ -174,33 +174,41 @@ public class InputControlsView extends View {
     private float radialDownX, radialDownY;
     private boolean radialMenuOpen;
     private boolean pendingTouchGamepadUpdate;
-    private ControlElement previewOwner;
+    private Object previewOwner;
     private BindingCombo previewDismiss;
     private android.widget.PopupWindow previewPopup;
 
     public void showButtonPreview(ControlElement button) {
-        if (previewOwner != null) hideButtonPreview(previewOwner);
-        previewOwner = button;
-        int slot = button.getActionBarSlot();
-        app.gamenative.actionbar.ActionBarSync.TooltipKeys keys = app.gamenative.actionbar.ActionBarSync.tooltipKeys(slot);
+        java.util.ArrayList<String> parts = new java.util.ArrayList<>();
+        if (button.getText() != null && !button.getText().isEmpty()) parts.add(button.getText());
+        for (int i = 0; i < 2; i++) {
+            BindingCombo combo = button.getBindingComboAt(i);
+            if (!combo.isEmpty()) parts.add(combo.toString());
+        }
+        String detail = parts.isEmpty() ? getResources().getString(R.string.not_set) : android.text.TextUtils.join("\n", parts);
+        showPreview(button, button.getActionBarSlot(), detail);
+    }
+
+    public void showMenuPreview(com.winlator.inputcontrols.RadialMenu.Slot slot) {
+        String detail = slot.getDisplayLabel();
+        String keys = slot.getBindingCombo().toString();
+        if (slot.getActionBarSlot() == 0 && !slot.getBindingCombo().isEmpty() && !detail.equals(keys)) {
+            detail += "\n" + keys;
+        }
+        showPreview(slot, slot.getActionBarSlot(), detail);
+    }
+
+    private void showPreview(Object owner, int slot, String detail) {
+        if (previewOwner != null) hideActionPreview(previewOwner);
+        previewOwner = owner;
+        app.gamenative.actionbar.ActionBarSync.TooltipKeys keys = slot > 0 ? app.gamenative.actionbar.ActionBarSync.tooltipKeys(slot) : null;
         if (keys != null) {
             previewDismiss = keys.getDismiss();
             tapPreviewKey(keys.getShow());
             return;
         }
         if (!isAttachedToWindow()) return;
-        String detail;
-        if (slot > 0) {
-            detail = app.gamenative.actionbar.ActionBarSlot.label(slot) + "\n" + getResources().getString(R.string.button_preview_unavailable);
-        } else {
-            java.util.ArrayList<String> parts = new java.util.ArrayList<>();
-            if (button.getText() != null && !button.getText().isEmpty()) parts.add(button.getText());
-            for (int i = 0; i < 2; i++) {
-                BindingCombo combo = button.getBindingComboAt(i);
-                if (!combo.isEmpty()) parts.add(combo.toString());
-            }
-            detail = parts.isEmpty() ? getResources().getString(R.string.not_set) : android.text.TextUtils.join("\n", parts);
-        }
+        if (slot > 0) detail = app.gamenative.actionbar.ActionBarSlot.label(slot) + "\n" + getResources().getString(R.string.button_preview_unavailable);
         android.widget.TextView label = new android.widget.TextView(getContext());
         label.setText(detail);
         label.setTextColor(Color.WHITE);
@@ -219,7 +227,7 @@ public class InputControlsView extends View {
         handleInputEvent(key, false);
     }
 
-    public void hideButtonPreview(ControlElement owner) {
+    public void hideActionPreview(Object owner) {
         if (previewOwner != owner) return;
         previewOwner = null;
         if (previewDismiss != null) tapPreviewKey(previewDismiss);
@@ -1734,7 +1742,7 @@ public class InputControlsView extends View {
             if (usesQuadrants()) {
                 if (!overControl) {
                     int index = ShooterQuadrantInput.index(x, y, getWidth(), getHeight());
-                    quadrantInput.down(pointerId, x, y, eventTime, shooterModeConfig.getQuadrants().get(index), !radialMenuOpen);
+                    quadrantInput.down(pointerId, x, y, eventTime, index, shooterModeConfig.getQuadrants().get(index), !radialMenuOpen);
                 }
                 return true;
             }

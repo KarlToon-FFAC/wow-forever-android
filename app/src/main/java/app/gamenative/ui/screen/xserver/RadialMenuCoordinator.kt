@@ -3,6 +3,8 @@ package app.gamenative.ui.screen.xserver
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.graphics.PointF
 import android.graphics.drawable.ColorDrawable
 import android.view.MotionEvent
@@ -81,6 +83,11 @@ class RadialMenuCoordinator(
             // Returning false lets Android route new fingers to their own touch targets.
             opener != Opener.CONTROL && onHostTouchEvent(event)
         }
+    }
+
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private val previewSelectedSlot = Runnable {
+        overlayView.slots.getOrNull(overlayView.selectedIndex())?.let { inputControlsView?.showMenuPreview(it) }
     }
 
     private var activeControlsProfile: ControlsProfile? = null
@@ -278,7 +285,7 @@ class RadialMenuCoordinator(
         if (opener != Opener.CONTROLLER) return
         val magnitude = sqrt(x * x + y * y)
         if (magnitude < 0.25f) {
-            overlayView.setSelectedIndex(-1)
+            selectSlot(-1)
             return
         }
         val grid = activeGrid
@@ -411,6 +418,7 @@ class RadialMenuCoordinator(
     private fun close(commit: Boolean) {
         if (openMenu == null) return
         val slot = overlayView.slots.getOrNull(overlayView.selectedIndex())
+        selectSlot(-1)
         overlayView.hide()
         inputControlsView?.setRadialMenuOpen(false)
         openMenu = null
@@ -437,7 +445,16 @@ class RadialMenuCoordinator(
             RadialMenu.Style.DIRECTIONAL -> radialSlotIndex(localX, localY, overlayView.deadZone(menu.style),
                 overlayView.slots.size)
         }
-        overlayView.setSelectedIndex(if (overlayView.slots.getOrNull(index)?.isEnabled == true) index else -1)
+        selectSlot(if (overlayView.slots.getOrNull(index)?.isEnabled == true) index else -1)
+    }
+
+    private fun selectSlot(index: Int) {
+        val previous = overlayView.selectedIndex()
+        if (previous == index) return
+        previewHandler.removeCallbacks(previewSelectedSlot)
+        overlayView.slots.getOrNull(previous)?.let { inputControlsView?.hideActionPreview(it) }
+        overlayView.setSelectedIndex(index)
+        if (index >= 0) previewHandler.postDelayed(previewSelectedSlot, ViewConfiguration.getLongPressTimeout().toLong())
     }
 
     private fun pointFromView(sourceView: View, x: Float, y: Float): PointF {

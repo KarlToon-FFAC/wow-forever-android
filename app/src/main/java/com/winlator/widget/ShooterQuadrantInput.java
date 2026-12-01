@@ -27,12 +27,14 @@ final class ShooterQuadrantInput {
         final ShooterQuadrant config;
         final float startX, startY;
         final long time;
+        final int index;
         float lastX, lastY;
         boolean dragged, ownsStick, allowTap;
         Binding pressed = Binding.NONE;
-        Contact(ShooterQuadrant config, float x, float y, long time) {
+        Contact(ShooterQuadrant config, float x, float y, long time, int index) {
             this.config = config;
             this.time = time;
+            this.index = index;
             startX = lastX = x;
             startY = lastY = y;
         }
@@ -57,8 +59,8 @@ final class ShooterQuadrantInput {
         canvas.drawLine(width * .5f, 0, width * .5f, height, grid);
     }
 
-    void down(int id, float x, float y, long time, ShooterQuadrant config, boolean allowTap) {
-        Contact c = new Contact(config, x, y, time);
+    void down(int id, float x, float y, long time, int index, ShooterQuadrant config, boolean allowTap) {
+        Contact c = new Contact(config, x, y, time, index);
         c.allowTap = allowTap;
         contacts.put(id, c);
     }
@@ -91,10 +93,18 @@ final class ShooterQuadrantInput {
                         mousePointer = id;
                         // Decide once, on the first movement beyond touch slop. A pause
                         // during a normal pointer drag must never grab the target.
-                        boolean heldBeforeMoving = drag == QuadrantDrag.POINTER && c.config.getHoldToLeftDrag() &&
-                                c.allowTap && eventTime - c.time >= ViewConfiguration.getLongPressTimeout();
-                        if (drag == QuadrantDrag.LEFT_DRAG || heldBeforeMoving) press(c, Binding.MOUSE_LEFT_BUTTON);
-                        if (drag == QuadrantDrag.RIGHT_DRAG) press(c, Binding.MOUSE_RIGHT_BUTTON);
+                        boolean upper = c.index < 2;
+                        long systemDelay = ViewConfiguration.getLongPressTimeout();
+                        boolean heldBeforeMoving = eventTime - c.time >= (upper ? Math.max(700L, systemDelay) : systemDelay);
+                        if (drag == QuadrantDrag.POINTER && c.allowTap && heldBeforeMoving) {
+                            switch (c.config.getMouseHold()) {
+                                case LEFT: press(c, Binding.MOUSE_LEFT_BUTTON); break;
+                                case RIGHT: press(c, Binding.MOUSE_RIGHT_BUTTON); break;
+                                default: break;
+                            }
+                        } else if (drag != QuadrantDrag.POINTER && (!upper || heldBeforeMoving)) {
+                            press(c, drag == QuadrantDrag.LEFT_DRAG ? Binding.MOUSE_LEFT_BUTTON : Binding.MOUSE_RIGHT_BUTTON);
+                        }
                     }
                     break;
                 default: break;

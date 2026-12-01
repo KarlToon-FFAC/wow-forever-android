@@ -124,4 +124,38 @@ class RadialMenuCoordinatorTest {
         verify(controls).handleInputEvent(Binding.KEY_1, true, 0f)
         menu.onRadialMenuInputCancelled()
     }
+    @Test
+    fun dwellFollowsTheHighlightedItemAndOnlyLiftCommits() {
+        val density = context.resources.displayMetrics.density
+        val gridMenu = requireNotNull(profile.getRadialMenu("grid"))
+        val first = gridMenu.slots[0].apply { actionBarSlot = 1 }
+        val last = gridMenu.slots[2]
+        val grid = GridMenuLayout.create(3, density, 1400f, 1000f)
+        val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f * density, true)
+        fun move(i: Int) = menu.onRadialMenuTouchMove(3, cx + grid.left(i) + grid.cellWidth / 2f,
+            cy + grid.top(i) + grid.cellHeight / 2f)
+        fun waitMs(ms: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            .idleFor(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val hold = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid"))
+        move(0)
+        waitMs(hold - 1)
+        verify(controls, never()).showMenuPreview(first)
+        move(0)
+        waitMs(1)
+        verify(controls).showMenuPreview(first)
+        move(2)
+        verify(controls).hideActionPreview(first)
+        waitMs(hold)
+        verify(controls).showMenuPreview(last)
+        verify(controls, never()).handleInputEvent(Binding.KEY_3, true, 0f)
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).hideActionPreview(last)
+        verify(controls).handleInputEvent(Binding.KEY_3, true, 0f)
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid"))
+        move(0)
+        menu.onRadialMenuInputCancelled()
+        waitMs(hold)
+        verify(controls, org.mockito.kotlin.times(1)).showMenuPreview(first)
+    }
 }

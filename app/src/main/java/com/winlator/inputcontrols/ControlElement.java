@@ -165,7 +165,7 @@ public class ControlElement {
         if (!releaseArmed) return;
         releaseArmed = false;
         inputControlsView.removeCallbacks(previewAfterHold);
-        inputControlsView.hideButtonPreview(this);
+        inputControlsView.hideActionPreview(this);
     }
 
     public void cancelReleaseOutside(int pointer, float x, float y) {
