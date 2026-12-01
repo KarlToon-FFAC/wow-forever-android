@@ -49,4 +49,6 @@
     <string name="standalone_mouse_wheel">Mouse wheel</string>
     <string name="standalone_mouse_wheel_help">Swipe up or down to scroll in that direction. Tap to middle-click.</string>
     <string name="standalone_wheel_speed">Wheel sensitivity · %1$.1f×</string>
+    <string name="quadrant_hold_left_drag">Hold then drag with the left button</string>
+    <string name="quadrant_hold_left_drag_help">Swipe to move the pointer. Hold still before swiping to drag with the left button until lift.</string>
 </resources>

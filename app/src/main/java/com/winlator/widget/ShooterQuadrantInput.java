@@ -67,7 +67,7 @@ final class ShooterQuadrantInput {
     boolean tracks(int id) { return contacts.get(id) != null; }
     boolean active() { return contacts.size() != 0; }
 
-    void move(int id, float x, float y) {
+    void move(int id, float x, float y, long eventTime) {
         Contact c = contacts.get(id);
         if (c == null) return;
         QuadrantDrag drag = c.config.getDrag();
@@ -81,7 +81,11 @@ final class ShooterQuadrantInput {
                 case POINTER: case LEFT_DRAG: case RIGHT_DRAG:
                     if (mousePointer == -1) {
                         mousePointer = id;
-                        if (drag == QuadrantDrag.LEFT_DRAG) press(c, Binding.MOUSE_LEFT_BUTTON);
+                        // Decide once, on the first movement beyond touch slop. A pause
+                        // during a normal pointer drag must never grab the target.
+                        boolean heldBeforeMoving = drag == QuadrantDrag.POINTER && c.config.getHoldToLeftDrag() &&
+                                c.allowTap && eventTime - c.time >= ViewConfiguration.getLongPressTimeout();
+                        if (drag == QuadrantDrag.LEFT_DRAG || heldBeforeMoving) press(c, Binding.MOUSE_LEFT_BUTTON);
                         if (drag == QuadrantDrag.RIGHT_DRAG) press(c, Binding.MOUSE_RIGHT_BUTTON);
                     }
                     break;
@@ -91,7 +95,7 @@ final class ShooterQuadrantInput {
         if (c.ownsStick) {
             if (drag == QuadrantDrag.RIGHT_STICK) view.handleRightJoystickMove(x, y);
             else view.handleShooterJoystickMove(x, y);
-        } else if (mousePointer == id) {
+        } else if (mousePointer == id && (x != c.lastX || y != c.lastY)) {
             view.getTouchpadView().movePointerFromLookThrough(x - c.lastX, y - c.lastY);
         }
         c.lastX = x;
@@ -101,7 +105,7 @@ final class ShooterQuadrantInput {
     void finish(int id, float x, float y, long time, boolean canceled) {
         Contact c = contacts.get(id);
         if (c == null) return;
-        if (!canceled) move(id, x, y);
+        if (!canceled) move(id, x, y, time);
         contacts.remove(id);
         if (mousePointer == id) mousePointer = -1;
         if (c.ownsStick) {

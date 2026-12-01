@@ -1986,8 +1986,8 @@ public class InputControlsView extends View {
                             int pid = event.getPointerId(i);
                             if (quadrantInput.tracks(pid)) {
                                 for (int h = 0; h < event.getHistorySize(); h++)
-                                    quadrantInput.move(pid, event.getHistoricalX(i, h), event.getHistoricalY(i, h));
-                                quadrantInput.move(pid, x, y);
+                                    quadrantInput.move(pid, event.getHistoricalX(i, h), event.getHistoricalY(i, h), event.getHistoricalEventTime(h));
+                                quadrantInput.move(pid, x, y, event.getEventTime());
                                 continue;
                             }
                             if (zoneTaps.tracks(pid)) {

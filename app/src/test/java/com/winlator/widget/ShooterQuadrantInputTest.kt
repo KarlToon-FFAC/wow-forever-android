@@ -24,6 +24,41 @@ class ShooterQuadrantInputTest {
         assertFalse(ShooterModeConfig.fromJson("{}").quadrantsEnabled)
     }
 
+    @Test fun secondQuadrantWaitsForHoldBeforeChoosingLeftDrag() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val view = mock<InputControlsView>()
+        val pad = mock<TouchpadView>()
+        whenever(view.context).thenReturn(context)
+        whenever(view.resources).thenReturn(context.resources)
+        whenever(view.touchpadView).thenReturn(pad)
+        val router = ShooterQuadrantInput(view)
+        val hold = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+        val old = ShooterQuadrant.read(org.json.JSONArray("""[{},{"drag":"POINTER"}]"""))
+        assertTrue(old[1].holdToLeftDrag)
+        assertFalse(old[0].holdToLeftDrag)
+        router.down(3, 10f, 10f, 0, old[1], true)
+        router.move(3, 60f, 10f, hold - 1)
+        router.move(3, 80f, 10f, hold + 40)
+        router.finish(3, 80f, 10f, hold + 70, false)
+        verify(pad, never()).sendMouseButton(any(), any())
+        clearInvocations(pad)
+        router.down(5, 10f, 10f, 0, old[1], true)
+        router.move(5, 11f, 10f, hold - 10)
+        router.move(5, 60f, 10f, hold)
+        router.move(5, 70f, 20f, hold + 20)
+        router.cancel()
+        inOrder(pad) {
+            verify(pad).sendMouseButton(Pointer.Button.BUTTON_LEFT, true)
+            verify(pad).movePointerFromLookThrough(50f, 0f)
+            verify(pad).movePointerFromLookThrough(10f, 10f)
+            verify(pad).sendMouseButton(Pointer.Button.BUTTON_LEFT, false)
+        }
+        clearInvocations(pad)
+        router.down(6, 10f, 10f, 0, old[1], true)
+        router.finish(6, 10f, 10f, hold + 500, false)
+        org.mockito.Mockito.verifyNoInteractions(pad)
+    }
+
     @Test fun dragAcrossBoundaryDoesNotClickAndCancellationReleasesOnlyItsButton() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val view = mock<InputControlsView>()
@@ -33,7 +68,7 @@ class ShooterQuadrantInputTest {
         whenever(view.touchpadView).thenReturn(pad)
         val router = ShooterQuadrantInput(view)
         router.down(0, 90f, 10f, 0, ShooterQuadrant("MOUSE_RIGHT_BUTTON", QuadrantDrag.LEFT_DRAG), true)
-        router.move(0, 35f, 80f)
+        router.move(0, 35f, 80f, 30)
         router.cancel()
         inOrder(pad) {
             verify(pad).sendMouseButton(Pointer.Button.BUTTON_LEFT, true)

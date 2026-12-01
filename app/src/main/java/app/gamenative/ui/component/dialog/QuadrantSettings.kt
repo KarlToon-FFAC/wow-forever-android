@@ -49,6 +49,12 @@ internal fun QuadrantSettings(config: ShooterModeConfig, onChange: (ShooterModeC
     }
     SettingsDropdownBlock(stringResource(R.string.quadrant_drag), stringResource(R.string.quadrant_drag_help),
         quadrant.drag, QuadrantDrag.values().toList(), dragLabels, { update(quadrant.copy(drag = it)) })
+    if (quadrant.drag == QuadrantDrag.POINTER) GestureBlock {
+        SettingsSwitch(colors = settingsTileColorsAlt(),
+            title = { Text(stringResource(R.string.quadrant_hold_left_drag)) },
+            subtitle = { Text(stringResource(R.string.quadrant_hold_left_drag_help)) },
+            state = quadrant.holdToLeftDrag, onCheckedChange = { update(quadrant.copy(holdToLeftDrag = it)) })
+    }
     if (quadrant.drag == QuadrantDrag.HOLD_KEY) {
         BindingActionPicker(stringResource(R.string.quadrant_hold), quadrant.held, true, true,
             ShooterModeConfig.SPRINT_BINDINGS.toSet(), quick) { update(quadrant.copy(held = it)) }
