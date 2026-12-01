@@ -14,6 +14,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import app.gamenative.R
+import app.gamenative.ui.component.settings.SettingsListDropdown
+
+@Composable
+internal fun TriggerTimingPicker(onRelease: Boolean?, select: (Boolean) -> Unit) {
+    SettingsListDropdown(
+        title = { Text(stringResource(R.string.button_trigger_timing)) },
+        value = when (onRelease) { false -> 0; true -> 1; null -> -1 },
+        items = listOf(stringResource(R.string.button_on_press),
+            stringResource(R.string.button_on_release)),
+        fallbackDisplay = stringResource(R.string.button_trigger_mixed),
+        onItemSelected = { select(it == 1) },
+    )
+}
 
 @Composable
 internal fun ActionBarPicker(current: Int, onSelect: (Int) -> Unit, onClose: () -> Unit) {

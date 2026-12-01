@@ -51,12 +51,15 @@ class InputControlsViewLayerRoutingTest {
         listOf(120f, 340f, 550f, 550f).forEach { down(0, it); up(0) }
         assertEquals(listOf(one, two), view.selectedButtons)
         assertTrue(view.applyButtonAppearance(1.2f, .8f, ControlElement.Shape.SQUARE))
+        assertTrue(view.applyButtonProperties(null, null, null, true))
         assertTrue(view.applyButtonAppearance(null, .75f, null))
+        assertFalse(other.isActivateOnRelease)
         assertEquals(ControlElement.Shape.CIRCLE, other.shape)
         view.setMultiSelecting(false)
         profile.loadElements(view)
         assertEquals(3, profile.elements.size)
         for (button in profile.elements.take(2)) {
+            assertTrue(button.isActivateOnRelease)
             assertEquals(1.2f, button.scale, .0001f)
             assertEquals(.75f, button.buttonOpacity, .0001f)
             assertEquals(ControlElement.Shape.SQUARE, button.shape)

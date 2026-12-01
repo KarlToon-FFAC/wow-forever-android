@@ -9,8 +9,8 @@ object ActionBarSlot {
     @JvmStatic fun label(id: Int) = if (valid(id) == 0) "手动按键" else "动作条 ${(id - 1) / 12 + 1} · 第 ${(id - 1) % 12 + 1} 格"
 }
 
-internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0)
-internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>)
+internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0, val previewKey: Int = 0)
+internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>, val dismissKey: Int = 0)
 
 /** Reads only the cells belonging to the declared packet. Row pitch can exceed visible width. */
 internal object ActionBarWire {
@@ -47,14 +47,18 @@ internal object ActionBarWire {
             return (nibble(c ushr 16 and 255, levels[2]) shl 8) or (nibble(c ushr 8 and 255, levels[1]) shl 4) or nibble(c and 255, levels[0])
         }
         val beat = word(20)
-        val count = word(21)
+        val header = word(21)
+        val previews = header and 128 != 0
+        val count = if (previews) header - 128 else header
         if (count !in 1..96) return null
-        val tail = 23 + count * 6
+        val tail = 23 + (if (previews) 1 + count * 7 else count * 6)
         if (width < ox + minOf(tail + 1, 64) * 4 || height < oy + (tail / 64 + 1) * 2 || signature(pixel(tail)) != 3) return null
         val readings = arrayOfNulls<SlotReading>(97)
         var pos = 22
-        var checksum = (beat * 31 + count) % 4093
+        var checksum = (beat * 31 + header) % 4093
         fun next(): Int = word(pos++).also { checksum = (checksum * 31 + it) % 4093 }
+        val dismissKey = if (previews) next() else 0
+        if (dismissKey !in 0..511) return null
         repeat(count) {
             val taggedSlot = next()
             val id = taggedSlot and 127
@@ -65,8 +69,10 @@ internal object ActionBarWire {
             val time = next()
             val fraction = next() / 4095f
             val seconds = if (time < 3600) time / 10f else 360f + (time - 3600) * 30f
-            readings[id] = SlotReading(key, icon, seconds, fraction, flags)
+            val previewKey = if (previews) next() else 0
+            if (previewKey !in 0..511) return null
+            readings[id] = SlotReading(key, icon, seconds, fraction, flags, previewKey)
         }
-        return if (checksum == word(pos)) BarFrame(beat, readings) else null
+        return if (checksum == word(pos)) BarFrame(beat, readings, dismissKey) else null
     }
 }

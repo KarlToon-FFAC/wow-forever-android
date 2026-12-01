@@ -13,6 +13,17 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class RadialMenuOrderTest {
+    @Test fun actionRangeIncludesBothEndsAndPersistsForAllMenuStyles() {
+        assertEquals(1..12, actionBarRange(1, 1, 12))
+        assertEquals(96..96, actionBarRange(8, 12, 12))
+        for (style in RadialMenu.Style.values()) {
+            val menu = RadialMenu().apply { this.style = style }
+            actionBarRange(3, 4, 8).forEach { menu.addSlot(RadialSlotDraft(null).copy(actionSlot = it).toSlot()) }
+            val saved = RadialMenu.fromJSONObject(menu.toJSONObject())
+            assertEquals((28..32).toList(), saved.selectionSlots.map { it.actionBarSlot })
+        }
+    }
+
     @Test fun reorderingMenusAndSlotsPreservesBindingsEmptySlotsAndDefaultOnReopen() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val profile = ControlsProfile(context, 1725).apply { name = "Order test" }

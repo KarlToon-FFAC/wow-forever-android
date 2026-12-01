@@ -25,6 +25,9 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
     var editSize by remember { mutableStateOf(false) }
     var editOpacity by remember { mutableStateOf(false) }
     var editShape by remember { mutableStateOf(false) }
+    val eligible = buttons.filter { it.supportsTriggerTiming() }
+    var editTiming by remember { mutableStateOf(false) }
+    var onRelease by remember { mutableStateOf(eligible.map { it.isActivateOnRelease }.distinct().singleOrNull()) }
     var menu by remember { mutableStateOf(false) }
 
     AlertDialog(onDismissRequest = onClose,
@@ -32,6 +35,10 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.batch_choose_properties))
+                if (eligible.isNotEmpty()) {
+                    BatchOption(stringResource(R.string.batch_trigger_timing, eligible.size), editTiming) { editTiming = it }
+                    if (editTiming) app.gamenative.ui.component.dialog.TriggerTimingPicker(onRelease) { onRelease = it }
+                }
                 BatchOption(stringResource(R.string.batch_size_value, size), editSize) { editSize = it }
                 if (editSize) Slider(value = size, onValueChange = { size = (it * 10).roundToInt() / 10f }, valueRange = .1f..5f, steps = 48)
                 BatchOption(stringResource(R.string.button_opacity), editOpacity) { editOpacity = it }
@@ -56,12 +63,12 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
             }
         },
         confirmButton = {
-            TextButton(enabled = editSize || editOpacity || editShape, onClick = {
-                view.applyButtonAppearance(size.takeIf { editSize }, when {
+            TextButton(enabled = (editSize || editOpacity || editShape || editTiming) && (!editTiming || onRelease != null), onClick = {
+                view.applyButtonProperties(size.takeIf { editSize }, when {
                     !editOpacity -> null
                     inherit -> ControlElement.INHERIT_BUTTON_OPACITY
                     else -> opacity
-                }, shape.takeIf { editShape })
+                }, shape.takeIf { editShape }, onRelease.takeIf { editTiming })
                 onClose()
             }) { Text(stringResource(R.string.batch_apply)) }
         },

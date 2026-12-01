@@ -24,6 +24,19 @@ class ActionBarWireTest {
         assertEquals(SlotReading(27,135826,20f,1f), frame.slots[1]); assertNotNull(frame.slots[96])
         assertEquals(3,frame.slots[13]?.flags); assertNull(frame.slots[2]); assertEquals("动作条 8 · 第 12 格", ActionBarSlot.label(96))
     }
+    @Test fun decodesPreviewChordsWithoutChangingActionKeys() {
+        val updated = javaClass.getResourceAsStream("/actionbar/relay-preview-frame.csv")!!.bufferedReader().use {
+            it.readText().trim().split(',').map(String::toInt)
+        }
+        val frame = ActionBarWire.decode(buffer(updated), 256, 4, 320)!!
+        val first = frame.slots[1]!!
+        assertEquals(27, first.key)
+        assertTrue(frame.dismissKey > 0 && first.previewKey > 0)
+        assertNotEquals(first.key, first.previewKey)
+        assertNotEquals(frame.dismissKey, first.previewKey)
+        assertEquals(3, frame.slots[13]?.flags)
+        assertEquals(0, ActionBarWire.decode(buffer(words), 256, 4, 320)!!.dismissKey)
+    }
     @Test fun rejectsMixedFramesClippedFramesAndMissingHeader() {
         val bad = words.toMutableList(); bad[25] = bad[25] xor 1
         assertNull(ActionBarWire.decode(buffer(bad), 256,4,320))

@@ -174,6 +174,63 @@ public class InputControlsView extends View {
     private float radialDownX, radialDownY;
     private boolean radialMenuOpen;
     private boolean pendingTouchGamepadUpdate;
+    private ControlElement previewOwner;
+    private BindingCombo previewDismiss;
+    private android.widget.PopupWindow previewPopup;
+
+    public void showButtonPreview(ControlElement button) {
+        if (previewOwner != null) hideButtonPreview(previewOwner);
+        previewOwner = button;
+        int slot = button.getActionBarSlot();
+        app.gamenative.actionbar.ActionBarSync.TooltipKeys keys = app.gamenative.actionbar.ActionBarSync.tooltipKeys(slot);
+        if (keys != null) {
+            previewDismiss = keys.getDismiss();
+            tapPreviewKey(keys.getShow());
+            return;
+        }
+        if (!isAttachedToWindow()) return;
+        String detail;
+        if (slot > 0) {
+            detail = app.gamenative.actionbar.ActionBarSlot.label(slot) + "\n" + getResources().getString(R.string.button_preview_unavailable);
+        } else {
+            java.util.ArrayList<String> parts = new java.util.ArrayList<>();
+            if (button.getText() != null && !button.getText().isEmpty()) parts.add(button.getText());
+            for (int i = 0; i < 2; i++) {
+                BindingCombo combo = button.getBindingComboAt(i);
+                if (!combo.isEmpty()) parts.add(combo.toString());
+            }
+            detail = parts.isEmpty() ? getResources().getString(R.string.not_set) : android.text.TextUtils.join("\n", parts);
+        }
+        android.widget.TextView label = new android.widget.TextView(getContext());
+        label.setText(detail);
+        label.setTextColor(Color.WHITE);
+        label.setBackgroundColor(0xee191622);
+        int pad = Math.round(12 * getResources().getDisplayMetrics().density);
+        label.setPadding(pad, pad, pad, pad);
+        previewPopup = new android.widget.PopupWindow(label, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        previewPopup.setTouchable(false);
+        int[] location = new int[2];
+        getLocationInWindow(location);
+        previewPopup.showAtLocation(this, android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL, 0, location[1] + pad);
+    }
+
+    private void tapPreviewKey(BindingCombo key) {
+        handleInputEvent(key, true);
+        handleInputEvent(key, false);
+    }
+
+    public void hideButtonPreview(ControlElement owner) {
+        if (previewOwner != owner) return;
+        previewOwner = null;
+        if (previewDismiss != null) tapPreviewKey(previewDismiss);
+        previewDismiss = null;
+        if (previewPopup != null) previewPopup.dismiss();
+        previewPopup = null;
+    }
+
+    public void flushPendingGamepad() {
+        if (pendingTouchGamepadUpdate) commitGamepadState();
+    }
     private int radialMenuTouchPointerId = MotionEvent.INVALID_POINTER_ID;
 
     public interface RadialMenuListener {
@@ -644,6 +701,10 @@ public class InputControlsView extends View {
     }
 
     public boolean applyButtonAppearance(Float scale, Float opacity, ControlElement.Shape shape) {
+        return applyButtonProperties(scale, opacity, shape, null);
+    }
+
+    public boolean applyButtonProperties(Float scale, Float opacity, ControlElement.Shape shape, Boolean onRelease) {
         if (!editMode || !multiSelecting || profile == null || selectedButtons.isEmpty()) return false;
         for (ControlElement button : selectedButtons) {
             if (!profile.getElements().contains(button) || !isInCurrentLayer(button)) return false;
@@ -652,6 +713,7 @@ public class InputControlsView extends View {
             if (scale != null) button.setScale(scale);
             if (opacity != null) button.setButtonOpacity(opacity);
             if (shape != null) button.setShape(shape);
+            if (onRelease != null && button.supportsTriggerTiming()) button.setActivateOnRelease(onRelease);
         }
         profile.save();
         invalidate();
@@ -829,6 +891,9 @@ public class InputControlsView extends View {
     }
 
     private void cancelTransientControls() {
+        if (profile != null) {
+            for (ControlElement element : profile.getElements()) if (element.hasReleaseGesture()) element.cancelTouch();
+        }
         if (modeLayers.active() != ControlLayer.BASE || radialMenuTouchActive || quadrantInput.active() || !zoneTapReleases.isEmpty()) cancelTouchRouting();
         else if (radialMenuListener != null) radialMenuListener.onRadialMenuInputCancelled();
     }
@@ -1843,6 +1908,19 @@ public class InputControlsView extends View {
                 cancelTouchRouting();
             }
 
+            if (actionMasked == MotionEvent.ACTION_MOVE || actionMasked == MotionEvent.ACTION_UP ||
+                    actionMasked == MotionEvent.ACTION_POINTER_UP) {
+                for (ControlElement element : profile.getElements()) {
+                    if (!element.hasReleaseGesture() || element.getCurrentPointerId() == -1) continue;
+                    int i = event.findPointerIndex(element.getCurrentPointerId());
+                    if (i < 0) continue;
+                    int id = event.getPointerId(i);
+                    for (int h = 0; h < event.getHistorySize(); h++) {
+                        element.cancelReleaseOutside(id, event.getHistoricalX(i, h), event.getHistoricalY(i, h));
+                    }
+                    element.cancelReleaseOutside(id, event.getX(i), event.getY(i));
+                }
+            }
             switch (actionMasked) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN: {

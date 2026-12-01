@@ -205,6 +205,7 @@ private fun RadialMenuEditor(
             repeat(RadialMenu.MAX_SLOTS) { add(RadialSlotDraft(initialSlots.getOrNull(it))) }
         }
     }
+    var choosingRange by remember(menu) { mutableStateOf(false) }
     var actionSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var iconSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var bindingSlotToEdit by remember { mutableStateOf<Int?>(null) }
@@ -302,6 +303,7 @@ private fun RadialMenuEditor(
             )
 
             SectionHeader(text = stringResource(R.string.quick_presets))
+            TextButton(onClick = { choosingRange = true }) { Text(stringResource(R.string.action_range)) }
             PresetButtons(
                 onCommonPreset = {
                     applyPreset(
@@ -344,6 +346,13 @@ private fun RadialMenuEditor(
         }
     }
 
+    if (choosingRange) ActionRangePicker(slots.take(slotCount).map { it.actionSlot }, onClose = { choosingRange = false }) { range ->
+        for (i in slots.indices) {
+            slots[i] = RadialSlotDraft(null).copy(actionSlot = if (i < range.count()) range.first + i else 0)
+        }
+        slotCount = range.count()
+        choosingRange = false
+    }
     actionSlotToEdit?.let { index ->
         ActionBarPicker(slots[index].actionSlot, onSelect = {
             slots[index] = slots[index].copy(actionSlot = it); actionSlotToEdit = null
@@ -505,6 +514,36 @@ private fun SlotCountSetting(
 
 internal fun <T> MutableList<T>.moveRadialItem(from: Int, to: Int) {
     if (from in indices && to in indices && from != to) add(to, removeAt(from))
+}
+
+internal fun actionBarRange(bar: Int, first: Int, last: Int): IntRange {
+    require(bar in 1..8 && first in 1..12 && last in first..12)
+    val offset = (bar - 1) * 12
+    return (offset + first)..(offset + last)
+}
+
+@Composable
+private fun ActionRangePicker(current: List<Int>, onClose: () -> Unit, apply: (IntRange) -> Unit) {
+    val firstId = current.firstOrNull()?.takeIf { it in 1..96 }
+    var bar by remember { mutableIntStateOf(if (firstId == null) 1 else (firstId - 1) / 12 + 1) }
+    var first by remember { mutableIntStateOf(if (firstId == null) 1 else (firstId - 1) % 12 + 1) }
+    var last by remember { mutableIntStateOf(
+        if (firstId != null && first + current.size - 1 <= 12 && current.indices.all { current[it] == firstId + it })
+            first + current.size - 1 else 12) }
+    AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(R.string.action_range)) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SettingsListDropdown(value = bar - 1, items = (1..8).map(Int::toString),
+                title = { Text(stringResource(R.string.action_range_bar)) }, onItemSelected = { bar = it + 1 })
+            SettingsListDropdown(value = first - 1, items = (1..12).map(Int::toString),
+                title = { Text(stringResource(R.string.action_range_first)) }, onItemSelected = {
+                    first = it + 1; last = maxOf(first, last)
+                })
+            SettingsListDropdown(value = last - first, items = (first..12).map(Int::toString),
+                title = { Text(stringResource(R.string.action_range_last)) }, onItemSelected = { last = first + it })
+            Text(stringResource(R.string.action_range_summary, last - first + 1))
+        }
+    }, confirmButton = { TextButton(onClick = { apply(actionBarRange(bar, first, last)) }) { Text(stringResource(R.string.batch_apply)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } })
 }
 
 internal data class RadialSlotDraft(val label: String, val binding: BindingCombo, val icon: String, val actionSlot: Int = 0) {

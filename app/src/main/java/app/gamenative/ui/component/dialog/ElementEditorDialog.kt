@@ -87,6 +87,7 @@ fun ElementEditorDialog(
     val originalScale by remember { mutableFloatStateOf(element.scale) }
     val originalText by remember { mutableStateOf(element.text) } // Keep null as null
     val originalType by remember { mutableStateOf(element.type) }
+    var onRelease by remember(element) { mutableStateOf(element.isActivateOnRelease) }
     var actionSlot by remember(element) { mutableIntStateOf(element.actionBarSlot) }
     var choosingAction by remember(element) { mutableStateOf(false) }
     var wowIconKey by remember(element) { mutableStateOf(element.wowIconKey) }
@@ -278,6 +279,7 @@ fun ElementEditorDialog(
     fun saveChanges() {
         element.setScale(currentScale)
         element.setText(textForSave())
+        element.isActivateOnRelease = onRelease
         element.actionBarSlot = if (types[currentTypeIndex] == ControlElement.Type.BUTTON) actionSlot else 0
         element.wowIconKey = wowIconKey
         element.showIconLabel = showIconLabel
@@ -961,6 +963,9 @@ fun ElementEditorDialog(
                     if (types[currentTypeIndex] == ControlElement.Type.BUTTON) {
                         SettingsMenuLink(colors = settingsTileColors(), title = { Text("绑定游戏动作条") },
                             subtitle = { Text(app.gamenative.actionbar.ActionBarSlot.label(actionSlot)) }, onClick = { choosingAction = true })
+                        if (actionSlot > 0 || (0..1).none { element.getBindingComboAt(it).contains(Binding.OPEN_RADIAL_MENU) }) {
+                            TriggerTimingPicker(onRelease) { onRelease = it; hasUnsavedChanges = true }
+                        }
                     }
                     if ((types[currentTypeIndex] == ControlElement.Type.BUTTON && actionSlot == 0) || types[currentTypeIndex] == ControlElement.Type.MODE_SHIFT) {
                         SettingsMenuLink(

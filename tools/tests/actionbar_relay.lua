@@ -4,9 +4,17 @@ local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
 local secret = {}; function issecretvalue(v) return v == secret end
 local function noop() end
-local function frame()
+local clicks, shownSlot, visible = {}, nil, false
+local function frame(kind, name)
     local f = setmetatable({}, {__index=function() return noop end})
-    function f:SetScript(k,fn) hooks[k]=fn end
+    function f:SetScript(k,fn)
+        if kind=="Button" then clicks[name]=fn else hooks[k]=fn end
+    end
+    if kind=="GameTooltip" then
+        function f:SetAction(slot) shownSlot=slot end
+        function f:Show() visible=true end
+        function f:Hide() visible=false end
+    end
     function f:RegisterEvent(k) events[k]=true end
     function f:CreateTexture()
         local idx = #cells+1; cells[idx]=0
@@ -20,6 +28,9 @@ function InCombatLockdown() return combat end
 function GetTime() return now end
 function ClearOverrideBindings() assert(not combat); aliases={} end
 function SetOverrideBinding(_,_,key,cmd) assert(not combat and not busy[key]); aliases[key]=cmd end
+function SetOverrideBindingClick(owner,priority,key,name,button)
+    SetOverrideBinding(owner,priority,key,"CLICK "..name..":"..button)
+end
 function GetBindingAction(key, overrides) return (overrides and aliases[key]) or busy[key] or "" end
 function GetBindingKey(cmd) if cmd=="ACTIONBUTTON1" then return "1" end end
 local touched={}
@@ -36,12 +47,18 @@ local function event(name) hooks.OnEvent(nil,name) end
 step(); assert(events.ACTIONBAR_PAGE_CHANGED and events.UPDATE_BINDINGS)
 for _,slot in ipairs({1,61,49,25,37,145,157,169,180}) do assert(touched[slot],slot) end
 assert(aliases['CTRL-SHIFT-B']=='MULTIACTIONBAR1BUTTON1' and not aliases['CTRL-SHIFT-A'])
-assert(cells[29]==13+3*128)
-assert(cells[23]==1 and cells[24]==27 and cells[27]==200 and cells[28]==4095)
+assert(cells[31]==13+3*128)
+assert(cells[22]==128+#selected and cells[23]>0 and cells[30]>0)
+assert(aliases["CTRL-SHIFT-K"]=="CLICK WFP_ActionPreviewButton1:LeftButton")
+clicks.WFP_ActionPreviewButton1(); assert(visible and shownSlot==1)
+clicks.WFP_ActionPreviewButton0(); assert(not visible)
+assert(cells[24]==1 and cells[25]==27 and cells[28]==200 and cells[29]==4095)
 if arg and arg[1] then local file=assert(io.open(arg[1],'w')); file:write(table.concat(cells,',')); file:close() end
-combat=true; guarded=true; now=1003; event('UPDATE_BINDINGS'); step(); assert(cells[27]==170)
-ActionButton1.action=73; touched={}; event('UPDATE_BONUS_ACTIONBAR'); step(); assert(touched[73] and not touched[1]); assert(cells[27]==0)
-combat=false; guarded=false; event('PLAYER_REGEN_ENABLED'); step(); assert(cells[27]==170)
-charges=1; step(); assert(cells[27]==0 and cells[28]==0)
-charges=0; rate=2; step(); assert(cells[27]==70)
+combat=true; guarded=true; now=1003; event('UPDATE_BINDINGS'); step(); assert(cells[28]==170)
+ActionButton1.action=73; touched={}; event('UPDATE_BONUS_ACTIONBAR'); step(); assert(touched[73] and not touched[1]); assert(cells[28]==0)
+clicks.WFP_ActionPreviewButton1(); assert(visible and shownSlot==73)
+clicks.WFP_ActionPreviewButton0(); assert(not visible)
+combat=false; guarded=false; event('PLAYER_REGEN_ENABLED'); step(); assert(cells[28]==170)
+charges=1; step(); assert(cells[28]==0 and cells[29]==0)
+charges=0; rate=2; step(); assert(cells[28]==70)
 print('Relay checks passed for all eight bars, paging, existing and occupied keys, combat restrictions, charges and rate.')

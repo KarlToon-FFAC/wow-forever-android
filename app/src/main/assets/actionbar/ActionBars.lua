@@ -40,6 +40,33 @@ local function command(id)
     return "MULTIACTIONBAR" .. (bar-1) .. "BUTTON" .. n
 end
 local function public(v) return not issecretvalue or not issecretvalue(v) end
+-- Dedicated UI buttons only display or dismiss this private tooltip. Cast keys keep
+-- priority. Resolve the live action on click so paging, macros and items work.
+local tip = CreateFrame("GameTooltip", "WFP_ActionPreviewTooltip", UIParent, "GameTooltipTemplate")
+tip:EnableMouse(false)
+local previewButtons, previewTokens, hideToken = {}, {}, nil
+local function previewButton(id)
+    if previewButtons[id] then return previewButtons[id] end
+    local name = "WFP_ActionPreviewButton"..id
+    local button = CreateFrame("Button", name, UIParent)
+    button:RegisterForClicks("AnyDown", "AnyUp")
+    button:SetScript("OnClick", function()
+        if id == 0 then tip:Hide(); return end
+        local slot = action(id)
+        tip:SetOwner(UIParent, "ANCHOR_NONE")
+        tip:ClearAllPoints()
+        tip:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -12, 24)
+        tip:ClearLines()
+        if HasAction and not HasAction(slot) then
+            tip:SetText(EMPTY or "—")
+        else
+            tip:SetAction(slot)
+        end
+        tip:Show()
+    end)
+    previewButtons[id] = name
+    return name
+end
 local bindingDirty, applying = true, false
 local function bind()
     if InCombatLockdown() then return end
@@ -62,11 +89,47 @@ local function bind()
             end
         end
     end
+    -- Walk unused two-modifier chords after reserving every normal action.
+    -- Exclude navigation/system keys such as Alt+Ctrl+Delete.
+    local candidates = {}
+    for token = 4*#baseKeys+1, #keys do
+        local base = baseKeys[(token-1) % #baseKeys + 1]
+        if base:len()==1 or base:match("^NUMPAD") or
+                (base:match("^F%d") and not keys[token]:match("^ALT%-CTRL")) then
+            candidates[#candidates+1] = token
+        end
+    end
+    -- A full eight-bar layout can need 97 preview keys in addition to 96
+    -- activation keys. Fall back to unused single-modifier function/keypad keys.
+    for token = #baseKeys+1, 4*#baseKeys do
+        local base = baseKeys[(token-1) % #baseKeys + 1]
+        if base:match("^NUMPAD") or (base:match("^F%d") and not keys[token]:match("^ALT%-")) then
+            candidates[#candidates+1] = token
+        end
+    end
+    local candidate = 1
+    local function bindPreview(id)
+        local name = previewButton(id)
+        while candidate <= #candidates do
+            local token = candidates[candidate]
+            candidate = candidate + 1
+            local key = keys[token]
+            if (GetBindingAction(key,true) or "") == "" then
+                SetOverrideBindingClick(owner, false, key, name, "LeftButton")
+                if GetBindingAction(key,true) == "CLICK "..name..":LeftButton" then return token end
+            end
+        end
+    end
+    hideToken = bindPreview(0)
+    previewTokens = {}
+    if hideToken then
+        for _,id in ipairs(slots) do previewTokens[id] = bindPreview(id) end
+    end
     applying, bindingDirty = false, false
 end
 -- 4x2 physical pixels per cell. Each RGB channel carries four bits. Calibration
 -- swatches compensate for gamma; the checksum rejects partially presented frames.
-local cols, count = 64, 22 + 6*#slots + 2
+local cols, count = 64, 23 + 7*#slots + 2
 local rows = math.ceil(count/cols)
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
@@ -146,7 +209,7 @@ local function publish()
     beat=(beat+1)%4096
     local pos,sum=20,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
-    emit(beat); emit(#slots)
+    emit(beat); emit(128 + #slots); emit(hideToken or 0)
     local now=GetTime()
     for _,id in ipairs(slots) do
         local ok,icon,time,frac,slot=pcall(sample,id,now)
@@ -156,7 +219,7 @@ local function publish()
             local known,value=pcall(availability,slot)
             if known then flags=value end
         end
-        emit(id + flags*128); emit(tokens[id] or 0); emit(math.floor(icon/4096)); emit(icon%4096); emit(time); emit(frac)
+        emit(id + flags*128); emit(tokens[id] or 0); emit(math.floor(icon/4096)); emit(icon%4096); emit(time); emit(frac); emit(previewTokens[id] or 0)
     end
     put(pos,sum); put(pos+1,0x0FF)
 end

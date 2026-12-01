@@ -39,6 +39,16 @@ object ActionBarSync {
     }
     @JvmStatic fun binding(slot: Int): BindingCombo = keys.getOrNull((reading(slot)?.key ?: 0) - 1) ?: BindingCombo.none()
 
+    data class TooltipKeys(val show: BindingCombo, val dismiss: BindingCombo)
+    @JvmStatic fun tooltipKeys(slot: Int): TooltipKeys? {
+        val snap = snapshot ?: return null
+        if (SystemClock.uptimeMillis() - snap.observed >= 650) return null
+        val action = snap.frame.slots.getOrNull(slot) ?: return null
+        val show = keys.getOrNull(action.previewKey - 1) ?: return null
+        val dismiss = keys.getOrNull(snap.frame.dismissKey - 1) ?: return null
+        return TooltipKeys(show, dismiss)
+    }
+
     @JvmStatic @Synchronized fun onPresent(pixmap: Drawable, width: Int, height: Int, screenWidth: Int, screenHeight: Int) {
         val now = SystemClock.uptimeMillis()
         if (!enabled || now < nextRead || width < screenWidth * .6 || height < screenHeight * .6) return

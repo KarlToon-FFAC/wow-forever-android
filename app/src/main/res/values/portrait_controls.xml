@@ -35,4 +35,15 @@
     <string name="copy_control">Copy control</string>
     <string name="radial_move_up">Move up</string>
     <string name="radial_move_down">Move down</string>
+    <string name="button_trigger_timing">Trigger timing</string>
+    <string name="button_on_press">Immediately on press</string>
+    <string name="button_on_release">On release (hold for details)</string>
+    <string name="button_trigger_mixed">Mixed settings — choose a value</string>
+    <string name="batch_trigger_timing">Trigger timing (%1$d buttons)</string>
+    <string name="button_preview_unavailable">Tooltip unavailable. For newly bound slots, save the layout and enter /reload in game.</string>
+    <string name="action_range">Bind action bar range</string>
+    <string name="action_range_bar">Action bar</string>
+    <string name="action_range_first">First slot</string>
+    <string name="action_range_last">Last slot</string>
+    <string name="action_range_summary">Replace the current entries with these %1$d live action slots when you save the menu.</string>
 </resources>

@@ -447,6 +447,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 element.setScale((float)elementJSONObject.getDouble("scale"));
                 element.setText(elementJSONObject.getString("text"));
                 element.setIconId(elementJSONObject.getInt("iconId"));
+                element.setActivateOnRelease(elementJSONObject.optBoolean("activateOnRelease", false));
                 element.setActionBarSlot(elementJSONObject.optInt("actionBarSlot"));
                 element.setWowIconKey(elementJSONObject.optString("wowIconKey", ""));
                 element.setShowIconLabel(elementJSONObject.optBoolean("showIconLabel", false));

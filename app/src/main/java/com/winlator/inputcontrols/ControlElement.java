@@ -137,6 +137,49 @@ public class ControlElement {
 
     private String wowIconKey = "";
     private int actionBarSlot;
+    private boolean activateOnRelease;
+    private boolean releaseArmed;
+    private boolean gamepadPulse;
+    private final Runnable previewAfterHold = () -> showReleasePreview();
+    private final Runnable endGamepadPulse = () -> finishGamepadPulse();
+    public boolean isActivateOnRelease() { return activateOnRelease; }
+    public void setActivateOnRelease(boolean value) { activateOnRelease = value; }
+    public boolean supportsTriggerTiming() { return type == Type.BUTTON && !isRadialMenuButton(); }
+    public boolean hasReleaseGesture() { return releaseArmed || gamepadPulse; }
+
+    private void showReleasePreview() {
+        if (releaseArmed) inputControlsView.showButtonPreview(this);
+    }
+
+    private void finishGamepadPulse() {
+        if (!gamepadPulse) return;
+        gamepadPulse = false;
+        inputControlsView.removeCallbacks(endGamepadPulse);
+        handleBindingInputEvent(0, false);
+        handleBindingInputEvent(1, false);
+        inputControlsView.flushPendingGamepad();
+    }
+
+    private void clearReleasePreview() {
+        if (!releaseArmed) return;
+        releaseArmed = false;
+        inputControlsView.removeCallbacks(previewAfterHold);
+        inputControlsView.hideButtonPreview(this);
+    }
+
+    public void cancelReleaseOutside(int pointer, float x, float y) {
+        if (releaseArmed && currentPointerId == pointer && !containsPoint(x, y)) cancelTouch();
+    }
+
+    private boolean needsGamepadPulse() {
+        if (usesActionBar() || usesToggleSwitch()) return false;
+        for (int i = 0; i < 2; i++) {
+            BindingCombo combo = getBindingComboAt(i);
+            if (combo.isSequence()) continue;
+            for (Binding binding : combo.getBindings()) if (binding.isGamepad()) return true;
+        }
+        return false;
+    }
     private BindingCombo pressedActionBarKey = BindingCombo.none();
     public int getActionBarSlot() { return actionBarSlot; }
     public void setActionBarSlot(int slot) { actionBarSlot = app.gamenative.actionbar.ActionBarSlot.valid(slot); }
@@ -536,6 +579,7 @@ public class ControlElement {
         copy.setIconId(iconId);
         copy.setWowIconKey(wowIconKey);
         copy.setActionBarSlot(actionBarSlot);
+        copy.setActivateOnRelease(activateOnRelease);
         copy.setShowIconLabel(showIconLabel);
         copy.setTouchpadSensitivity(touchpadSensitivity);
         copy.setStickDeadzones(stickDeadzoneX, stickDeadzoneY);
@@ -1353,6 +1397,7 @@ public class ControlElement {
             elementJSONObject.put("toggleSwitch", toggleSwitch);
             elementJSONObject.put("text", text);
             elementJSONObject.put("iconId", iconId);
+            if (activateOnRelease) elementJSONObject.put("activateOnRelease", true);
             if (usesActionBar()) elementJSONObject.put("actionBarSlot", actionBarSlot);
             if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
             if (showIconLabel) elementJSONObject.put("showIconLabel", true);
@@ -1487,6 +1532,12 @@ public class ControlElement {
                     inputControlsView.invalidate();
                     return true;
                 }
+                if (activateOnRelease) {
+                    finishGamepadPulse();
+                    releaseArmed = true;
+                    inputControlsView.postDelayed(previewAfterHold, android.view.ViewConfiguration.getLongPressTimeout());
+                    return true;
+                }
                 if (isKeepButtonPressedAfterMinTime()) touchTime = System.currentTimeMillis();
                 if (!usesToggleSwitch() || !selected) {
                     currentPointerActivatedButtonBindings = true;
@@ -1523,6 +1574,7 @@ public class ControlElement {
         }
 
         if (pointerId == currentPointerId && (type == Type.BUTTON || type == Type.SHOOTER_MODE)) {
+            cancelReleaseOutside(pointerId, x, y);
             return true;
         }
 
@@ -1736,7 +1788,19 @@ public class ControlElement {
                     inputControlsView.invalidate();
                     return true;
                 }
-                else if (isKeepButtonPressedAfterMinTime() && touchTime != null) {
+                if (releaseArmed) {
+                    clearReleasePreview();
+                    if (!usesToggleSwitch() || !selected) {
+                        handleBindingInputEvent(0, true);
+                        handleBindingInputEvent(1, true);
+                    }
+                    if (needsGamepadPulse()) {
+                        gamepadPulse = true;
+                        inputControlsView.flushPendingGamepad();
+                        inputControlsView.postDelayed(endGamepadPulse, 80);
+                    }
+                }
+                if (isKeepButtonPressedAfterMinTime() && touchTime != null) {
                     selected = (System.currentTimeMillis() - (long)touchTime) > BUTTON_MIN_TIME_TO_KEEP_PRESSED;
                     if (!selected) {
                         handleBindingInputEvent(0, false);
@@ -1745,7 +1809,7 @@ public class ControlElement {
                     touchTime = null;
                     inputControlsView.invalidate();
                 }
-                else if (!usesToggleSwitch() || selected) {
+                else if (!gamepadPulse && (!usesToggleSwitch() || selected)) {
                     handleBindingInputEvent(0, false);
                     handleBindingInputEvent(1, false);
                 }
@@ -1801,6 +1865,8 @@ public class ControlElement {
     }
 
     public boolean cancelTouch() {
+        finishGamepadPulse();
+        clearReleasePreview();
         if (type == Type.STICK) inputControlsView.movementStickReleased(currentPointerId);
         if (type == Type.NOTEBOOK_TOUCHPAD) return notebook != null && notebook.cancel();
         if (currentPointerId == -1) return false;

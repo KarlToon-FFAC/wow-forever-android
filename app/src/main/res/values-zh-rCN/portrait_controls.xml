@@ -35,4 +35,15 @@
     <string name="copy_control">复制控件</string>
     <string name="radial_move_up">上移</string>
     <string name="radial_move_down">下移</string>
+    <string name="button_trigger_timing">触发时机</string>
+    <string name="button_on_press">按下立即触发</string>
+    <string name="button_on_release">松开执行（长按查看说明）</string>
+    <string name="button_trigger_mixed">所选按钮设置不同，请选择</string>
+    <string name="batch_trigger_timing">触发时机（%1$d 个按钮）</string>
+    <string name="button_preview_unavailable">动作条说明暂不可用。新绑定的格子请保存布局后在游戏中输入 /reload。</string>
+    <string name="action_range">绑定动作条范围</string>
+    <string name="action_range_bar">动作条</string>
+    <string name="action_range_first">起始格</string>
+    <string name="action_range_last">结束格</string>
+    <string name="action_range_summary">将用这 %1$d 个动态动作格替换当前菜单项。保存菜单后生效。</string>
 </resources>

@@ -13,6 +13,34 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ControlElementCancellationTest {
     @Test
+    fun releaseModePreviewsWithoutFiringThenExecutesOnceOrCancelsOnExit() {
+        val view = mockk<InputControlsView>(relaxed = true)
+        every { view.snappingSize } returns 10
+        val timer = io.mockk.slot<Runnable>()
+        every { view.postDelayed(capture(timer), any()) } returns true
+        val key = ControlElement(view).apply {
+            setX(50); setY(50); setBindingAt(0, Binding.KEY_A); isActivateOnRelease = true
+        }
+        assertTrue(key.handleTouchDown(2, 50f, 50f))
+        timer.captured.run()
+        verify { view.showButtonPreview(key) }
+        verify(exactly = 0) { view.handleInputEvent(Binding.KEY_A, any()) }
+        assertTrue(key.handleTouchUp(2))
+        assertFalse(key.handleTouchUp(2))
+        assertTrue(key.handleTouchDown(9, 50f, 50f))
+        key.handleTouchMove(9, 500f, 500f)
+        key.handleTouchMove(9, 50f, 50f)
+        assertFalse(key.handleTouchUp(9))
+        timer.captured.run()
+        assertTrue(key.handleTouchDown(9, 50f, 50f))
+        key.cancelForLayerChange()
+        assertFalse(key.handleTouchUp(9))
+        verify(exactly = 1) { view.showButtonPreview(key) }
+        verify(exactly = 1) { view.handleInputEvent(Binding.KEY_A, true) }
+        verify(exactly = 1) { view.handleInputEvent(Binding.KEY_A, false) }
+    }
+
+    @Test
     fun `cancelling a held button releases its binding without handling a normal up`() {
         val view = mockk<InputControlsView>(relaxed = true)
         every { view.snappingSize } returns 10
