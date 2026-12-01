@@ -81,6 +81,43 @@ public class ControlElement {
     private BindingCombo[] bindings = {BindingCombo.none(), BindingCombo.none(), BindingCombo.none(), BindingCombo.none()};
     private Object[] bindingSources = createBindingSources(bindings.length);
     private float scale = 1.0f;
+    private String parentCanvasId = "";
+    private String layoutMenuId = "";
+    private int menuWidthPercent = 75, menuHeightPercent = 65;
+    private float canvasX = .5f, canvasY = .5f;
+
+    public boolean isLayoutMenu() { return !layoutMenuId.isEmpty(); }
+    public String getLayoutMenuId() { return layoutMenuId; }
+    public String getParentCanvasId() { return parentCanvasId; }
+    public void setParentCanvasId(String id) { parentCanvasId = id; }
+    public void createLayoutMenuId() { layoutMenuId = java.util.UUID.randomUUID().toString(); }
+    public int getMenuWidthPercent() { return menuWidthPercent; }
+    public int getMenuHeightPercent() { return menuHeightPercent; }
+    public void setMenuSize(int width, int height) {
+        menuWidthPercent = Math.max(30, Math.min(100, width));
+        menuHeightPercent = Math.max(30, Math.min(100, height));
+    }
+
+    public void readCanvas(JSONObject data) {
+        parentCanvasId = data.optString("parentCanvas", "");
+        layoutMenuId = data.optString("layoutMenu", "");
+        setMenuSize(data.optInt("menuWidth", 75), data.optInt("menuHeight", 65));
+        canvasX = Mathf.clamp((float)data.optDouble("x", .5), 0f, 1f);
+        canvasY = Mathf.clamp((float)data.optDouble("y", .5), 0f, 1f);
+    }
+
+    public void projectIntoCanvas(Rect content) {
+        int px = content.left + Math.round(canvasX * content.width());
+        int py = content.top + Math.round(canvasY * content.height());
+        if (px != x || py != y) { setX(px); setY(py); }
+    }
+
+    public void saveCanvasPosition(Rect content) {
+        canvasX = Mathf.clamp((float)(x - content.left) / Math.max(1, content.width()), 0f, 1f);
+        canvasY = Mathf.clamp((float)(y - content.top) / Math.max(1, content.height()), 0f, 1f);
+        projectIntoCanvas(content);
+    }
+
     private short x;
     private short y;
     private boolean selected = false;
@@ -570,6 +607,11 @@ public class ControlElement {
     /** Copies saved settings into a new control with independent pointer and binding state. */
     public ControlElement copyForView(InputControlsView view) {
         ControlElement copy = new ControlElement(view);
+        copy.parentCanvasId = parentCanvasId;
+        copy.layoutMenuId = layoutMenuId;
+        copy.setMenuSize(menuWidthPercent, menuHeightPercent);
+        copy.canvasX = canvasX;
+        copy.canvasY = canvasY;
         copy.setType(type);
         copy.setControlLayer(controlLayer);
         copy.setModeShiftTarget(modeShiftTarget);
@@ -1399,8 +1441,14 @@ public class ControlElement {
 
             elementJSONObject.put("bindings", bindingsJSONArray);
             elementJSONObject.put("scale", Float.valueOf(scale));
-            elementJSONObject.put("x", (float)x / inputControlsView.getMaxWidth());
-            elementJSONObject.put("y", (float)y / inputControlsView.getMaxHeight());
+            if (isLayoutMenu()) {
+                elementJSONObject.put("layoutMenu", layoutMenuId);
+                elementJSONObject.put("menuWidth", menuWidthPercent);
+                elementJSONObject.put("menuHeight", menuHeightPercent);
+            }
+            if (!parentCanvasId.isEmpty()) elementJSONObject.put("parentCanvas", parentCanvasId);
+            elementJSONObject.put("x", parentCanvasId.isEmpty() ? (float)x / inputControlsView.getMaxWidth() : canvasX);
+            elementJSONObject.put("y", parentCanvasId.isEmpty() ? (float)y / inputControlsView.getMaxHeight() : canvasY);
             elementJSONObject.put("toggleSwitch", toggleSwitch);
             elementJSONObject.put("text", text);
             elementJSONObject.put("iconId", iconId);
@@ -1844,7 +1892,7 @@ public class ControlElement {
             }
             else if (type == Type.SHOOTER_MODE) {
                 selected = !selected;
-                inputControlsView.setShooterModeActive(selected);
+                inputControlsView.setShooterModeFromControl(this, selected);
                 inputControlsView.invalidate();
             }
             currentPointerId = -1;

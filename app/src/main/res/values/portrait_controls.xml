@@ -51,4 +51,13 @@
     <string name="standalone_wheel_speed">Wheel sensitivity · %1$.1f×</string>
     <string name="quadrant_mouse_hold">Hold then drag</string>
     <string name="quadrant_mouse_hold_help">Swipe to move the pointer. Hold still, then swipe to drag with the selected mouse button until lift.</string>
+    <string name="layout_menu">Layout menu</string>
+    <string name="add_layout_menu">Add menu canvas</string>
+    <string name="enter_layout_menu">Edit contents</string>
+    <string name="resize_layout_menu">Canvas size</string>
+    <string name="leave_layout_menu">Back one level</string>
+    <string name="canvas_menu_name">Menu name</string>
+    <string name="canvas_menu_width">Width</string>
+    <string name="canvas_menu_height">Height</string>
+    <string name="canvas_opener_size">Opener size</string>
 </resources>

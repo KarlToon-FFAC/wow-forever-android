@@ -51,4 +51,13 @@
     <string name="standalone_wheel_speed">滚轮灵敏度 · %1$.1f×</string>
     <string name="quadrant_mouse_hold">长按后拖动</string>
     <string name="quadrant_mouse_hold_help">直接滑动可移动指针。先按住再滑动会按住所选鼠标键，抬指松开。</string>
+    <string name="layout_menu">布局菜单</string>
+    <string name="add_layout_menu">添加菜单画布</string>
+    <string name="enter_layout_menu">进入菜单编辑</string>
+    <string name="resize_layout_menu">调整画布大小</string>
+    <string name="leave_layout_menu">返回上一级</string>
+    <string name="canvas_menu_name">菜单名称</string>
+    <string name="canvas_menu_width">画布宽度</string>
+    <string name="canvas_menu_height">画布高度</string>
+    <string name="canvas_opener_size">入口大小</string>
 </resources>

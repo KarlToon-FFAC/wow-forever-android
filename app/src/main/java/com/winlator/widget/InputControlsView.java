@@ -63,6 +63,49 @@ public class InputControlsView extends View {
     public static final float DEFAULT_OVERLAY_OPACITY = 0.4f;
     private static final int SEQUENCE_PRESS_MS = 80;
     private boolean editMode = false;
+    private final LayoutMenuCanvas layoutMenus = new LayoutMenuCanvas(this);
+
+    public int getLayoutMenuDepth() { return layoutMenus.depth(); }
+    public ControlElement getEditingMenu() { return layoutMenus.current(); }
+    public boolean enterSelectedMenu() { return editMode && layoutMenus.enter(selectedElement); }
+    public void leaveLayoutMenu() { if (layoutMenus.depth() > 0) layoutMenus.popTo(layoutMenus.depth()-1); }
+    void menuPageChanged() {
+        layoutMenus.invalidateControls();
+        if (editMode) {
+            clearButtonSelection();
+            selectElement(null);
+        }
+        invalidate();
+    }
+    void cancelMenuControl(ControlElement child) {
+        int pointer = child.getCurrentPointerId();
+        if (pointer >= 0) {
+            pendingButtonLooks.remove(pointer);
+            lookThroughPointerState.release(pointer);
+            if (pointer == lookPointerId) releaseShooterLook();
+        }
+        if (child == activeShooterElement) { child.setSelected(false); setShooterModeActive(false); }
+        child.cancelForLayerChange();
+        for (int i = modePointers.size()-1; i >= 0; i--) {
+            if (modePointers.valueAt(i) != child) continue;
+            ControlLayer before = modeLayers.active();
+            modeLayers.releaseTouch(modePointers.keyAt(i));
+            modePointers.removeAt(i);
+            onLayerChanged(before);
+        }
+        flushPendingGamepad();
+    }
+    public boolean addLayoutMenu() {
+        if (!editMode || profile == null || layoutMenus.depth() >= LayoutMenuCanvas.MAX_DEPTH) return false;
+        ControlElement element = new ControlElement(this);
+        element.createLayoutMenuId();
+        element.setText(getResources().getString(R.string.layout_menu));
+        element.setShape(ControlElement.Shape.ROUND_RECT);
+        addAtCanvasCenter(element);
+        return true;
+    }
+    private List<ControlElement> editingElements() { return profile.canvasElements(layoutMenus.currentId()); }
+
     private ControlLayer editorLayer = ControlLayer.BASE;
     private final StickDirectionHaptics stickHaptics = new StickDirectionHaptics(this);
     private final MomentaryControlLayers modeLayers = new MomentaryControlLayers();
@@ -301,6 +344,7 @@ public class InputControlsView extends View {
     public void setEditMode(boolean editMode) {
         if (this.editMode != editMode) {
             cancelTouchRouting();
+            layoutMenus.popTo(0);
             if (!editMode) setMultiSelecting(false);
         }
         this.editMode = editMode;
@@ -318,6 +362,7 @@ public class InputControlsView extends View {
         if (layer == null || layer == editorLayer) return;
         if (multiSelecting) clearButtonSelection();
         editorLayer = layer;
+        if (editMode) layoutMenus.reconcileLayers();
         if (editMode && selectedElement != null && !isInCurrentLayer(selectedElement)) selectElement(null);
         invalidate();
     }
@@ -327,7 +372,7 @@ public class InputControlsView extends View {
         return elementLayer == ControlLayer.SHARED || elementLayer == layer;
     }
 
-    private boolean isInCurrentLayer(ControlElement element) {
+    boolean isInCurrentLayer(ControlElement element) {
         return isVisibleIn(element, editMode ? editorLayer : modeLayers.active());
     }
 
@@ -341,6 +386,7 @@ public class InputControlsView extends View {
         }
         ControlLayer current = modeLayers.active();
         if (profile == null || current == previous) return;
+        if (!editMode) layoutMenus.reconcileLayers();
         zoneTaps.clear();
         quadrantInput.cancel();
         for (ControlElement element : profile.getElements()) {
@@ -400,9 +446,9 @@ public class InputControlsView extends View {
         onLayerChanged(previous);
     }
 
-    private boolean captureMenuOrMode(int pointerId, float x, float y) {
+    private boolean captureMenuOrMode(int pointerId, float x, float y, List<ControlElement> elements) {
         ControlElement menu = null;
-        for (ControlElement element : profile.getElements()) {
+        for (ControlElement element : elements) {
             if (!isInCurrentLayer(element) || !element.containsPoint(x, y)) continue;
             if (element.getType() == ControlElement.Type.MODE_SHIFT) {
                 ControlLayer previous = modeLayers.active();
@@ -423,7 +469,23 @@ public class InputControlsView extends View {
         return true;
     }
 
+    void menuControlDown(int id, float x, float y, List<ControlElement> elements) {
+        if (captureMenuOrMode(id, x, y, elements)) return;
+        for (ControlElement e : elements) {
+            if (e.isLayoutMenu() || !isInCurrentLayer(e)) continue;
+            if (e.handleTouchDown(id, x, y)) {
+                if (e.getType() == ControlElement.Type.BUTTON && !touchpadView.isTouchscreenMode()) {
+                    if ((shooterModeActive || containerShooterModeRuntime) && e.isShooterLookThrough()) startPendingButtonLookPointer(id, x, y, e);
+                    else if (e.isLookThrough()) lookThroughPointerState.tryStart(id, x, y, touchpadPointers.hasPointers());
+                }
+                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                break;
+            }
+        }
+    }
+
     private void cancelTouchRouting() {
+        layoutMenus.cancelTaps();
         resetModeHolds();
         cancelBindingSequences();
         if (radialMenuTouchActive) handleRadialMenuTouchUp(radialMenuTouchPointerId, false);
@@ -457,6 +519,7 @@ public class InputControlsView extends View {
         if (profile != null && profile.isElementsLoaded() && oldw > 0 && w != oldw) {
             cancelTouchRouting();
             if (multiSelecting) clearButtonSelection();
+            layoutMenus.popTo(0);
             profile.loadElements(this);
         }
     }
@@ -482,25 +545,12 @@ public class InputControlsView extends View {
         if (profile != null) {
             if (!profile.isElementsLoaded()) profile.loadElements(this);
             if (showTouchscreenControls) {
-                for (ControlElement element : profile.getElements()) {
+                for (ControlElement element : profile.canvasElements("")) {
                     // Hide STICK elements replaced by container shooter mode
                     if (!isInCurrentLayer(element) || isStickHiddenByShooterMode(element)) continue;
                     element.draw(canvas);
                 }
             }
-        }
-
-        if (editMode && multiSelecting) {
-            paint.setColor(0xff50dfdf);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2f * getResources().getDisplayMetrics().density);
-            for (ControlElement button : selectedButtons) canvas.drawRect(button.getBoundingBox(), paint);
-        }
-        if (editMode && selectedElement != null) {
-            paint.setColor(0xff50dfdf);
-            paint.setStrokeWidth(Math.max(1f, getResources().getDisplayMetrics().density));
-            if (horizontalSnap.active) canvas.drawLine(horizontalSnap.line, 0, horizontalSnap.line, height, paint);
-            if (verticalSnap.active) canvas.drawLine(0, verticalSnap.line, width, verticalSnap.line, paint);
         }
 
         // Draw dynamic joysticks when shooter mode is active
@@ -517,6 +567,21 @@ public class InputControlsView extends View {
         // Draw container shooter mode toggle button
         if (containerShooterMode && isRuntimeToggleVisible() && !editMode) {
             drawContainerShooterToggle(canvas);
+        }
+
+        if (profile != null && showTouchscreenControls) layoutMenus.draw(canvas);
+
+        if (editMode && multiSelecting) {
+            paint.setColor(0xff50dfdf);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2f * getResources().getDisplayMetrics().density);
+            for (ControlElement button : selectedButtons) canvas.drawRect(button.getBoundingBox(), paint);
+        }
+        if (editMode && selectedElement != null) {
+            paint.setColor(0xff50dfdf);
+            paint.setStrokeWidth(Math.max(1f, getResources().getDisplayMetrics().density));
+            if (horizontalSnap.active) canvas.drawLine(horizontalSnap.line, 0, horizontalSnap.line, height, paint);
+            if (verticalSnap.active) canvas.drawLine(0, verticalSnap.line, width, verticalSnap.line, paint);
         }
 
         super.onDraw(canvas);
@@ -558,9 +623,10 @@ public class InputControlsView extends View {
         float threshold = Math.max(2f, snappingSize * .7f);
         horizontalSnap.begin(x, bounds.width() / 2, threshold, snappingSize);
         verticalSnap.begin(y, bounds.height() / 2, threshold, snappingSize);
-        horizontalSnap.alignBounds(0, getMaxWidth() / 2, getMaxWidth());
-        verticalSnap.alignBounds(0, getMaxHeight() / 2, getMaxHeight());
-        for (ControlElement other : profile.getElements()) {
+        android.graphics.Rect content = layoutMenus.editingBounds();
+        horizontalSnap.alignBounds(content.left, content.centerX(), content.right);
+        verticalSnap.alignBounds(content.top, content.centerY(), content.bottom);
+        for (ControlElement other : editingElements()) {
             if (other == selectedElement || !isInCurrentLayer(other) || isStickHiddenByShooterMode(other)) continue;
             android.graphics.Rect r = other.getBoundingBox();
             horizontalSnap.alignBounds(r.left, r.centerX(), r.right);
@@ -568,6 +634,7 @@ public class InputControlsView extends View {
         }
         selectedElement.setX(horizontalSnap.center);
         selectedElement.setY(verticalSnap.center);
+        if (layoutMenus.current() != null) selectedElement.saveCanvasPosition(content);
     }
 
     private void drawGrid(Canvas canvas) {
@@ -600,45 +667,47 @@ public class InputControlsView extends View {
     }
 
     public synchronized boolean addElement() {
-        if (editMode && profile != null) {
-            ControlElement element = new ControlElement(this);
-            element.setControlLayer(editorLayer);
-            // Calculate center position, snapped to grid
-            int centerX = (int)Mathf.roundTo(getMaxWidth() * 0.5f, snappingSize);
-            int centerY = (int)Mathf.roundTo(getMaxHeight() * 0.5f, snappingSize);
-            element.setX(centerX);
-            element.setY(centerY);
-            profile.addElement(element);
-            profile.save();
-            selectElement(element);
-            return true;
-        }
-        else return false;
+        if (!editMode || profile == null) return false;
+        addAtCanvasCenter(new ControlElement(this));
+        return true;
+    }
+
+    private void addAtCanvasCenter(ControlElement element) {
+        element.setControlLayer(editorLayer);
+        element.setParentCanvasId(layoutMenus.currentId());
+        android.graphics.Rect content = layoutMenus.editingBounds();
+        element.setX((int)Mathf.roundTo(content.centerX(), snappingSize));
+        element.setY((int)Mathf.roundTo(content.centerY(), snappingSize));
+        if (layoutMenus.current() != null) layoutMenus.placeNewControl(element);
+        profile.addElement(element);
+        profile.save();
+        selectElement(element);
     }
 
     public synchronized boolean duplicateSelectedElement() {
         if (!editMode || multiSelecting || selectedElement == null || profile == null) return false;
         ControlElement copy = selectedElement.copyForView(this);
         android.graphics.Rect bounds = selectedElement.getBoundingBox();
-        int width = getMaxWidth(), height = getMaxHeight();
+        android.graphics.Rect content = layoutMenus.editingBounds();
+        int width = content.width(), height = content.height();
         if (width <= 0 || height <= 0) return false;
         int halfW = Math.min(width / 2, bounds.width() / 2);
         int halfH = Math.min(height / 2, bounds.height() / 2);
         int grid = Math.max(1, snappingSize);
         int srcX = selectedElement.getX(), srcY = selectedElement.getY();
         int step = Math.max(grid, Math.min(halfW, halfH));
-        int bestX = Math.max(halfW, Math.min(width - halfW, srcX + grid * 2));
-        int bestY = Math.max(halfH, Math.min(height - halfH, srcY + grid * 2));
+        int bestX = Math.max(content.left + halfW, Math.min(content.right - halfW, srcX + grid * 2));
+        int bestY = Math.max(content.top + halfH, Math.min(content.bottom - halfH, srcY + grid * 2));
         long bestDistance = Long.MAX_VALUE;
         android.graphics.Rect candidate = new android.graphics.Rect();
-        for (int y = halfH; y <= height - halfH; y += step) {
-            for (int x = halfW; x <= width - halfW; x += step) {
+        for (int y = content.top + halfH; y <= content.bottom - halfH; y += step) {
+            for (int x = content.left + halfW; x <= content.right - halfW; x += step) {
                 long dx = x - srcX, dy = y - srcY;
                 long distance = dx * dx + dy * dy;
                 if (distance >= bestDistance) continue;
                 candidate.set(x - halfW, y - halfH, x + halfW, y + halfH);
                 boolean free = true;
-                for (ControlElement other : profile.getElements()) {
+                for (ControlElement other : editingElements()) {
                     if (isInCurrentLayer(other) && android.graphics.Rect.intersects(candidate, other.getBoundingBox())) {
                         free = false;
                         break;
@@ -653,6 +722,8 @@ public class InputControlsView extends View {
         }
         copy.setX(bestX);
         copy.setY(bestY);
+        if (layoutMenus.current() != null) copy.saveCanvasPosition(content);
+        profile.copyMenuChildren(selectedElement, copy, this, layoutMenus.depth()+1);
         profile.addElement(copy);
         selectElement(copy);
         profile.save();
@@ -689,7 +760,7 @@ public class InputControlsView extends View {
     }
 
     private boolean isBatchButton(ControlElement button) {
-        return button != null && (button.getType() == ControlElement.Type.BUTTON
+        return button != null && !button.isLayoutMenu() && (button.getType() == ControlElement.Type.BUTTON
                 || button.getType() == ControlElement.Type.MODE_SHIFT);
     }
 
@@ -775,6 +846,7 @@ public class InputControlsView extends View {
     }
 
     private void setProfileInternal(ControlsProfile profile, boolean preserveOverlayVisibility) {
+        layoutMenus.popTo(0);
         cancelTouchRouting();
 
         final boolean profileChanged;
@@ -823,6 +895,8 @@ public class InputControlsView extends View {
 
     /** Re-evaluates latched gyro activation after the active profile is edited in place. */
     public void onControlsProfileContentChanged(boolean profileContentReplaced) {
+        if (profileContentReplaced) { layoutMenus.popTo(0); activeShooterElement = null; }
+        layoutMenus.invalidateControls();
         final ControlsProfile currentProfile;
         synchronized (this) {
             currentProfile = gyroProfile;
@@ -837,7 +911,7 @@ public class InputControlsView extends View {
     }
 
     public void setShowTouchscreenControls(boolean showTouchscreenControls) {
-        if (!showTouchscreenControls && this.showTouchscreenControls) cancelTouchRouting();
+        if (!showTouchscreenControls && this.showTouchscreenControls) { layoutMenus.popTo(0); cancelTouchRouting(); }
         this.showTouchscreenControls = showTouchscreenControls;
     }
 
@@ -905,7 +979,7 @@ public class InputControlsView extends View {
                         element.getCurrentPointerId() >= 0)) element.cancelTouch();
             }
         }
-        if (modeLayers.active() != ControlLayer.BASE || radialMenuTouchActive || quadrantInput.active() || !zoneTapReleases.isEmpty()) cancelTouchRouting();
+        if (layoutMenus.depth() > 0 || modeLayers.active() != ControlLayer.BASE || radialMenuTouchActive || quadrantInput.active() || !zoneTapReleases.isEmpty()) cancelTouchRouting();
         else if (radialMenuListener != null) radialMenuListener.onRadialMenuInputCancelled();
     }
 
@@ -924,9 +998,10 @@ public class InputControlsView extends View {
     }
 
     private synchronized ControlElement intersectElement(float x, float y) {
+        if (layoutMenus.current() != null && !layoutMenus.editingBounds().contains((int)x,(int)y)) return null;
         if (editMode && !multiSelecting && selectedElement != null && selectedElement.containsPoint(x, y)) return selectedElement;
         if (profile != null) {
-            for (ControlElement element : profile.getElements()) {
+            for (ControlElement element : editingElements()) {
                 if (isInCurrentLayer(element) && !isStickHiddenByShooterMode(element) && element.containsPoint(x, y)) return element;
             }
         }
@@ -1024,9 +1099,16 @@ public class InputControlsView extends View {
         return shooterModeActive;
     }
 
+    private ControlElement activeShooterElement;
+
+    public void setShooterModeFromControl(ControlElement source, boolean active) {
+        activeShooterElement = active ? source : null;
+        setShooterModeActive(active);
+    }
     public void setShooterModeActive(boolean active) {
         if (shooterModeActive != active) cancelTouchRouting();
         if (!active) {
+            activeShooterElement = null;
             releaseAllShooterInputs();
         }
         this.shooterModeActive = active;
@@ -1133,15 +1215,16 @@ public class InputControlsView extends View {
 
     /** Check if a STICK element should be hidden because container shooter mode replaces it. */
     private boolean isStickHiddenByShooterMode(ControlElement element) {
-        if (!containerShooterModeRuntime) return false;
+        if (!containerShooterModeRuntime || !element.getParentCanvasId().isEmpty()) return false;
         if (element.getType() != ControlElement.Type.STICK) return false;
         Binding b0 = element.getBindingAt(0);
         return b0 == Binding.GAMEPAD_LEFT_THUMB_UP || b0 == Binding.GAMEPAD_RIGHT_THUMB_UP;
     }
 
     private ControlElement getShooterModeElement() {
+        if (activeShooterElement != null) return activeShooterElement;
         if (profile != null) {
-            for (ControlElement element : profile.getElements()) {
+            for (ControlElement element : profile.canvasElements("")) {
                 if (element.getType() == ControlElement.Type.SHOOTER_MODE) return element;
             }
         }
@@ -1722,7 +1805,7 @@ public class InputControlsView extends View {
             return false;
         }
 
-        for (ControlElement element : profile.getElements()) {
+        for (ControlElement element : profile.canvasElements("")) {
             // Skip hidden sticks in container shooter mode
             if (!showTouchscreenControls || !isInCurrentLayer(element) || isStickHiddenByShooterMode(element)
                     || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
@@ -1923,7 +2006,7 @@ public class InputControlsView extends View {
 
             if (actionMasked == MotionEvent.ACTION_MOVE || actionMasked == MotionEvent.ACTION_UP ||
                     actionMasked == MotionEvent.ACTION_POINTER_UP) {
-                for (ControlElement element : profile.getElements()) {
+                for (ControlElement element : layoutMenus.inputTargets()) {
                     if (!element.hasReleaseGesture() || element.getCurrentPointerId() == -1) continue;
                     int i = event.findPointerIndex(element.getCurrentPointerId());
                     if (i < 0) continue;
@@ -1940,7 +2023,8 @@ public class InputControlsView extends View {
                     float x = event.getX(actionIndex);
                     float y = event.getY(actionIndex);
 
-                    if (showTouchscreenControls && captureMenuOrMode(pointerId, x, y)) break;
+                    if (showTouchscreenControls && layoutMenus.down(pointerId, x, y)) break;
+                    if (showTouchscreenControls && captureMenuOrMode(pointerId, x, y, profile.canvasElements(""))) break;
 
                     // Shooter mode intercept (use containerShooterMode so toggle button is always reachable)
                     if ((shooterModeActive || containerShooterMode)
@@ -1951,7 +2035,7 @@ public class InputControlsView extends View {
                     touchpadView.setPointerButtonLeftEnabled(true);
                     touchpadView.setPointerButtonRightEnabled(true);
                     boolean lookThroughCandidate = false;
-                    for (ControlElement element : profile.getElements()) {
+                    for (ControlElement element : profile.canvasElements("")) {
                         if (!showTouchscreenControls || !isInCurrentLayer(element) || isStickHiddenByShooterMode(element)
                                 || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
                         if (element.handleTouchDown(pointerId, x, y)) {
@@ -1991,6 +2075,7 @@ public class InputControlsView extends View {
                         float x = event.getX(i);
                         float y = event.getY(i);
 
+                        if (layoutMenus.move(event.getPointerId(i), x, y)) continue;
                         // Shooter mode intercept per pointer
                         if (shooterModeActive || containerShooterModeRuntime) {
                             int pid = event.getPointerId(i);
@@ -2010,7 +2095,7 @@ public class InputControlsView extends View {
                             if (handleShooterTouchMovePointer(pid, x, y)) continue;
                             // Non-intercepted pointer in shooter mode: try elements with correct ID
                             handled = false;
-                            for (ControlElement element : profile.getElements()) {
+                            for (ControlElement element : layoutMenus.inputTargets()) {
                                 if (element.handleTouchMove(pid, x, y)) handled = true;
                             }
                             continue;
@@ -2018,7 +2103,7 @@ public class InputControlsView extends View {
 
                         handled = false;
                         int pid = event.getPointerId(i);
-                        for (ControlElement element : profile.getElements()) {
+                        for (ControlElement element : layoutMenus.inputTargets()) {
                             if (element.handleTouchMove(pid, x, y)) handled = true;
                         }
                         if (lookThroughPointerState.owns(pid)) {
@@ -2044,6 +2129,8 @@ public class InputControlsView extends View {
                         handled = true;
                         break;
                     }
+                    if (layoutMenus.up(pointerId, event.getX(actionIndex), event.getY(actionIndex),
+                            (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0)) break;
                     if (quadrantInput.tracks(pointerId)) {
                         quadrantInput.finish(pointerId, event.getX(actionIndex), event.getY(actionIndex), event.getEventTime(),
                                 (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0);
@@ -2059,7 +2146,7 @@ public class InputControlsView extends View {
                     }
                     if ((event.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
                         // Android can reject just one pointer (e.g. palm detection) during a multi-touch stream.
-                        for (ControlElement element : profile.getElements()) {
+                        for (ControlElement element : layoutMenus.inputTargets()) {
                             if (element.getCurrentPointerId() == pointerId) element.cancelTouch();
                         }
                     } else {
@@ -2088,7 +2175,7 @@ public class InputControlsView extends View {
                         pulseZoneTap(zoneTaps.finish(pointerId, event.getX(actionIndex), event.getY(actionIndex),
                                 event.getEventTime(), lookThroughTouchSlop, canceled));
                     }
-                    for (ControlElement element : profile.getElements()) {
+                    for (ControlElement element : layoutMenus.inputTargets()) {
                         if (element.usesTouchpadSurface()) {
                             handled |= element.finishNotebookTouch(pointerId, event.getX(actionIndex), event.getY(actionIndex),
                                     (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0);

@@ -220,13 +220,45 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         return new File(InputControlsManager.getProfilesDir(context), "controls-"+id+".icp");
     }
 
+    private final java.util.Map<String, List<ControlElement>> canvases = new java.util.HashMap<>();
+    private boolean canvasIndexDirty = true;
+
+    public List<ControlElement> canvasElements(String parentId) {
+        if (canvasIndexDirty) {
+            canvases.clear();
+            for (ControlElement element : elements) {
+                canvases.computeIfAbsent(element.getParentCanvasId(), k -> new ArrayList<>()).add(element);
+            }
+            canvasIndexDirty = false;
+        }
+        List<ControlElement> result = canvases.get(parentId);
+        return result != null ? result : Collections.emptyList();
+    }
+
+    public void copyMenuChildren(ControlElement source, ControlElement target, InputControlsView view, int depth) {
+        if (!source.isLayoutMenu() || depth > 2) return;
+        target.createLayoutMenuId();
+        for (ControlElement child : new ArrayList<>(canvasElements(source.getLayoutMenuId()))) {
+            if (child.isLayoutMenu() && depth == 2) continue;
+            ControlElement copy = child.copyForView(view);
+            copy.setParentCanvasId(target.getLayoutMenuId());
+            copyMenuChildren(child, copy, view, depth + 1);
+            addElement(copy);
+        }
+    }
+
     public void addElement(ControlElement element) {
         elements.add(element);
+        canvasIndexDirty = true;
         elementsLoaded = true;
     }
 
     public void removeElement(ControlElement element) {
-        elements.remove(element);
+        if (!elements.remove(element)) return;
+        canvasIndexDirty = true;
+        if (element.isLayoutMenu()) {
+            for (ControlElement child : new ArrayList<>(canvasElements(element.getLayoutMenuId()))) removeElement(child);
+        }
         elementsLoaded = true;
     }
 
@@ -402,6 +434,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
 
     public void loadElements(InputControlsView inputControlsView) {
         elements.clear();
+        canvasIndexDirty = true;
         elementsLoaded = false;
         virtualGamepad = false;
 
@@ -440,6 +473,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 else {
                     element.setLookThroughSetting(null);
                 }
+                element.readCanvas(elementJSONObject);
                 element.setShape(ControlElement.Shape.valueOf(elementJSONObject.getString("shape")));
                 element.setToggleSwitch(elementJSONObject.getBoolean("toggleSwitch"));
                 element.setX((int)(elementJSONObject.getDouble("x") * inputControlsView.getMaxWidth()));

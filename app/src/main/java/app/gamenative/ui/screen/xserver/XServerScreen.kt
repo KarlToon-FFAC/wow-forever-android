@@ -7,6 +7,7 @@ import app.gamenative.ui.screen.wow.CONTAINER_ID
 import app.gamenative.ui.screen.wow.effectiveShooterConfig
 import app.gamenative.ui.screen.wow.saveWowMouseButton
 import app.gamenative.ui.screen.wow.SPLIT_HUD_ENABLED
+import com.winlator.inputcontrols.ControlElement
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
@@ -3062,12 +3063,30 @@ private fun EditModeToolbar(
     val controlsView = PluviaApp.inputControlsView
     var multiSelecting by remember(controlsView) { mutableStateOf(false) }
     var selectedCount by remember(controlsView) { mutableIntStateOf(0) }
+    var selectedMenu by remember(controlsView) { mutableStateOf(controlsView?.selectedElement?.takeIf { it.isLayoutMenu }) }
+    var editingMenu by remember(controlsView) { mutableStateOf(controlsView?.editingMenu) }
+    var menuSettings by remember { mutableStateOf<ControlElement?>(null) }
+    var layoutMenuActions by remember { mutableStateOf(false) }
     var batchDialog by remember(controlsView) { mutableStateOf(false) }
     DisposableEffect(controlsView) {
-        controlsView?.setSelectionListener { selectedCount = it }
+        controlsView?.setSelectionListener {
+            selectedCount = it
+            selectedMenu = controlsView.selectedElement?.takeIf { element -> element.isLayoutMenu }
+            editingMenu = controlsView.editingMenu
+        }
         onDispose {
             controlsView?.setSelectionListener(null)
             controlsView?.setMultiSelecting(false)
+        }
+    }
+    menuSettings?.let { menu ->
+        LayoutMenuSettingsDialog(menu, onDismiss = { menuSettings = null }) { name, width, height, scale ->
+            menu.text = name
+            menu.setMenuSize(width, height)
+            menu.scale = scale
+            controlsView?.profile?.save()
+            controlsView?.invalidate()
+            menuSettings = null
         }
     }
     if (batchDialog && multiSelecting && controlsView != null && selectedCount > 0) {
@@ -3145,8 +3164,27 @@ private fun EditModeToolbar(
                 Text(stringResource(R.string.add), color = androidx.compose.ui.graphics.Color.White)
             }
 
+            Box {
+                TextButton(onClick = { layoutMenuActions = true }, enabled = controlsView != null) {
+                    Text(stringResource(R.string.layout_menu))
+                }
+                DropdownMenu(expanded = layoutMenuActions, onDismissRequest = { layoutMenuActions = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.add_layout_menu)) },
+                        enabled = (controlsView?.layoutMenuDepth ?: 0) < 2,
+                        onClick = { layoutMenuActions = false; controlsView?.addLayoutMenu() })
+                    if (selectedMenu != null) DropdownMenuItem(text = { Text(stringResource(R.string.enter_layout_menu)) },
+                        onClick = { layoutMenuActions = false; controlsView?.enterSelectedMenu() })
+                    editingMenu?.let { current ->
+                        DropdownMenuItem(text = { Text(stringResource(R.string.resize_layout_menu)) },
+                            onClick = { layoutMenuActions = false; menuSettings = current })
+                    }
+                }
+            }
+            if (editingMenu != null) TextButton(onClick = { controlsView?.leaveLayoutMenu() }) {
+                Text(stringResource(R.string.leave_layout_menu))
+            }
             // Edit button
-            TextButton(onClick = onEdit) {
+            TextButton(onClick = { selectedMenu?.let { menuSettings = it } ?: onEdit() }) {
                 Icon(Icons.Default.Edit, contentDescription = "Edit", tint = androidx.compose.ui.graphics.Color.White)
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(stringResource(R.string.edit), color = androidx.compose.ui.graphics.Color.White)
