@@ -18,6 +18,26 @@ class ControlLayerProfileTest {
     val temp = TemporaryFolder()
 
     @Test
+    fun saveAsIncludesDraftChangesAndLeavesOriginalIntact() {
+        val context = mock<Context>()
+        whenever(context.filesDir).thenReturn(temp.root)
+        val original = ControlsProfile(context, 11).apply { name = "Paladin"; save() }
+        val originalFile = ControlsProfile.getProfileFile(context, 11)
+        val before = originalFile.readText()
+        val draft = original.newEditorDraft().apply { cursorSpeed = 2f; save() }
+        assertEquals(before, originalFile.readText())
+        val manager = InputControlsManager(context)
+        org.robolectric.util.ReflectionHelpers.setField(manager, "profiles", arrayListOf(original))
+        org.robolectric.util.ReflectionHelpers.setField(manager, "profilesLoaded", true)
+        org.robolectric.util.ReflectionHelpers.setField(manager, "maxProfileId", 11)
+        val copy = requireNotNull(manager.saveLayoutAs(draft, "  Tank  "))
+        assertEquals("Tank", copy.name)
+        assertEquals(2.0, JSONObject(ControlsProfile.getProfileFile(context, copy.id).readText()).getDouble("cursorSpeed"), 0.0)
+        assertEquals(before, originalFile.readText())
+        org.junit.Assert.assertNull(manager.saveLayoutAs(draft, "tank"))
+    }
+
+    @Test
     fun importedMenusWithoutUniqueIdsStayIndependentlyAddressable() {
         val context = mock<Context>()
         whenever(context.filesDir).thenReturn(temp.root)

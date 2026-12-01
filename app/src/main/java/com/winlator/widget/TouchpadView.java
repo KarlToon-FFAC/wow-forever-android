@@ -67,6 +67,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private ControlLayer volumeTouchLayer = ControlLayer.BASE;
     private boolean fingerStreamActive, ignoreFingerUntilDown, volumeTapMoved;
     private float volumeStartX, volumeStartY, volumeScrollY;
+    private boolean volumeRightDragging;
+    private float volumeLastLocalX, volumeLastLocalY;
     private final int volumeTapSlop;
     private final float volumeWheelStep;
     private boolean isTouchscreenMode = false;
@@ -303,6 +305,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         super.onWindowFocusChanged(hasFocus);
         // allow re-capture after app returns from background
         if (hasFocus) pointerCaptureRequested = false;
+        else if (volumeTouchLayer != ControlLayer.BASE && fingerStreamActive) cancelTouchInput();
     }
 
     private static StateListDrawable createTransparentBackground() {
@@ -430,8 +433,9 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     private void handleVolumeTouch(MotionEvent event) {
         int action = event.getActionMasked();
-        // A second finger belongs to the zoom host. Discard the original tap even with zoom off.
+        // A second finger hands this stream to the pinch host.
         if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
+            endVolumeRightDrag();
             ignoreFingerUntilDown = true;
             return;
         }
@@ -441,6 +445,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             flushPendingTapRelease();
             volumeStartX = x;
             volumeStartY = volumeScrollY = y;
+            volumeLastLocalX = event.getX();
+            volumeLastLocalY = event.getY();
             volumeTapMoved = false;
             if (volumeTouchLayer == ControlLayer.B) moveVolumeCursor(event);
         } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
@@ -449,13 +455,34 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 volumeScrollY -= ticks * volumeWheelStep;
                 sendSwipeWheelTicks(ticks);
             } else {
-                volumeTapMoved |= Math.hypot(x - volumeStartX, y - volumeStartY) > volumeTapSlop;
-                if (action == MotionEvent.ACTION_UP && !volumeTapMoved) {
+                if (!volumeRightDragging && Math.hypot(x - volumeStartX, y - volumeStartY) > volumeTapSlop) {
+                    float[] start = XForm.transformPoint(xform, volumeLastLocalX, volumeLastLocalY);
+                    xServer.injectPointerMove((int) start[0], (int) start[1]);
+                    sendMouseButton(Pointer.Button.BUTTON_RIGHT, true);
+                    volumeRightDragging = true;
+                }
+                if (volumeRightDragging) {
+                    float[] delta = computeDeltaPoint(volumeLastLocalX, volumeLastLocalY, event.getX(), event.getY());
+                    int dx = Math.round(delta[0]), dy = Math.round(delta[1]);
+                    if (dx != 0 || dy != 0) {
+                        if (xServer.isRelativeMouseMovement()) xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+                        else xServer.injectPointerMoveDelta(dx, dy);
+                    }
+                    volumeLastLocalX = event.getX();
+                    volumeLastLocalY = event.getY();
+                    if (action == MotionEvent.ACTION_UP) endVolumeRightDrag();
+                } else if (action == MotionEvent.ACTION_UP) {
                     moveVolumeCursor(event);
                     sendTap(TouchGestureConfig.ACTION_RIGHT_CLICK, event.getX(), event.getY());
                 }
             }
         }
+    }
+
+    private void endVolumeRightDrag() {
+        if (!volumeRightDragging) return;
+        sendMouseButton(Pointer.Button.BUTTON_RIGHT, false);
+        volumeRightDragging = false;
     }
 
     private void moveVolumeCursor(MotionEvent event) {
@@ -636,6 +663,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     void cancelTouchInput() {
+        endVolumeRightDrag();
         if (fingerStreamActive) ignoreFingerUntilDown = true;
         cancelSimulatedTouchPress();
         cancelPointerButtonLeft(fingerPointerButtonLeft);

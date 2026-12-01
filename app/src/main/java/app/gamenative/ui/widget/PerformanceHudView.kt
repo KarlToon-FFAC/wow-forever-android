@@ -14,6 +14,7 @@ import android.os.BatteryManager
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.TypedValue
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -139,6 +140,19 @@ class PerformanceHudView(
         applyLayoutMode()
         refreshVisibleMetrics()
     }
+
+    // The host handles HUD drags before routing touches to the game and virtual controls.
+    internal fun canStartHudGesture(rawX: Float, rawY: Float, location: IntArray): Boolean {
+        if (config.positionLocked || !isShown || width <= 0 || height <= 0) return false
+        getLocationOnScreen(location)
+        return rawX >= location[0] && rawX < location[0] + width &&
+            rawY >= location[1] && rawY < location[1] + height
+    }
+
+    // Portrait input also goes through the Android view tree. Decline the touch so
+    // the control underneath receives its DOWN, even if a HUD child is clickable.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        !config.positionLocked && super.dispatchTouchEvent(event)
 
     fun isCompactMode(): Boolean = isCompactMode
 

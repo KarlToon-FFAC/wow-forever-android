@@ -2,6 +2,7 @@ package com.winlator.inputcontrols;
 
 import android.content.Context;
 import android.util.Log;
+import android.util.AtomicFile;
 
 import androidx.annotation.NonNull;
 
@@ -13,6 +14,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -127,57 +131,84 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         return elementsLoaded;
     }
 
+    private boolean editorDraft;
+
+    /** Uses the original file for lazy reads while keeping editor autosaves in memory. */
+    public ControlsProfile newEditorDraft() {
+        ControlsProfile draft = new ControlsProfile(context, id);
+        draft.name = name;
+        draft.cursorSpeed = cursorSpeed;
+        draft.editorDraft = true;
+        return draft;
+    }
+
     public void save() {
-        File file = getProfileFile(context, id);
-        Log.d("ControlsProfile", "Saving profile: " + name + " (ID: " + id + ") to " + file.getAbsolutePath());
+        if (!editorDraft) writeLayout(id, name);
+    }
 
+    public boolean commitLayout() {
+        return writeLayout(id, name);
+    }
+
+    boolean writeLayout(int destinationId, String destinationName) {
+        AtomicFile target = new AtomicFile(getProfileFile(context, destinationId));
+        FileOutputStream stream = null;
         try {
-            JSONObject data = new JSONObject();
-            data.put("id", id);
-            data.put("name", name);
-            data.put("cursorSpeed", Float.valueOf(cursorSpeed));
-
-            JSONArray elementsJSONArray = new JSONArray();
-            if (!elementsLoaded && file.isFile()) {
-                JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
-                elementsJSONArray = profileJSONObject.getJSONArray("elements");
-            }
-            else for (ControlElement element : elements) elementsJSONArray.put(element.toJSONObject());
-            data.put("elements", elementsJSONArray);
-
-            JSONArray controllersJSONArray = new JSONArray();
-            if (!controllersLoaded && file.isFile()) {
-                JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
-                if (profileJSONObject.has("controllers")) controllersJSONArray = profileJSONObject.getJSONArray("controllers");
-            }
-            else {
-                for (ExternalController controller : controllers) {
-                    JSONObject controllerJSONObject = controller.toJSONObject();
-                    if (controllerJSONObject != null) controllersJSONArray.put(controllerJSONObject);
-                }
-            }
-            if (controllersJSONArray.length() > 0) data.put("controllers", controllersJSONArray);
-
-            JSONArray radialMenusJSONArray = new JSONArray();
-            if (!radialMenusLoaded && file.isFile()) {
-                JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
-                JSONArray storedRadialMenus = profileJSONObject.optJSONArray("radialMenus");
-                if (storedRadialMenus != null) radialMenusJSONArray = storedRadialMenus;
-            }
-            else {
-                for (RadialMenu menu : radialMenus) {
-                    JSONObject menuJSONObject = menu.toJSONObject();
-                    if (menuJSONObject != null) radialMenusJSONArray.put(menuJSONObject);
-                }
-            }
-            if (radialMenusJSONArray.length() > 0) data.put("radialMenus", radialMenusJSONArray);
-
-            FileUtils.writeString(file, data.toString());
-            Log.d("ControlsProfile", "Profile saved successfully: " + name + " (controllers: " + controllersJSONArray.length() + ", elements: " + elementsJSONArray.length() + ")");
+            byte[] bytes = snapshot(destinationId, destinationName).toString().getBytes(StandardCharsets.UTF_8);
+            stream = target.startWrite();
+            stream.write(bytes);
+            target.finishWrite(stream);
+            return true;
+        } catch (IOException | JSONException e) {
+            if (stream != null) target.failWrite(stream);
+            Log.e("ControlsProfile", "Cannot save layout " + destinationName, e);
+            return false;
         }
-        catch (JSONException e) {
-            Log.e("ControlsProfile", "Failed to save profile: " + name + " (ID: " + id + ")", e);
+    }
+
+    private JSONObject snapshot(int destinationId, String destinationName) throws JSONException {
+        File file = getProfileFile(context, id);
+        JSONObject data = new JSONObject();
+        data.put("id", destinationId);
+        data.put("name", destinationName);
+        data.put("cursorSpeed", Float.valueOf(cursorSpeed));
+
+        JSONArray elementsJSONArray = new JSONArray();
+        if (!elementsLoaded && file.isFile()) {
+            JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
+            elementsJSONArray = profileJSONObject.getJSONArray("elements");
         }
+        else for (ControlElement element : elements) elementsJSONArray.put(element.toJSONObject());
+        data.put("elements", elementsJSONArray);
+
+        JSONArray controllersJSONArray = new JSONArray();
+        if (!controllersLoaded && file.isFile()) {
+            JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
+            if (profileJSONObject.has("controllers")) controllersJSONArray = profileJSONObject.getJSONArray("controllers");
+        }
+        else {
+            for (ExternalController controller : controllers) {
+                JSONObject controllerJSONObject = controller.toJSONObject();
+                if (controllerJSONObject != null) controllersJSONArray.put(controllerJSONObject);
+            }
+        }
+        if (controllersJSONArray.length() > 0) data.put("controllers", controllersJSONArray);
+
+        JSONArray radialMenusJSONArray = new JSONArray();
+        if (!radialMenusLoaded && file.isFile()) {
+            JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
+            JSONArray storedRadialMenus = profileJSONObject.optJSONArray("radialMenus");
+            if (storedRadialMenus != null) radialMenusJSONArray = storedRadialMenus;
+        }
+        else {
+            for (RadialMenu menu : radialMenus) {
+                JSONObject menuJSONObject = menu.toJSONObject();
+                if (menuJSONObject != null) radialMenusJSONArray.put(menuJSONObject);
+            }
+        }
+        if (radialMenusJSONArray.length() > 0) data.put("radialMenus", radialMenusJSONArray);
+
+        return data;
     }
 
     public static File getProfileFile(Context context, int id) {

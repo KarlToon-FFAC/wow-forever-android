@@ -31,8 +31,12 @@ class WowButtonIconsTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val entries = WowButtonIcons.entries(context).values
         assertTrue(entries.isNotEmpty())
-        for (entry in entries.distinctBy { it.page to it.tile }) {
-            assertTrue(entry.tile in 0..15)
+        assertTrue(entries.any { it.key == "menu.world" && it.matches(listOf("地图")) })
+        assertTrue(entries.any { it.key == "menu.characternightelf" && it.matches(listOf("角色")) })
+        assertTrue(entries.any { it.category == 3 && it.matches(listOf("盾牌")) })
+        assertTrue(entries.count { it.category == 3 } > 10000)
+        for (entry in entries.distinctBy { it.page to it.tile }.sortedBy { it.page }) {
+            assertTrue(entry.tile >= 0)
             val bitmap = requireNotNull(WowButtonIcons.bitmap(context, entry.key))
             assertEquals(64, bitmap.width)
             assertEquals(64, bitmap.height)

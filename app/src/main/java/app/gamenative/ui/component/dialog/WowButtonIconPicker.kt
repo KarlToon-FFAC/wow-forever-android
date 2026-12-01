@@ -1,6 +1,8 @@
 package app.gamenative.ui.component.dialog
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -22,12 +24,19 @@ import app.gamenative.input.WowButtonIcons
 @Composable
 internal fun WowButtonIconPicker(onSelect: (String) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
-    val catalog = remember(context) { WowButtonIcons.entries(context).values.sortedByDescending { it.key.startsWith("forever.") } }
+    val catalog by produceState<List<app.gamenative.input.WowIcon>>(emptyList(), context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            WowButtonIcons.entries(context).values.sortedBy {
+                when { it.category == 1 -> 0; it.key.startsWith("forever.") -> 1; it.category == 3 -> 3; else -> 2 }
+            }
+        }
+    }
     val chinese = context.resources.configuration.locales[0].language == "zh"
     var query by rememberSaveable { mutableStateOf("") }
-    val results = remember(query, catalog) {
+    var category by rememberSaveable { mutableIntStateOf(0) }
+    val results = remember(query, catalog, category) {
         val terms = query.lowercase().trim().split(Regex("\\s+")).filter(String::isNotEmpty)
-        catalog.filter { it.matches(terms) }
+        catalog.filter { (category == 0 || it.category == category) && it.matches(terms) }
     }
     Dialog(onDismissRequest = onClose) {
         Surface(shape = MaterialTheme.shapes.large) {
@@ -35,8 +44,15 @@ internal fun WowButtonIconPicker(onSelect: (String) -> Unit, onClose: () -> Unit
                 Text(stringResource(R.string.wow_button_icon), style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.wow_icon_search)) })
-                if (results.isEmpty()) Text(stringResource(R.string.wow_icon_no_matches), Modifier.padding(12.dp))
-                key(query) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(R.string.wow_filter_all, R.string.wow_filter_menus, R.string.wow_filter_skills, R.string.wow_filter_equipment)
+                        .forEachIndexed { index, label ->
+                            FilterChip(selected = category == index, onClick = { category = index }, label = { Text(stringResource(label)) })
+                        }
+                }
+                if (catalog.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (results.isEmpty()) Text(stringResource(R.string.wow_icon_no_matches), Modifier.padding(12.dp))
+                key(query, category) {
                     LazyVerticalGrid(GridCells.Adaptive(76.dp), Modifier.weight(1f)) {
                         items(results, key = { it.key }) { item ->
                             val label = (if (chinese) item.chinese else item.english).substringBefore(" / ")

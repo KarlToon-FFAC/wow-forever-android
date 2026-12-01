@@ -87,6 +87,8 @@
     <string name="screen_effects_close">关闭</string>
     <string name="quick_menu_tab_controller">控制器</string>
     <string name="performance_hud">性能 HUD</string>
+    <string name="performance_hud_position_lock">锁定 HUD 位置</string>
+    <string name="performance_hud_position_lock_summary">锁定后，点击和滑动会传给下方的按键或游戏。</string>
     <string name="performance_hud_description">显示或隐藏游戏内叠加层。</string>
     <string name="performance_hud_fps_limiter">FPS 限制器</string>
     <string name="performance_hud_fps_limiter_target">目标 FPS</string>
@@ -708,10 +710,21 @@
     <string name="gyro_milliseconds_value">%1$d 毫秒</string>
     <string name="reset_gyro_settings">重置陀螺仪设置</string>
     <string name="volume_mode_shift_toggle">实体音量键切层</string>
-    <string name="volume_mode_shift_description">按住音量加切到 A 层，点上半屏发右键；按住音量减切到 B 层，在上半屏上下滑动滚轮。松开恢复，关闭此项可调系统音量。</string>
+    <string name="volume_mode_shift_description">按住音量加切到 A 层，轻点上半屏发右键，滑动可按住右键转视角；按住音量减切到 B 层，在上半屏上下滑动滚轮。松开恢复，关闭此项可调系统音量。</string>
     <string name="icon_with_label">图标旁显示文字</string>
     <string name="menu_display_size">菜单大小 · %1$d%%</string>
     <string name="notebook_pointer_speed">触摸板指针灵敏度 · %1$.1f×</string>
     <string name="swipe_wheel_reverse">滑动滚轮反向</string>
     <string name="swipe_wheel_reverse_summary">开启时下滑向上滚，关闭时下滑向下滚。</string>
+    <string name="layout_save_as">另存为</string>
+    <string name="layout_select">选择布局</string>
+    <string name="layout_switch_saves">切换时会保存当前布局的修改</string>
+    <string name="layout_current">当前布局：%1$s</string>
+    <string name="layout_name">布局名称</string>
+    <string name="layout_name_taken">这个名称已被使用</string>
+    <string name="layout_save_failed">布局保存失败，编辑内容仍然保留</string>
+    <string name="wow_filter_all">全部</string>
+    <string name="wow_filter_menus">菜单</string>
+    <string name="wow_filter_skills">技能</string>
+    <string name="wow_filter_equipment">装备</string>
 </resources>

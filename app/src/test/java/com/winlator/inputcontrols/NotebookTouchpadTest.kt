@@ -52,7 +52,18 @@ class NotebookTouchpadTest {
         verify(surface).movePointerFromLookThrough(20f, 10f)
         panel.down(rect, 9, 300f, 180f)
         panel.cancelPointer(9)
-        verify(surface, never()).sendMouseButton(Pointer.Button.BUTTON_LEFT, true)
+        // The second contact after a click starts a left drag and releases exactly once.
+        verify(surface).sendMouseButton(Pointer.Button.BUTTON_LEFT, true)
+        verify(surface).sendMouseButton(Pointer.Button.BUTTON_LEFT, false)
+        clearInvocations(surface)
+        panel.down(rect, 2, 120f, 450f)
+        panel.move(2, 160f, 450f, 1f)
+        panel.cancel()
+        inOrder(surface) {
+            verify(surface).sendMouseButton(Pointer.Button.BUTTON_LEFT, true)
+            verify(surface).movePointerFromLookThrough(40f, 0f)
+            verify(surface).sendMouseButton(Pointer.Button.BUTTON_LEFT, false)
+        }
         panel.down(rect, 8, 920f, 155f)
         panel.up(8)
         verify(surface).sendMouseButton(Pointer.Button.BUTTON_MIDDLE, true)

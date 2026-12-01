@@ -38,6 +38,7 @@ data class PerformanceHudConfig(
     val colorIntensity: Float = DEFAULT_COLOR_INTENSITY,
     val showTextOutline: Boolean = DEFAULT_SHOW_TEXT_OUTLINE,
     val size: PerformanceHudSize = PerformanceHudSize.MEDIUM,
+    val positionLocked: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_BACKGROUND_OPACITY = 0.72f

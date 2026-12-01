@@ -1158,3 +1158,43 @@ forever.437009	图腾呼唤	Totemic Call	萨满 Shaman	21	4	ability_shaman_totem
 forever.440630	铭刻披风 - 野性狼魂	Engrave Cloak - Feral Spirit	萨满 Shaman	24	5	inv_misc_cape_20
 forever.440634	铭刻披风 - 风火雷电	Engrave Cloak - Storm, Earth, and Fire	萨满 Shaman	24	5	inv_misc_cape_20
 forever.1239242	激流	Riptide	萨满 Shaman	33	3	spell_nature_riptide
+menu.backpack	背包 / 行囊 / 包裹	Backpack / Bags	菜单 界面 Menu	59	23	ui.backpack
+menu.quest	任务 / 任务日志	Quests / Quest Log	菜单 界面 Menu	59	39	ui.quest
+menu.socials	社交 / 好友 / 社群	Social / Friends	菜单 界面 Menu	59	43	ui.socials
+menu.abilities	技能 / 能力	Abilities	菜单 界面 Menu	59	21	ui.abilities
+menu.achievement	成就	Achievements	菜单 界面 Menu	59	22	ui.achievement
+menu.bstore	商城 / 商店	Shop / Store	菜单 界面 Menu	59	24	ui.bstore
+menu.bug	反馈 / 报告问题	Report a Bug	菜单 界面 Menu	59	25	ui.bug
+menu.characternightelf	角色 / 人物 / 装备栏	Character / Paper Doll	菜单 界面 Menu	59	27	ui.characternightelf
+menu.deathknight	死亡骑士职业面板	Deathknight Class Panel	菜单 界面 Menu	59	28	ui.deathknight
+menu.druid	德鲁伊职业面板	Druid Class Panel	菜单 界面 Menu	59	29	ui.druid
+menu.ej	冒险指南 / 地下城手册	Adventure Guide / Dungeon Journal	菜单 界面 Menu	59	30	ui.ej
+menu.help	帮助 / 客服	Help / Support	菜单 界面 Menu	59	31	ui.help
+menu.hunter	猎人职业面板	Hunter Class Panel	菜单 界面 Menu	59	32	ui.hunter
+menu.lfg	寻找组队 / 地下城查找器	Looking for Group / Dungeon Finder	菜单 界面 Menu	59	33	ui.lfg
+menu.mage	法师职业面板	Mage Class Panel	菜单 界面 Menu	59	34	ui.mage
+menu.mainmenu	设置 / 主菜单 / 系统	Game Menu / Settings	菜单 界面 Menu	59	35	ui.mainmenu
+menu.mounts	坐骑 / 收藏 / 宠物	Mounts / Collections / Pets	菜单 界面 Menu	59	36	ui.mounts
+menu.paladin	圣骑士职业面板	Paladin Class Panel	菜单 界面 Menu	59	37	ui.paladin
+menu.priest	牧师职业面板	Priest Class Panel	菜单 界面 Menu	59	38	ui.priest
+menu.raid	团队 / 团队面板	Raid	菜单 界面 Menu	59	40	ui.raid
+menu.rogue	潜行者职业面板	Rogue Class Panel	菜单 界面 Menu	59	41	ui.rogue
+menu.shaman	萨满职业面板	Shaman Class Panel	菜单 界面 Menu	59	42	ui.shaman
+menu.spellbook	法术书 / 技能书	Spellbook / Abilities	菜单 界面 Menu	59	44	ui.spellbook
+menu.talents	天赋 / 专精	Talents / Specialization	菜单 界面 Menu	59	45	ui.talents
+menu.warlock	术士职业面板	Warlock Class Panel	菜单 界面 Menu	59	46	ui.warlock
+menu.warrior	战士职业面板	Warrior Class Panel	菜单 界面 Menu	59	47	ui.warrior
+menu.world	地图 / 世界地图 / 区域地图	Map / World Map	菜单 界面 Menu	59	48	ui.world
+menu.character	角色面板 / 人物面板	Character Panel	菜单 界面 Menu	59	26	ui.character
+menu.professions	专业 / 专业技能 / 生活技能	Professions / Tradeskills	菜单 界面 Menu	13	8	trade_blacksmithing
+menu.pvp	玩家对战 / 荣誉 / 战场	PvP / Honor / Battlegrounds	菜单 界面 Menu	37	11	achievement_pvp_a_01
+menu.guild	公会	Guild	菜单 界面 Menu	54	40	inv_shirt_guildtabard_01
+menu.reputation	声望 / 阵营	Reputation / Factions	菜单 界面 Menu	51	18	inv_misc_note_05
+menu.chat	聊天 / 频道	Chat / Channels	菜单 界面 Menu	47	24	inv_letter_15
+menu.calendar	日历 / 活动	Calendar / Events	菜单 界面 Menu	51	33	inv_misc_pocketwatch_01
+menu.macros	宏 / 宏命令	Macros	菜单 界面 Menu	51	17	inv_misc_note_04
+menu.mail	邮件 / 邮箱	Mail / Mailbox	菜单 界面 Menu	47	23	inv_letter_01
+menu.keybindings	按键设置 / 快捷键	Key Bindings	菜单 界面 Menu	51	0	inv_misc_key_03
+menu.pet	宠物面板	Pet Panel	菜单 界面 Menu	11	3	ability_hunter_beastcall
+menu.currency	货币 / 钱币	Currency	菜单 界面 Menu	49	40	inv_misc_coin_01
+menu.equipmentsets	装备管理 / 装备方案	Equipment Manager / Sets	菜单 界面 Menu	42	4	inv_chest_plate01

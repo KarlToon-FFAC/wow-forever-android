@@ -16,6 +16,15 @@ import org.mockito.kotlin.verify
 
 class InputControlsProfileCopyTest {
     @Test
+    fun copyingTheActiveLayoutOntoItselfKeepsItsContents() {
+        val current = mock<ControlsProfile>()
+        val view = mock<InputControlsView>()
+        copyInputControlsProfileElements(current, current, view)
+        org.mockito.Mockito.verifyNoInteractions(view)
+        verify(current, org.mockito.kotlin.never()).loadElements(view)
+    }
+
+    @Test
     fun copyReplacesProfileContentsAndNotifiesView() {
         val source = mock<ControlsProfile>()
         val target = mock<ControlsProfile>()

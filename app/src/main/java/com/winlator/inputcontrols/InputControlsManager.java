@@ -63,7 +63,7 @@ public class InputControlsManager {
         if (oldVersion.equals(newVersion)) return;
         PrefManager.putString("inputcontrols_app_version", newVersion);
 
-        File[] files = profilesDir.listFiles();
+        File[] files = profilesDir.listFiles((dir, filename) -> filename.endsWith(".icp"));
         if (files == null) return;
 
         try {
@@ -138,7 +138,7 @@ public class InputControlsManager {
         copyAssetProfilesIfNeeded();
 
         ArrayList<ControlsProfile> profiles = new ArrayList<>();
-        File[] files = profilesDir.listFiles();
+        File[] files = profilesDir.listFiles((dir, filename) -> filename.endsWith(".icp"));
         if (files != null) {
             for (File file : files) {
                 ControlsProfile profile = loadProfile(context, file);
@@ -159,6 +159,23 @@ public class InputControlsManager {
         profile.save();
         profiles.add(profile);
         return profile;
+    }
+
+    public synchronized ControlsProfile saveLayoutAs(ControlsProfile source, String name) {
+        String trimmed = name.trim();
+        if (trimmed.isEmpty()) return null;
+        for (ControlsProfile profile : getProfiles(false)) {
+            if (trimmed.equalsIgnoreCase(profile.getName())) return null;
+        }
+        int id = maxProfileId + 1;
+        while (ControlsProfile.getProfileFile(context, id).exists()) id++;
+        if (!source.writeLayout(id, trimmed)) return null;
+        ControlsProfile created = new ControlsProfile(context, id);
+        created.setName(trimmed);
+        created.setCursorSpeed(source.getCursorSpeed());
+        profiles.add(created);
+        maxProfileId = id;
+        return created;
     }
 
     public ControlsProfile duplicateProfile(ControlsProfile source) {

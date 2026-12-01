@@ -114,6 +114,8 @@
     <string name="tools_wine_processes_running_hint">%1$d running, tap/click a process to close</string>
     <string name="tools_wine_processes_empty">No running EXEs detected.</string>
     <string name="performance_hud">Performance HUD</string>
+    <string name="performance_hud_position_lock">Lock HUD position</string>
+    <string name="performance_hud_position_lock_summary">Pass touches through the HUD to the controls or game.</string>
     <string name="performance_hud_description">Show or hide the in-game overlay.</string>
     <string name="performance_hud_fps_limiter">FPS limiter</string>
     <string name="performance_hud_fps_limiter_target">Target FPS</string>
@@ -697,10 +699,21 @@
     <string name="gyro_milliseconds_value">%1$d ms</string>
     <string name="reset_gyro_settings">Reset gyro settings</string>
     <string name="volume_mode_shift_toggle">Use volume keys to switch layers</string>
-    <string name="volume_mode_shift_description">Hold Volume Up for layer A or Volume Down for B. In portrait, hold Up and tap the game to right-click, or hold Down and swipe vertically to scroll. Release to restore normal touch.</string>
+    <string name="volume_mode_shift_description">Hold Volume Up for layer A or Volume Down for B. In portrait, hold Up and tap to right-click or drag to turn the camera, or hold Down and swipe vertically to scroll. Release to restore normal touch.</string>
     <string name="icon_with_label">Show text beside the icon</string>
     <string name="menu_display_size">Menu size · %1$d%%</string>
     <string name="notebook_pointer_speed">Touchpad pointer sensitivity · %1$.1f×</string>
     <string name="swipe_wheel_reverse">Reverse swipe scrolling</string>
     <string name="swipe_wheel_reverse_summary">On: swipe down to scroll up. Off: swipe down to scroll down.</string>
+    <string name="layout_save_as">Save as…</string>
+    <string name="layout_select">Choose layout</string>
+    <string name="layout_switch_saves">Switching saves your current edits.</string>
+    <string name="layout_current">Current layout: %1$s</string>
+    <string name="layout_name">Layout name</string>
+    <string name="layout_name_taken">This name is already in use.</string>
+    <string name="layout_save_failed">Could not save the layout. Your edits are still open.</string>
+    <string name="wow_filter_all">All</string>
+    <string name="wow_filter_menus">Menus</string>
+    <string name="wow_filter_skills">Skills</string>
+    <string name="wow_filter_equipment">Equipment</string>
 </resources>

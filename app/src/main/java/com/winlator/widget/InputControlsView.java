@@ -467,16 +467,16 @@ public class InputControlsView extends View {
     }
 
     private void drawGrid(Canvas canvas) {
-        canvas.drawColor(0x80000000);
+        canvas.drawColor(0x20000000);
         paint.setStrokeWidth(1f);
         paint.setAntiAlias(false);
         int width = getWidth(), height = getHeight();
         for (int x = 0; x < width; x += snappingSize) {
-            paint.setColor(x / snappingSize % 5 == 0 ? 0x70ffffff : 0x38ffffff);
+            paint.setColor(x / snappingSize % 5 == 0 ? 0x30ffffff : 0x12ffffff);
             canvas.drawLine(x, 0, x, height, paint);
         }
         for (int y = 0; y < height; y += snappingSize) {
-            paint.setColor(y / snappingSize % 5 == 0 ? 0x70ffffff : 0x38ffffff);
+            paint.setColor(y / snappingSize % 5 == 0 ? 0x30ffffff : 0x12ffffff);
             canvas.drawLine(0, y, width, y, paint);
         }
 

@@ -469,6 +469,11 @@ object PrefManager {
             setPref(PERFORMANCE_HUD_SIZE, value)
         }
 
+    private val PERFORMANCE_HUD_POSITION_LOCKED = booleanPreferencesKey("performance_hud_position_locked")
+    var performanceHudPositionLocked: Boolean
+        get() = getPref(PERFORMANCE_HUD_POSITION_LOCKED, false)
+        set(value) { setPref(PERFORMANCE_HUD_POSITION_LOCKED, value) }
+
     private val PERFORMANCE_HUD_X_FRACTION = floatPreferencesKey("performance_hud_x_fraction")
     var performanceHudXFraction: Float
         get() = getPref(PERFORMANCE_HUD_X_FRACTION, -1f)

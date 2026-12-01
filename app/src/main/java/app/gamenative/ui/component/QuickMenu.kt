@@ -1041,6 +1041,14 @@ private fun PerformanceHudQuickMenuTab(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        QuickMenuToggleRow(
+            title = stringResource(R.string.performance_hud_position_lock),
+            subtitle = stringResource(R.string.performance_hud_position_lock_summary),
+            enabled = performanceHudConfig.positionLocked,
+            onToggle = { onPerformanceHudConfigChanged(performanceHudConfig.copy(positionLocked = !performanceHudConfig.positionLocked)) },
+            accentColor = accentColor,
+        )
+
         QuickMenuSectionHeader(
             title = stringResource(R.string.performance_hud_presets),
         )

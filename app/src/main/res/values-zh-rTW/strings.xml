@@ -87,6 +87,8 @@
     <string name="screen_effects_close">關閉</string>
     <string name="quick_menu_tab_controller">控制器</string>
     <string name="performance_hud">效能 HUD</string>
+    <string name="performance_hud_position_lock">鎖定 HUD 位置</string>
+    <string name="performance_hud_position_lock_summary">鎖定後，點擊和滑動會傳給下方的按鍵或遊戲。</string>
     <string name="performance_hud_description">顯示或隱藏遊戲內疊加層。</string>
     <string name="performance_hud_fps_limiter">FPS 限制器</string>
     <string name="performance_hud_fps_limiter_target">目標 FPS</string>
@@ -697,4 +699,15 @@
     <string name="gyro_degrees_per_second_value">%1$.1f°/秒</string>
     <string name="gyro_milliseconds_value">%1$d 毫秒</string>
     <string name="reset_gyro_settings">重設陀螺儀設定</string>
+    <string name="layout_save_as">另存為</string>
+    <string name="layout_select">選擇配置</string>
+    <string name="layout_switch_saves">切換時會儲存目前配置的修改</string>
+    <string name="layout_current">目前配置：%1$s</string>
+    <string name="layout_name">配置名稱</string>
+    <string name="layout_name_taken">此名稱已被使用</string>
+    <string name="layout_save_failed">配置儲存失敗，編輯內容仍然保留</string>
+    <string name="wow_filter_all">全部</string>
+    <string name="wow_filter_menus">選單</string>
+    <string name="wow_filter_skills">技能</string>
+    <string name="wow_filter_equipment">裝備</string>
 </resources>

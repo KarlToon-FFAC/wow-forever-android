@@ -544,8 +544,6 @@ fun XServerScreen(
     var isEditMode by remember { mutableStateOf(false) }
     var gameRoot by remember { mutableStateOf<View?>(null) }
     var windowModificationListener by remember { mutableStateOf<WindowManager.OnWindowModificationListener?>(null) }
-    // Snapshot of element positions before entering edit mode (for cancel behavior)
-    var elementPositionsSnapshot by remember { mutableStateOf<Map<com.winlator.inputcontrols.ControlElement, Pair<Int, Int>>>(emptyMap()) }
     var showElementEditor by remember { mutableStateOf(false) }
     var elementToEdit by remember { mutableStateOf<com.winlator.inputcontrols.ControlElement?>(null) }
     var showPhysicalControllerDialog by remember { mutableStateOf(false) }
@@ -634,6 +632,7 @@ fun XServerScreen(
             colorIntensity = PrefManager.performanceHudColorIntensity,
             showTextOutline = PrefManager.performanceHudShowTextOutline,
             size = PerformanceHudSize.fromPrefValue(PrefManager.performanceHudSize),
+            positionLocked = PrefManager.performanceHudPositionLocked,
         )
     }
 
@@ -642,6 +641,8 @@ fun XServerScreen(
     var performanceHudHost by remember { mutableStateOf<FrameLayout?>(null) }
     var isDraggingPerformanceHud by remember { mutableStateOf(false) }
     var isTrackingPerformanceHudTouch by remember { mutableStateOf(false) }
+    var discardHudGestureUntilUp by remember { mutableStateOf(false) }
+    val hudLocation = remember { IntArray(2) }
     var performanceHudTouchDownRawX by remember { mutableStateOf(0f) }
     var performanceHudTouchDownRawY by remember { mutableStateOf(0f) }
     var performanceHudDragOffsetX by remember { mutableStateOf(0f) }
@@ -667,12 +668,7 @@ fun XServerScreen(
         PrefManager.performanceHudColorIntensity = config.colorIntensity
         PrefManager.performanceHudShowTextOutline = config.showTextOutline
         PrefManager.performanceHudSize = config.size.prefValue
-    }
-
-    fun applyPerformanceHudConfig(config: PerformanceHudConfig) {
-        performanceHudConfig = config
-        persistPerformanceHudConfig(config)
-        performanceHudView?.setConfig(config)
+        PrefManager.performanceHudPositionLocked = config.positionLocked
     }
 
     LaunchedEffect(xServerView?.renderer) {
@@ -779,6 +775,22 @@ fun XServerScreen(
         hud.y = if (savedY in 0f..1f) maxY * savedY else margin.coerceAtMost(maxY)
     }
 
+    fun savePerformanceHudPosition() {
+        val hud = performanceHudView ?: return
+        val host = performanceHudHost ?: return
+        val maxX = host.width - hud.width
+        val maxY = host.height - hud.height
+        val x = if (maxX > 0) (hud.x / maxX).coerceIn(0f, 1f) else 0f
+        val y = if (maxY > 0) (hud.y / maxY).coerceIn(0f, 1f) else 0f
+        if (container.isPortraitMode) {
+            PrefManager.setFloat("portrait_hud_bar_x", x)
+            PrefManager.setFloat("portrait_hud_bar_y", y)
+        } else {
+            PrefManager.performanceHudXFraction = x
+            PrefManager.performanceHudYFraction = y
+        }
+    }
+
     fun movePerformanceHud(rawX: Float, rawY: Float, save: Boolean) {
         val host = performanceHudHost ?: return
         val hud = performanceHudView ?: return
@@ -792,17 +804,19 @@ fun XServerScreen(
         hud.x = (rawX - hostLocation[0] - performanceHudDragOffsetX).coerceIn(0f, maxX)
         hud.y = (rawY - hostLocation[1] - performanceHudDragOffsetY).coerceIn(0f, maxY)
 
-        if (save) {
-            val x = if (maxX > 0f) hud.x / maxX else 0f
-            val y = if (maxY > 0f) hud.y / maxY else 0f
-            if (container.isPortraitMode) {
-                PrefManager.setFloat("portrait_hud_bar_x", x)
-                PrefManager.setFloat("portrait_hud_bar_y", y)
-            } else {
-                PrefManager.performanceHudXFraction = x
-                PrefManager.performanceHudYFraction = y
-            }
+        if (save) savePerformanceHudPosition()
+    }
+
+    fun applyPerformanceHudConfig(config: PerformanceHudConfig) {
+        if (config.positionLocked && !performanceHudConfig.positionLocked && isTrackingPerformanceHudTouch) {
+            if (isDraggingPerformanceHud) savePerformanceHudPosition()
+            discardHudGestureUntilUp = true
+            isTrackingPerformanceHudTouch = false
+            isDraggingPerformanceHud = false
         }
+        performanceHudConfig = config
+        persistPerformanceHudConfig(config)
+        performanceHudView?.setConfig(config)
     }
 
     fun removePerformanceHud() {
@@ -1039,9 +1053,8 @@ fun XServerScreen(
 
             if (profiles.isNotEmpty()) {
                 // Use current profile (custom or Profile 0)
-                val profileIdStr = container.getExtra("profileId", "0")
-                val profileId = profileIdStr.toIntOrNull() ?: 0
-                val targetProfile = if (profileId != 0) {
+                val profileId = container.selectedLayoutId()
+                val targetProfile = if (profileId != null) {
                     manager?.getProfile(profileId)
                 } else {
                     null
@@ -1212,9 +1225,8 @@ fun XServerScreen(
                     val profiles = manager?.getProfiles(false) ?: listOf()
                     if (profiles.isNotEmpty()) {
                         // Use current profile (custom or Profile 0)
-                        val profileIdStr = container.getExtra("profileId", "0")
-                        val profileId = profileIdStr.toIntOrNull() ?: 0
-                        val targetProfile = if (profileId != 0) {
+                        val profileId = container.selectedLayoutId()
+                        val targetProfile = if (profileId != null) {
                             manager?.getProfile(profileId)
                         } else {
                             null
@@ -1245,13 +1257,12 @@ fun XServerScreen(
                 keepPausedForEditor = true
 
                 // Get or create profile for this container
-                val manager = PluviaApp.inputControlsManager ?: InputControlsManager(context)
+                val manager = PluviaApp.inputControlsManager ?: InputControlsManager(context).also { PluviaApp.inputControlsManager = it }
                 val allProfiles = manager.getProfiles(false)
 
-                val profileIdStr = container.getExtra("profileId", "0")
-                val profileId = profileIdStr.toIntOrNull() ?: 0
+                val profileId = container.selectedLayoutId()
 
-                var activeProfile = if (profileId != 0) {
+                var activeProfile = if (profileId != null) {
                     manager.getProfile(profileId)
                 } else {
                     null
@@ -1290,29 +1301,11 @@ fun XServerScreen(
 
                 // Enable edit mode and show controls if not visible
                 if (activeProfile != null) {
-                    // Capture snapshot of element positions before entering edit mode
-                    val profile = PluviaApp.inputControlsView?.profile
-                    if (profile != null) {
-                        val snapshot = mutableMapOf<com.winlator.inputcontrols.ControlElement, Pair<Int, Int>>()
-                        profile.elements.forEach { element ->
-                            snapshot[element] = Pair(element.x.toInt(), element.y.toInt())
-                        }
-                        elementPositionsSnapshot = snapshot
-                    }
-
+                    val draft = activeProfile.newEditorDraft()
                     isEditMode = true
                     PluviaApp.inputControlsView?.setEditMode(true)
-                    PluviaApp.inputControlsView?.let { icView ->
-                        // Wait for view to be laid out before loading elements
-                        icView.post {
-                            activeProfile.loadElements(icView)
-                        }
-                    }
-
-                    if (!areControlsVisible) {
-                        showInputControls(activeProfile, xServerView!!.getxServer().winHandler, container)
-                        areControlsVisible = true
-                    }
+                    showInputControls(draft, xServerView!!.getxServer().winHandler, container)
+                    areControlsVisible = true
                 }
                 true
             }
@@ -1347,9 +1340,8 @@ fun XServerScreen(
                         val manager = PluviaApp.inputControlsManager
                         val profiles = manager?.getProfiles(false) ?: listOf()
                         if (profiles.isNotEmpty() && !areControlsVisible) {
-                            val profileIdStr = container.getExtra("profileId", "0")
-                            val profileId = profileIdStr.toIntOrNull() ?: 0
-                            val targetProfile = if (profileId != 0) {
+                            val profileId = container.selectedLayoutId()
+                            val targetProfile = if (profileId != null) {
                                 manager?.getProfile(profileId)
                             } else {
                                 null
@@ -1372,8 +1364,8 @@ fun XServerScreen(
                     val profiles = manager?.getProfiles(false) ?: listOf()
                     val winHandler = xServerView?.getxServer()?.winHandler
                     if (profiles.isNotEmpty() && winHandler != null) {
-                        val profileId = container.getExtra("profileId", "0").toIntOrNull() ?: 0
-                        val targetProfile = if (profileId != 0) {
+                        val profileId = container.selectedLayoutId()
+                        val targetProfile = if (profileId != null) {
                             manager?.getProfile(profileId)
                         } else {
                             null
@@ -1801,27 +1793,25 @@ fun XServerScreen(
             .fillMaxSize()
             .pointerHoverIcon(PointerIcon.Default)
             .pointerInteropFilter { event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) discardHudGestureUntilUp = false
+                if (discardHudGestureUntilUp) {
+                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        discardHudGestureUntilUp = false
+                    }
+                    return@pointerInteropFilter true
+                }
                 val hud = performanceHudView
                 if (hud != null && (!splitHud || areControlsVisible)) {
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
-                            if (hud.isShown && hud.width > 0 && hud.height > 0) {
-                                val hudLocation = IntArray(2)
-                                hud.getLocationOnScreen(hudLocation)
-                                val insideHud =
-                                    event.rawX >= hudLocation[0] &&
-                                        event.rawX <= hudLocation[0] + hud.width &&
-                                        event.rawY >= hudLocation[1] &&
-                                        event.rawY <= hudLocation[1] + hud.height
-                                if (insideHud) {
-                                    performanceHudTouchDownRawX = event.rawX
-                                    performanceHudTouchDownRawY = event.rawY
-                                    performanceHudDragOffsetX = event.rawX - hudLocation[0]
-                                    performanceHudDragOffsetY = event.rawY - hudLocation[1]
-                                    isTrackingPerformanceHudTouch = true
-                                    isDraggingPerformanceHud = false
-                                    return@pointerInteropFilter true
-                                }
+                            if (hud.canStartHudGesture(event.rawX, event.rawY, hudLocation)) {
+                                performanceHudTouchDownRawX = event.rawX
+                                performanceHudTouchDownRawY = event.rawY
+                                performanceHudDragOffsetX = event.rawX - hudLocation[0]
+                                performanceHudDragOffsetY = event.rawY - hudLocation[1]
+                                isTrackingPerformanceHudTouch = true
+                                isDraggingPerformanceHud = false
+                                return@pointerInteropFilter true
                             }
                         }
                         MotionEvent.ACTION_MOVE -> {
@@ -2417,12 +2407,11 @@ fun XServerScreen(
 
                 if (profiles.isNotEmpty()) {
                     // Check if container has a custom profile associated
-                    val profileIdStr = container.getExtra("profileId", "0")
-                    val profileId = profileIdStr.toIntOrNull() ?: 0
+                    val profileId = container.selectedLayoutId()
                     Timber.d("=== Profile Loading Start ===")
                     Timber.d("Container: ${container.name}, ProfileID from extra: $profileId")
 
-                    val customProfile = if (profileId != 0) manager?.getProfile(profileId) else null
+                    val customProfile = if (profileId != null) manager?.getProfile(profileId) else null
 
                     val targetProfile = if (customProfile != null) {
                         // Use the custom profile associated with this container
@@ -2754,41 +2743,19 @@ fun XServerScreen(
                 onDelete = {
                     PluviaApp.inputControlsView?.removeElement()
                 },
-                onSave = {
-                    // Save profile changes
-                    PluviaApp.inputControlsView?.profile?.save()
-                    PluviaApp.inputControlsView?.onControlsProfileContentChanged(false)
-                    // Clear snapshot since changes were accepted
-                    elementPositionsSnapshot = emptyMap()
-                    // Exit edit mode
+                onFinish = { profile ->
+                    container.putExtra("profileId", profile.id.toString())
+                    container.putExtra("selectedProfileZero", (profile.id == 0).toString())
+                    container.saveData()
+                    PluviaApp.inputControlsView?.let { controls ->
+                        profile.loadElements(controls)
+                        profile.loadControllers()
+                        profile.loadRadialMenus()
+                        controls.setEditMode(false)
+                    }
+                    showInputControls(profile, xServerView!!.getxServer().winHandler, container)
+                    physicalControllerHandler?.setProfile(profile)
                     isEditMode = false
-                    PluviaApp.inputControlsView?.setEditMode(false)
-                    // Force redraw on next frame to ensure grid is removed
-                    PluviaApp.inputControlsView?.post {
-                        PluviaApp.inputControlsView?.invalidate()
-                    }
-                    keepPausedForEditor = false
-                    resumeIfAllowedAfterOverlay()
-                },
-                onClose = {
-                    // Restore element positions from snapshot (cancel behavior)
-                    if (elementPositionsSnapshot.isNotEmpty()) {
-                        elementPositionsSnapshot.forEach { (element, position) ->
-                            element.setX(position.first)
-                            element.setY(position.second)
-                        }
-                        elementPositionsSnapshot = emptyMap()
-                    }
-
-                    // Exit edit mode without saving
-                    isEditMode = false
-                    PluviaApp.inputControlsView?.setEditMode(false)
-                    // Force redraw on next frame to ensure grid is removed
-                    PluviaApp.inputControlsView?.post {
-                        PluviaApp.inputControlsView?.profile?.loadElements(PluviaApp.inputControlsView)
-                        PluviaApp.inputControlsView?.profile?.save()
-                        PluviaApp.inputControlsView?.invalidate()
-                    }
                     keepPausedForEditor = false
                     resumeIfAllowedAfterOverlay()
                 },
@@ -2952,11 +2919,10 @@ fun XServerScreen(
         // Get profile from container settings, not from InputControlsView
         // (InputControlsView.profile is null when on-screen controls are hidden)
         val manager = PluviaApp.inputControlsManager ?: InputControlsManager(context)
-        val profileIdStr = container.getExtra("profileId", "0")
-        val profileId = profileIdStr.toIntOrNull() ?: 0
+        val profileId = container.selectedLayoutId()
 
         // Get profile, but don't load profile 0 directly (will duplicate if needed)
-        var profile = if (profileId != 0) {
+        var profile = if (profileId != null) {
             manager.getProfile(profileId)
         } else {
             null  // Will create new profile below
@@ -3086,8 +3052,7 @@ private fun EditModeToolbar(
     onAdd: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onSave: () -> Unit,
-    onClose: () -> Unit,
+    onFinish: (ControlsProfile) -> Unit,
     onDuplicate: (Int) -> Unit
 ) {
     val controlsView = PluviaApp.inputControlsView
@@ -3172,7 +3137,7 @@ private fun EditModeToolbar(
                     Text(stringResource(R.string.copy_from), color = androidx.compose.ui.graphics.Color.White)
                 }
 
-                val knownProfiles = PluviaApp.inputControlsManager?.getProfiles(false) ?: emptyList()
+                val knownProfiles = PluviaApp.inputControlsManager?.getProfiles(false).orEmpty().filter { it.id != controlsView?.profile?.id }
                 if (knownProfiles.isNotEmpty()) {
                     DropdownMenu(
                         expanded = duplicateProfileOpen,
@@ -3191,19 +3156,8 @@ private fun EditModeToolbar(
                 }
             }
 
-            // Save button
-            TextButton(onClick = onSave) {
-                Icon(Icons.Default.Check, contentDescription = "Save", tint = androidx.compose.ui.graphics.Color.White)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.save), color = androidx.compose.ui.graphics.Color.White)
-            }
+            LayoutFileActions(controlsView?.profile, PluviaApp.inputControlsManager, onFinish)
 
-            // Close button
-            TextButton(onClick = onClose) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = androidx.compose.ui.graphics.Color.White)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.close), color = androidx.compose.ui.graphics.Color.White)
-            }
         }
     }
 }

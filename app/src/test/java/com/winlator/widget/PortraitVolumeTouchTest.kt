@@ -44,6 +44,18 @@ class PortraitVolumeTouchTest {
     }
 
     @Test
+    fun releasingVolumeDuringRightDragEndsTheMouseHoldWithoutAnotherClick() {
+        view.setVolumeTouchLayer(ControlLayer.A)
+        touch(MotionEvent.ACTION_DOWN, 120f)
+        touch(MotionEvent.ACTION_MOVE, 180f)
+        view.setVolumeTouchLayer(ControlLayer.BASE)
+        touch(MotionEvent.ACTION_UP, 190f)
+        verify(exactly = 1) { server.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT) }
+        verify(exactly = 1) { server.injectPointerMoveDelta(0, 60) }
+        verify(exactly = 1) { server.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT) }
+    }
+
+    @Test
     fun aWheelSwipeProducesTicksInBothDirectionsWithoutAnyClick() {
         val step = context.resources.displayMetrics.density * 14f
         view.setVolumeTouchLayer(ControlLayer.B)

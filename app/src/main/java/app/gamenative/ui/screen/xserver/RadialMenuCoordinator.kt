@@ -324,8 +324,8 @@ class RadialMenuCoordinator(
         val manager = PluviaApp.inputControlsManager ?: InputControlsManager(context).also {
             PluviaApp.inputControlsManager = it
         }
-        val profileId = container.getExtra("profileId", "0").toIntOrNull() ?: 0
-        var profile = if (profileId != 0) manager.getProfile(profileId) else null
+        val profileId = container.selectedLayoutId()
+        var profile = if (profileId != null) manager.getProfile(profileId) else null
         if (profile == null) {
             val allProfiles = manager.getProfiles(false)
             val sourceProfile = manager.getProfile(0)
@@ -364,8 +364,8 @@ class RadialMenuCoordinator(
         activeControlsProfile?.let { return it }
 
         val manager = PluviaApp.inputControlsManager ?: return null
-        val profileId = container.getExtra("profileId", "0").toIntOrNull() ?: 0
-        val profile = if (profileId != 0) manager.getProfile(profileId) else null
+        val profileId = container.selectedLayoutId()
+        val profile = if (profileId != null) manager.getProfile(profileId) else null
         return profile ?: manager.getProfile(0) ?: manager.getProfiles(false).firstOrNull()
     }
 

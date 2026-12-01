@@ -467,3 +467,36 @@ texture mappings from https://www.wowhead.com/forever/spells/abilities and
 https://www.wowhead.com/forever/cn/spells/abilities. Ranks sharing a name
 and texture are grouped. Forever entries use a spell ID in their stable key.
 Earlier Classic spell and item entries keep their texture-name keys.
+
+The menu catalog uses the Forever UI textures from
+https://github.com/Gethe/wow-ui-textures/tree/forever/Buttons and Blizzard
+inventory icons for additional menu functions. The equipment catalog uses
+LibItemDB v1.14.0 (Forever equipment IDs, inventory slots and localized names),
+Wowhead Forever item textures, and compatible Classic item metadata from
+https://github.com/Nakroma/wow-classic-items. Matching original Chinese item
+names supplement untranslated Forever records. Entries keep stable item IDs
+and items sharing a texture also share a single packaged image.
+
+LibItemDB and wow-classic-items metadata
+MIT License
+
+Copyright (c) 2026 Pimptasty
+Copyright (c) 2019 Nakroma
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
