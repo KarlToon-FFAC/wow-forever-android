@@ -82,7 +82,6 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,10 +89,6 @@ import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
-
-object WoWLauncherState {
-    var shouldAutoLaunch = true
-}
 
 internal const val CONTAINER_ID = "wow_forever"
 private const val READY_STATUS = "就绪，可启动"
@@ -139,7 +134,6 @@ fun WoWForeverScreen(
     var versionStatus by remember { mutableStateOf<WowClientDownloader.VersionCheckResult?>(null) }
     var pinnedVersion by remember { mutableStateOf(BuildPin.load(context)) }
     var showVersionPicker by remember { mutableStateOf(false) }
-    var isCheckingVersion by remember { mutableStateOf(false) }
     var isUpdating by remember { mutableStateOf(false) }
     var updateStatusText by remember { mutableStateOf("") }
     var appUpdate by remember { mutableStateOf<AppUpdater.Release?>(null) }
@@ -152,19 +146,13 @@ fun WoWForeverScreen(
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var showUpgradeDialog by remember { mutableStateOf(false) }
 
-    suspend fun fetchAppUpdate(refresh: Boolean = false): AppUpdater.Release? {
-        val updates = AppUpdater.repositoryUpdates(refresh)
-        upstream = updates.upstream
-        val release = updates.release
-        appUpdate = release
-        if (release != null) {
-            showAppUpdateDialog = true
-        }
-        return release
-    }
-
     fun checkAppUpdate(refresh: Boolean = false) {
-        scope.launch { fetchAppUpdate(refresh) }
+        scope.launch {
+            val updates = AppUpdater.repositoryUpdates(refresh)
+            upstream = updates.upstream
+            appUpdate = updates.release
+            if (updates.release != null) showAppUpdateDialog = true
+        }
     }
 
     fun installOrRequestPermission(apk: File) {
@@ -202,23 +190,18 @@ fun WoWForeverScreen(
         }
     }
 
-    suspend fun fetchVersionStatus() {
-        isCheckingVersion = true
+    fun checkVersionStatus() {
+        val root = File(gamePath)
+        if (!File(root, BUILD_INFO).exists()) return
         val checked = region
-        val status = withContext(Dispatchers.IO) { WowClientDownloader.checkVersion(File(gamePath), checked.cdnRegion) }
-        // A check for a region the player has since switched away from is stale. A pinned build keeps its install:
-        // a newer build is not advertised, and the auto-launch gate does not hold the game back for it.
-        if (checked == region) {
-            versionStatus = status?.let { result ->
-                if (pinnedVersion != null && result.localVersion == pinnedVersion) result.copy(isOutdated = false) else result
+        scope.launch {
+            val status = withContext(Dispatchers.IO) { WowClientDownloader.checkVersion(root, checked.cdnRegion) }
+            if (root == File(gamePath) && checked == region) {
+                versionStatus = status?.let { result ->
+                    if (pinnedVersion != null && result.localVersion == pinnedVersion) result.copy(isOutdated = false) else result
+                }
             }
         }
-        isCheckingVersion = false
-    }
-
-    fun checkVersionStatus() {
-        if (!File(gamePath, BUILD_INFO).exists()) return
-        scope.launch { fetchVersionStatus() }
     }
 
     /** The version installed on disk, which is what the client that launches is. */
@@ -291,13 +274,15 @@ fun WoWForeverScreen(
         mouseButton = showWowMouseButton(context)
         // Storage access may have just been granted, which can reveal an install that was invisible before.
         if (!isUpdating && !isLaunching) gamePath = GamePath.load(context)
-        checkFiles()
+        val ready = checkFiles()
+        if (!files.hasStorageAccess) showStoragePermissionDialog = true
+        if (files.isLegacyBeta) showUpgradeDialog = true
         isLaunching = false
         statusText = READY_STATUS
-        if (versionStatus == null && !WoWLauncherState.shouldAutoLaunch) {
+        if (ready && versionStatus == null) {
             checkVersionStatus()
         }
-        if (appUpdate == null && !WoWLauncherState.shouldAutoLaunch) {
+        if (appUpdate == null) {
             checkAppUpdate()
         }
         if (pendingInstallPermission && AppUpdater.canInstall(context)) {
@@ -433,10 +418,7 @@ fun WoWForeverScreen(
         showUpgradeDialog = false
         downloadGameFiles("安装失败", { root, onStatus -> WowClientDownloader.install(root, region.cdnRegion, onStatus) }) {
             versionStatus = null
-            if (checkFiles()) {
-                checkVersionStatus()
-                if (browserLogin) launchGame()
-            }
+            if (checkFiles()) checkVersionStatus()
         }
     }
 
@@ -445,49 +427,6 @@ fun WoWForeverScreen(
         downloadGameFiles("更新失败", { root, onStatus -> WowClientDownloader.updateGame(root, target, onStatus) }) {
             checkFiles()
             versionStatus = target.copy(isOutdated = false, localVersion = target.remoteVersion)
-            launchGame()
-        }
-    }
-
-    LaunchedEffect(gamePath) {
-        val ready = checkFiles()
-        // Every setup path reads or writes shared storage, so ask up front rather than after the user picks one.
-        if (!files.hasStorageAccess) {
-            showStoragePermissionDialog = true
-        }
-        Timber.i("WoWForeverScreen LaunchedEffect: gamePath=$gamePath, ready=$ready, browserLogin=$browserLogin, shouldAutoLaunch=${WoWLauncherState.shouldAutoLaunch}")
-        when {
-            !ready || !browserLogin || WowLoginProfiles.hasTwoAccounts(context) -> {
-                WoWLauncherState.shouldAutoLaunch = false
-                PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
-                if (files.isLegacyBeta) showUpgradeDialog = true
-                if (ready) {
-                    checkVersionStatus()
-                    checkAppUpdate()
-                }
-            }
-            !WoWLauncherState.shouldAutoLaunch -> {
-                checkVersionStatus()
-                checkAppUpdate()
-            }
-            else -> {
-                val updateJob = async { fetchAppUpdate() }
-                fetchVersionStatus()
-                val update = updateJob.await()
-                Timber.i("WoWForeverScreen LaunchedEffect: isOutdated=${versionStatus?.isOutdated}, appUpdate=$update")
-                WoWLauncherState.shouldAutoLaunch = false
-                val unseenUpstream = upstream?.takeIf {
-                    it.missingCommits > 0 && prefs(context).getString("seen_upstream_head", null) != it.head
-                }
-                if (unseenUpstream != null) prefs(context).edit().putString("seen_upstream_head", unseenUpstream.head).apply()
-                if (versionStatus?.isOutdated == true || update != null || unseenUpstream != null) {
-                    PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
-                } else {
-                    if (showAccounts || showFrameGeneration || signingOut) {
-                        PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
-                    } else launchGame()
-                }
-            }
         }
     }
 
@@ -745,15 +684,11 @@ fun WoWForeverScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (isLaunching || isUpdating || (isCheckingVersion && WoWLauncherState.shouldAutoLaunch)) {
+                if (isLaunching || isUpdating) {
                     CircularProgressIndicator(color = WowGold, modifier = Modifier.size(36.dp))
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = when {
-                            isUpdating -> updateStatusText
-                            isLaunching -> statusText
-                            else -> "Checking for game updates..."
-                        },
+                        text = if (isUpdating) updateStatusText else statusText,
                         fontSize = 13.sp,
                         color = Color(0xFFE2E8F0),
                         textAlign = TextAlign.Center
@@ -855,7 +790,7 @@ fun WoWForeverScreen(
                             }
                         }
                         // A client build can reach Battle.net but still be refused at the login screen (1.60.1.71037
-                        // was); a pinned build keeps the launcher from advertising it and the auto-launch from waiting.
+                        // was). Pinning a build suppresses offers to update it.
                         LinkButton(
                             text = pinnedVersion?.let { "锁定版本：$it" } ?: "锁定版本：关",
                             icon = Icons.Default.Lock,
@@ -1373,9 +1308,6 @@ object GamePath {
     fun save(context: Context, path: String) {
         prefs(context).edit().putString(KEY_GAME_PATH, path).apply()
     }
-
-    fun isReady(context: Context, path: String = load(context)): Boolean =
-        path.isNotEmpty() && status(context, path).isReady
 
     fun findGameRoot(picked: File): File? =
         sequenceOf(picked, picked.parentFile, File(picked, "WoW Forever"), File(picked, "World of Warcraft"))

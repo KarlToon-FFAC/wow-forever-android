@@ -66,9 +66,7 @@ import app.gamenative.ui.model.MainViewModel
 import app.gamenative.ui.screen.PluviaScreen
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLoginHost
-import app.gamenative.ui.screen.wow.GamePath
 import app.gamenative.ui.screen.wow.WoWForeverScreen
-import app.gamenative.ui.screen.wow.WoWLauncherState
 import app.gamenative.ui.screen.xserver.XServerScreen
 import app.gamenative.ui.theme.PluviaTheme
 import app.gamenative.ui.util.LocalSnackbarHostController
@@ -273,39 +271,29 @@ fun PluviaMain(
                 message = msgDialogState.message,
             )
 
-            var initialSplash by remember {
-                mutableStateOf(WoWLauncherState.shouldAutoLaunch && GamePath.isReady(context))
-            }
             var preLaunchJob by remember { mutableStateOf<Job?>(null) }
 
             DisposableEffect(Unit) {
-                val clearSplash: (AndroidEvent.ClearBootingSplash) -> Unit = { initialSplash = false }
                 val forceClose: (AndroidEvent.ForceCloseApp) -> Unit = {
                     BattleNetBrowserLogin.cancel(preserveFailure = true)
-                    initialSplash = false
                     preLaunchJob?.cancel()
                     preLaunchJob = null
-                    WoWLauncherState.shouldAutoLaunch = false
                 }
-                PluviaApp.events.on<AndroidEvent.ClearBootingSplash, Unit>(clearSplash)
                 PluviaApp.events.on<AndroidEvent.ForceCloseApp, Unit>(forceClose)
                 onDispose {
-                    PluviaApp.events.off<AndroidEvent.ClearBootingSplash, Unit>(clearSplash)
                     PluviaApp.events.off<AndroidEvent.ForceCloseApp, Unit>(forceClose)
                 }
             }
 
             Box(modifier = Modifier.zIndex(10f)) {
                 BootingSplash(
-                    visible = state.showBootingSplash || initialSplash,
-                    text = if (state.showBootingSplash) state.bootingSplashText else "Booting into World of Warcraft...",
+                    visible = state.showBootingSplash,
+                    text = state.bootingSplashText,
                     onAbort = {
                         BattleNetBrowserLogin.cancel()
-                        initialSplash = false
                         preLaunchJob?.cancel()
                         preLaunchJob = null
                         viewModel.setLoadingDialogVisible(false)
-                        WoWLauncherState.shouldAutoLaunch = false
                         viewModel.abortBoot()
                     },
                 )

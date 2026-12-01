@@ -81,9 +81,9 @@ Your existing `Data/` folder is reused. The `_classic_beta_/` folder can be dele
 
 ### 3. Play
 
-Once your game files and Battle.net credentials are configured, the app automatically launches straight into the game. If credentials are not yet configured, the launcher stops at the setup screen so you can enter them before playing. The first launch downloads the ARM64 game client and installs the Windows environment, which takes a few minutes and needs an internet connection.
+Open the app to see the launcher. Choose your account, layout and add-ons, then tap **开始游戏** when you are ready to play. Returning from the background resumes an active game. The initial installation downloads the ARM64 client and prepares the Windows environment. Allow a few minutes and an internet connection for setup.
 
-- **Setup screen:** to access folder settings, forget credentials, check environment status, or view updates, hold **Start + Select + L2 + R2** (or tap the back button) during the loading splash to cancel boot and return to the setup screen.
+- To cancel a game launch from the loading splash, hold **Start + Select + L2 + R2** or press Back to return to the launcher.
 - The app creates a basic `WTF/Config.wtf` on first run and always sets `gxApi "D3D11"`, the renderer that works with DXVK.
 - **Region:** tap **Region** on the setup screen to choose Americas, Europe, Korea, Taiwan or China (国服). The game logs straight into that region without showing its region picker. New installs default to a guess based on the phone's country. The game is also installed and updated to the build that region's realms run, which can differ between regions right after a patch. China reads its build and CDN tables from NetEase's patch server (`cn.version.battlenet.com.cn`), tags the install `zhCN`, and forces Chinese text and audio in `Config.wtf`; Chinese realms also sign in through the browser with a NetEase account.
 - **Resolution:** tap **Resolution** on the setup screen to choose 720p, 900p or 1080p. Adreno 740 devices default to 1080p and Adreno 8xx devices to 720p, which runs much smoother there. The game's resolution is set from this on every launch and reshaped to fit non-16:9 screens.
@@ -108,9 +108,9 @@ WoW Forever v2.0 features a native in-app game updater connected directly to Bli
 
 Whenever Blizzard patches the game:
 1. **Live Version Check:** The launcher automatically checks the live version against Blizzard's public patch service on startup.
-2. **Update Gate:** If an update is detected, auto-launch cancels and displays the update card with the remote build version, plus a secondary *Launch Anyway (Outdated)* override.
+2. If an update is available, the launcher shows the new build and offers **Launch Anyway (Outdated)**.
 3. **One-Tap Update:** Tapping **UPDATE TO {version}** downloads the new ARM64 client binaries (`Wow-ARM64.exe` and companion DLLs), saves remote configs to `Data/config/`, syncs new CASC index archives to `Data/indices/`, and atomically updates `.build.info` on disk over Wi-Fi.
-4. **Instant Boot:** Once the update completes, the launcher automatically transitions into booting World of Warcraft at 60 FPS.
+4. After the update finishes, tap **开始游戏** to play.
 5. **In-Game Streaming:** The game engine's internal streaming client seamlessly streams any newly introduced assets from Blizzard's edge CDNs during gameplay.
 
 *(Optional fallback: If you ever want to re-seed or mirror your full PC installation over USB, `tools/sync_wow_to_device.sh` is still available.)*
