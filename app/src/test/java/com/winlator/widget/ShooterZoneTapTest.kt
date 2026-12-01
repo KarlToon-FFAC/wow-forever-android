@@ -19,7 +19,16 @@ class ShooterZoneTapTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val keys = mutableListOf<Pair<Binding, Boolean>>()
         val axes = mutableListOf<Binding>()
+        var pendingJumpUp: Runnable? = null
         val view = object : InputControlsView(ctx) {
+            override fun postDelayed(action: Runnable, delayMillis: Long): Boolean {
+                if (keys.lastOrNull() == (Binding.KEY_SPACE to true)) {
+                    assertTrue(delayMillis in 40L..250L)
+                    pendingJumpUp = action
+                    return true
+                }
+                return super.postDelayed(action, delayMillis)
+            }
             override fun handleInputEvent(binding: Binding, down: Boolean, offset: Float) {
                 if (binding.isGamepad) axes += binding
                 super.handleInputEvent(binding, down, offset)
@@ -43,6 +52,8 @@ class ShooterZoneTapTest {
         event(MotionEvent.ACTION_MOVE, 452f, 70)
         event(MotionEvent.ACTION_UP, 450f, 90)
         assertTrue(axes.isEmpty())
+        assertEquals(listOf(Binding.KEY_SPACE to true), keys)
+        requireNotNull(pendingJumpUp).run()
         event(MotionEvent.ACTION_DOWN, 100f, 100)
         event(MotionEvent.ACTION_UP, 100f, 190)
         assertEquals(listOf(Binding.KEY_SPACE to true, Binding.KEY_SPACE to false,
@@ -69,6 +80,29 @@ class ShooterZoneTapTest {
         event(MotionEvent.ACTION_DOWN, 100f, 1200)
         event(MotionEvent.ACTION_UP, 100f, 1250)
         assertEquals(listOf(Binding.KEY_NUM_LOCK to true, Binding.KEY_NUM_LOCK to false), keys)
+
+        // The same autorun -> jump sequence in the four-quadrant portrait router.
+        view.setSeparateGameSurface(true)
+        view.layout(0, 0, 600, 200)
+        view.setShooterModeConfig(config.copy(quadrantsEnabled = true, quadrants =
+            app.gamenative.data.ShooterQuadrant.defaults.mapIndexed { index, quadrant ->
+                when (index) {
+                    2 -> quadrant.copy(tap = "KEY_NUM_LOCK")
+                    3 -> quadrant.copy(tap = "KEY_SPACE")
+                    else -> quadrant
+                }
+            }))
+        keys.clear(); axes.clear(); pendingJumpUp = null
+        event(MotionEvent.ACTION_DOWN, 100f, 1300)
+        event(MotionEvent.ACTION_UP, 100f, 1360)
+        event(MotionEvent.ACTION_DOWN, 450f, 1500)
+        event(MotionEvent.ACTION_MOVE, 453f, 1530)
+        event(MotionEvent.ACTION_UP, 451f, 1560)
+        assertEquals(listOf(Binding.KEY_NUM_LOCK to true, Binding.KEY_NUM_LOCK to false, Binding.KEY_SPACE to true), keys)
+        requireNotNull(pendingJumpUp).run()
+        assertEquals(Binding.KEY_SPACE to false, keys.last())
+        assertEquals(4, keys.size)
+        assertTrue(axes.isEmpty())
     }
 
     @Test

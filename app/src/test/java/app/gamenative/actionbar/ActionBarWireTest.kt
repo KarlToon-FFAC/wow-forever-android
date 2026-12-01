@@ -37,6 +37,18 @@ class ActionBarWireTest {
         assertEquals(3, frame.slots[13]?.flags)
         assertEquals(0, ActionBarWire.decode(buffer(words), 256, 4, 320)!!.dismissKey)
     }
+    @Test fun stanceSlotsUseTheirOwnKeysCooldownAndSelectionState() {
+        val words = javaClass.getResourceAsStream("/actionbar/relay-stance-frame.csv")!!.bufferedReader().use {
+            it.readText().trim().split(',').map(String::toInt)
+        }
+        val frame = ActionBarWire.decode(buffer(words), 256, 4, 320)!!
+        assertEquals("姿态条 · 第 1 格", ActionBarSlot.label(97))
+        assertEquals(135893, frame.slots[97]!!.icon)
+        assertEquals(4, frame.slots[97]!!.flags)
+        assertEquals(2f, frame.slots[97]!!.seconds, .001f)
+        assertEquals(0, frame.slots[106]!!.key)
+        assertEquals(0, ActionBarSlot.valid(107))
+    }
     @Test fun rejectsMixedFramesClippedFramesAndMissingHeader() {
         val bad = words.toMutableList(); bad[25] = bad[25] xor 1
         assertNull(ActionBarWire.decode(buffer(bad), 256,4,320))

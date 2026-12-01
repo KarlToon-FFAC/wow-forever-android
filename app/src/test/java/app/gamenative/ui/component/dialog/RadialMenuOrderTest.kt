@@ -16,6 +16,7 @@ class RadialMenuOrderTest {
     @Test fun actionRangeIncludesBothEndsAndPersistsForAllMenuStyles() {
         assertEquals(1..12, actionBarRange(1, 1, 12))
         assertEquals(96..96, actionBarRange(8, 12, 12))
+        assertEquals(97..106, actionBarRange(9, 1, 10))
         for (style in RadialMenu.Style.values()) {
             val menu = RadialMenu().apply { this.style = style }
             actionBarRange(3, 4, 8).forEach { menu.addSlot(RadialSlotDraft(null).copy(actionSlot = it).toSlot()) }

@@ -1318,10 +1318,12 @@ public class InputControlsView extends View {
         if (binding == Binding.NONE) return;
         releaseZoneTap(binding);
         handleInputEvent(binding, true);
-        if (binding.isKeyboard()) {
+        // Match a real Space press across game frames. Other keyboard shortcuts
+        // (especially the Num Lock autorun toggle) retain their original timing.
+        if (binding.isKeyboard() && binding != Binding.KEY_SPACE) {
             handleInputEvent(binding, false);
         } else {
-            // A gamepad button must stay down long enough for the game to poll it.
+            // Hold jump and gamepad pulses long enough for the game to poll them.
             commitGamepadStateIfNeeded(binding);
             Runnable release = () -> releaseZoneTap(binding);
             zoneTapReleases.put(binding, release);

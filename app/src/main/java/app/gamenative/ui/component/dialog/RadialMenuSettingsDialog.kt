@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.gamenative.actionbar.ActionBarSlot
 import app.gamenative.R
 import app.gamenative.input.WowButtonIcons
 import app.gamenative.ui.component.NoExtractOutlinedTextField
@@ -517,28 +518,30 @@ internal fun <T> MutableList<T>.moveRadialItem(from: Int, to: Int) {
 }
 
 internal fun actionBarRange(bar: Int, first: Int, last: Int): IntRange {
-    require(bar in 1..8 && first in 1..12 && last in first..12)
+    require(bar in 1..ActionBarSlot.STANCE_BAR && first in 1..ActionBarSlot.size(bar) && last in first..ActionBarSlot.size(bar))
     val offset = (bar - 1) * 12
     return (offset + first)..(offset + last)
 }
 
 @Composable
 private fun ActionRangePicker(current: List<Int>, onClose: () -> Unit, apply: (IntRange) -> Unit) {
-    val firstId = current.firstOrNull()?.takeIf { it in 1..96 }
+    val firstId = current.firstOrNull()?.takeIf { ActionBarSlot.valid(it) != 0 }
     var bar by remember { mutableIntStateOf(if (firstId == null) 1 else (firstId - 1) / 12 + 1) }
     var first by remember { mutableIntStateOf(if (firstId == null) 1 else (firstId - 1) % 12 + 1) }
     var last by remember { mutableIntStateOf(
-        if (firstId != null && first + current.size - 1 <= 12 && current.indices.all { current[it] == firstId + it })
-            first + current.size - 1 else 12) }
+        if (firstId != null && first + current.size - 1 <= ActionBarSlot.size(bar) && current.indices.all { current[it] == firstId + it })
+            first + current.size - 1 else ActionBarSlot.size(bar)) }
     AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(R.string.action_range)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            SettingsListDropdown(value = bar - 1, items = (1..8).map(Int::toString),
-                title = { Text(stringResource(R.string.action_range_bar)) }, onItemSelected = { bar = it + 1 })
-            SettingsListDropdown(value = first - 1, items = (1..12).map(Int::toString),
+            SettingsListDropdown(value = bar - 1, items = (1..ActionBarSlot.STANCE_BAR).map(ActionBarSlot::barName),
+                title = { Text(stringResource(R.string.action_range_bar)) }, onItemSelected = {
+                    bar = it + 1; first = minOf(first, ActionBarSlot.size(bar)); last = minOf(last, ActionBarSlot.size(bar))
+                })
+            SettingsListDropdown(value = first - 1, items = (1..ActionBarSlot.size(bar)).map(Int::toString),
                 title = { Text(stringResource(R.string.action_range_first)) }, onItemSelected = {
                     first = it + 1; last = maxOf(first, last)
                 })
-            SettingsListDropdown(value = last - first, items = (first..12).map(Int::toString),
+            SettingsListDropdown(value = last - first, items = (first..ActionBarSlot.size(bar)).map(Int::toString),
                 title = { Text(stringResource(R.string.action_range_last)) }, onItemSelected = { last = first + it })
             Text(stringResource(R.string.action_range_summary, last - first + 1))
         }

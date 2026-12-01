@@ -4,7 +4,7 @@ local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
 local secret = {}; function issecretvalue(v) return v == secret end
 local function noop() end
-local clicks, shownSlot, visible = {}, nil, false
+local clicks, shownSlot, shownStance, visible = {}, nil, nil, false
 local function frame(kind, name)
     local f = setmetatable({}, {__index=function() return noop end})
     function f:SetScript(k,fn)
@@ -12,6 +12,7 @@ local function frame(kind, name)
     end
     if kind=="GameTooltip" then
         function f:SetAction(slot) shownSlot=slot end
+        function f:SetShapeshift(index) shownStance=index end
         function f:Show() visible=true end
         function f:Hide() visible=false end
     end
@@ -40,11 +41,34 @@ C_ActionBar={GetActionCooldown=function() if guarded then return {startTime=secr
     GetActionCharges=function() return {currentCharges=charges,maxCharges=2} end}
 function IsActionInRange(slot) if slot==61 then return false elseif slot==1 then return secret end end
 function IsUsableAction(slot) if slot==61 then return false,true end; return true,false end
+local stanceMode = arg and arg[2]=="stance"
 local selected = {1,13,25,37,49,61,73,85,96}
+if stanceMode then selected={97,98,106} end
+local forms=2
+function GetNumShapeshiftForms() return forms end
+function GetShapeshiftFormInfo(i)
+    if i==1 then return 135893,true,true,465 end
+    return 135890,"Aura",false,true,7294
+end
+function GetShapeshiftFormCooldown(i) return 999,i==1 and 3 or 0,1,1 end
 assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars',{slots=selected})
 local function step() hooks.OnUpdate(nil,.11) end
 local function event(name) hooks.OnEvent(nil,name) end
 step(); assert(events.ACTIONBAR_PAGE_CHANGED and events.UPDATE_BINDINGS)
+if stanceMode then
+    assert(events.UPDATE_SHAPESHIFT_FORM and events.UPDATE_SHAPESHIFT_FORMS)
+    assert(aliases["CTRL-SHIFT-B"]=="SHAPESHIFTBUTTON1")
+    assert(cells[24]==97+4*128 and cells[25]>0 and cells[28]==20)
+    assert(cells[31]==98 and cells[32]>0 and cells[35]==0)
+    assert(cells[38]==106 and cells[39]==0)
+    clicks.WFP_ActionPreviewButton97(); assert(visible and shownStance==1 and not shownSlot)
+    clicks.WFP_ActionPreviewButton0(); assert(not visible)
+    if arg[1] then local file=assert(io.open(arg[1],'w')); file:write(table.concat(cells,',')); file:close() end
+    forms=0; event("UPDATE_SHAPESHIFT_FORMS"); step()
+    assert(cells[24]==97 and cells[25]==0)
+    print("Stance relay checks passed for active state, cooldown, empty slots, native tooltip and both info formats.")
+    return
+end
 for _,slot in ipairs({1,61,49,25,37,145,157,169,180}) do assert(touched[slot],slot) end
 assert(aliases['CTRL-SHIFT-B']=='MULTIACTIONBAR1BUTTON1' and not aliases['CTRL-SHIFT-A'])
 assert(cells[31]==13+3*128)

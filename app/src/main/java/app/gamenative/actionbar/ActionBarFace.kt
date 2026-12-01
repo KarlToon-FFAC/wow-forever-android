@@ -109,7 +109,7 @@ object ActionBarFace {
         inset.inset(side * 3f / 45f, side * 3f / 45f)
         val texture = icon ?: emptySlot
         if (texture != null) canvas.drawBitmap(texture, null, inset, paint)
-        if (icon != null && reading != null && reading.flags != 0) {
+        if (icon != null && reading != null && (reading.flags and 3) != 0) {
             paint.color = if (reading.flags and 2 != 0) Color.RED else Color.rgb(35, 80, 220)
             paint.alpha = (alpha * .38f).toInt()
             canvas.drawRect(inset, paint)
@@ -120,13 +120,21 @@ object ActionBarFace {
             canvas.drawRect(inset, paint)
         }
         if (icon == null && (reading == null || reading.icon != 0)) {
-            drawNumber(canvas, "${(slot-1)/12+1}·${(slot-1)%12+1}", x, y, side*.32f, alpha)
+            drawNumber(canvas, if (slot > 96) "姿·${slot - 96}" else "${(slot-1)/12+1}·${(slot-1)%12+1}", x, y, side*.32f, alpha)
         }
         if (reading != null) drawCooldown(canvas, inset, reading, alpha)
         paint.style = Paint.Style.FILL
         paint.color = Color.WHITE
         paint.alpha = alpha
         normalFrame?.let { canvas.drawBitmap(it, null, square, paint) }
+        if (reading != null && reading.flags and 4 != 0) {
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.rgb(255, 202, 70)
+            paint.alpha = alpha
+            paint.strokeWidth = maxOf(2f, side * .035f)
+            canvas.drawRect(inset, paint)
+            paint.style = Paint.Style.FILL
+        }
         val delay = if (reading != null && reading.seconds > 0) 40L else 160L
         val now = SystemClock.uptimeMillis()
         val pending = nextRefresh[view] ?: 0

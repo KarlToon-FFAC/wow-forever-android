@@ -5,8 +5,12 @@ import kotlin.math.abs
 
 /** Zero means a manual binding. Positive IDs are numbered in the game's Settings order. */
 object ActionBarSlot {
-    @JvmStatic fun valid(id: Int) = if (id in 1..96) id else 0
-    @JvmStatic fun label(id: Int) = if (valid(id) == 0) "手动按键" else "动作条 ${(id - 1) / 12 + 1} · 第 ${(id - 1) % 12 + 1} 格"
+    const val STANCE_BAR = 9
+    const val LAST_SLOT = 106 // Eight 12-slot bars, then the ten stance/form slots.
+    fun size(bar: Int) = if (bar == STANCE_BAR) 10 else 12
+    fun barName(bar: Int) = if (bar == STANCE_BAR) "姿态条" else "动作条 $bar"
+    @JvmStatic fun valid(id: Int) = if (id in 1..LAST_SLOT) id else 0
+    @JvmStatic fun label(id: Int) = if (valid(id) == 0) "手动按键" else "${barName((id - 1) / 12 + 1)} · 第 ${(id - 1) % 12 + 1} 格"
 }
 
 internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0, val previewKey: Int = 0)
@@ -50,10 +54,10 @@ internal object ActionBarWire {
         val header = word(21)
         val previews = header and 128 != 0
         val count = if (previews) header - 128 else header
-        if (count !in 1..96) return null
+        if (count !in 1..(if (previews) ActionBarSlot.LAST_SLOT else 96)) return null
         val tail = 23 + (if (previews) 1 + count * 7 else count * 6)
         if (width < ox + minOf(tail + 1, 64) * 4 || height < oy + (tail / 64 + 1) * 2 || signature(pixel(tail)) != 3) return null
-        val readings = arrayOfNulls<SlotReading>(97)
+        val readings = arrayOfNulls<SlotReading>(ActionBarSlot.LAST_SLOT + 1)
         var pos = 22
         var checksum = (beat * 31 + header) % 4093
         fun next(): Int = word(pos++).also { checksum = (checksum * 31 + it) % 4093 }
@@ -64,7 +68,7 @@ internal object ActionBarWire {
             val id = taggedSlot and 127
             val flags = taggedSlot ushr 7
             val key = next()
-            if (id !in 1..96 || flags > 3 || readings[id] != null || key !in 0..511) return null
+            if (ActionBarSlot.valid(id) == 0 || (!previews && id > 96) || flags > (if (id > 96) 7 else 3) || readings[id] != null || key !in 0..511) return null
             val icon = next() * 4096 + next()
             val time = next()
             val fraction = next() / 4095f

@@ -59,6 +59,28 @@ class ShooterQuadrantInputTest {
         org.mockito.Mockito.verifyNoInteractions(pad)
     }
 
+    @Test fun quadrantFourThumbTapNeverStartsTheStickOrSendsMovementWithJump() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val view = mock<InputControlsView>()
+        whenever(view.context).thenReturn(context)
+        whenever(view.resources).thenReturn(context.resources)
+        val router = ShooterQuadrantInput(view)
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        val config = ShooterQuadrant.defaults[3].copy(tap = "KEY_SPACE")
+        router.down(7, 300f, 300f, 100, config, true)
+        router.move(7, 300f + slop * 1.5f, 300f, 135)
+        router.finish(7, 300f, 300f, 185, false)
+        verify(view, never()).startRightJoystickPointer(any(), any(), any())
+        verify(view, never()).startShooterJoystickPointer(any(), any(), any())
+        verify(view).pulseZoneTap(com.winlator.inputcontrols.Binding.KEY_SPACE)
+        verify(view, never()).releaseRightJoystick()
+        router.down(7, 300f, 300f, 200, config, true)
+        router.move(7, 650f, 300f, 240)
+        router.finish(7, 650f, 300f, 280, false)
+        verify(view).startRightJoystickPointer(7, 300f, 300f)
+        verify(view, times(1)).pulseZoneTap(com.winlator.inputcontrols.Binding.KEY_SPACE)
+    }
+
     @Test fun dragAcrossBoundaryDoesNotClickAndCancellationReleasesOnlyItsButton() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val view = mock<InputControlsView>()

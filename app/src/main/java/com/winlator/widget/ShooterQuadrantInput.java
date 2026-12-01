@@ -15,7 +15,9 @@ import java.util.EnumMap;
 /** Each finger keeps its initial quadrant and gesture until lift or cancellation. */
 final class ShooterQuadrantInput {
     private final InputControlsView view;
+    private static final long TAP_TIMEOUT_MS = 250;
     private final int slop;
+    private final float stickTapSlop;
     private final Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final SparseArray<Contact> contacts = new SparseArray<>();
     private final EnumMap<Binding, Integer> held = new EnumMap<>(Binding.class);
@@ -40,6 +42,7 @@ final class ShooterQuadrantInput {
         this.view = view;
         slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
         float density = view.getResources().getDisplayMetrics().density;
+        stickTapSlop = Math.max(slop * 2f, density * 16f);
         grid.setColor(0xa6a9c4c7);
         grid.setStrokeWidth(Math.max(1f, density));
         grid.setPathEffect(new DashPathEffect(new float[]{6f * density, 5f * density}, 0));
@@ -72,7 +75,12 @@ final class ShooterQuadrantInput {
         if (c == null) return;
         QuadrantDrag drag = c.config.getDrag();
         if (!c.dragged) {
-            if (Math.hypot(x - c.startX, y - c.startY) <= slop) return;
+            // A thumb lifts over a larger area than a fingertip. While a mapped
+            // tap is still possible, keep small corrections out of the stick path.
+            boolean stickTap = c.allowTap && !"NONE".equals(c.config.getTap()) &&
+                    (drag == QuadrantDrag.RIGHT_STICK || drag == QuadrantDrag.MOVEMENT_STICK) &&
+                    eventTime - c.time <= TAP_TIMEOUT_MS;
+            if (Math.hypot(x - c.startX, y - c.startY) <= (stickTap ? stickTapSlop : slop)) return;
             c.dragged = true;
             switch (drag) {
                 case MOVEMENT_STICK: c.ownsStick = view.startShooterJoystickPointer(id, c.startX, c.startY); break;
@@ -113,7 +121,7 @@ final class ShooterQuadrantInput {
             else view.releaseShooterJoystick();
         }
         if (c.pressed != Binding.NONE) release(c.pressed);
-        if (!canceled && c.allowTap && !c.dragged && time >= c.time && time - c.time <= 250) {
+        if (!canceled && c.allowTap && !c.dragged && time >= c.time && time - c.time <= TAP_TIMEOUT_MS) {
             Binding tap = Binding.fromString(c.config.getTap());
             if (tap != Binding.NONE && !held.containsKey(tap)) {
                 if (mouseButton(tap) != null) {

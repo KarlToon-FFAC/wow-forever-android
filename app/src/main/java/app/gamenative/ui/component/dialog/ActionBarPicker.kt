@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import app.gamenative.actionbar.ActionBarSlot
 import app.gamenative.R
 import app.gamenative.ui.component.settings.SettingsListDropdown
 
@@ -43,10 +44,14 @@ internal fun ActionBarPicker(current: Int, onSelect: (Int) -> Unit, onClose: () 
                         modifier = Modifier.weight(1f).padding(end = 4.dp))
                 }
             }
+            FilterChip(selected = bar == ActionBarSlot.STANCE_BAR, onClick = {
+                bar = ActionBarSlot.STANCE_BAR; cell = minOf(cell, ActionBarSlot.size(bar))
+            }, label = { Text(ActionBarSlot.barName(ActionBarSlot.STANCE_BAR)) })
             Text("格子", style = MaterialTheme.typography.titleSmall)
             for (row in 0..2) Row(Modifier.fillMaxWidth()) {
                 for (col in 1..4) {
                     val number = row*4+col
+                    if (number > ActionBarSlot.size(bar)) continue
                     FilterChip(selected = cell == number, onClick = { cell = number }, label = { Text("$number") },
                         modifier = Modifier.weight(1f).padding(end = 4.dp))
                 }
