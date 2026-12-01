@@ -24,7 +24,7 @@ object WowButtonIcons {
 
     private fun readIndex(context: Context, filename: String): Map<String, WowIcon> {
         val input = context.assets.open("wowicons/$filename")
-        val stream = if (filename.endsWith(".gz")) GZIPInputStream(input) else input
+        val stream = if (filename == "equipment.bin") GZIPInputStream(input) else input
         return stream.bufferedReader().useLines { lines ->
             lines.map { line ->
                 val f = line.split('\t')
@@ -37,7 +37,7 @@ object WowButtonIcons {
 
     @Synchronized
     internal fun entries(context: Context): Map<String, WowIcon> = index ?:
-        (baseEntries(context) + readIndex(context, "equipment.tsv.gz")).also { index = it }
+        (baseEntries(context) + readIndex(context, "equipment.bin")).also { index = it }
 
     @JvmStatic
     @Synchronized
