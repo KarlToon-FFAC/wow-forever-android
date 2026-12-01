@@ -63,6 +63,47 @@ class InputControlsViewLayerRoutingTest {
     }
 
     @Test
+    fun duplicateControlKeepsItsLayerBindingsAndAppearanceAfterSaving() {
+        val one = element(180, ControlLayer.B).apply {
+            text = "感知"
+            wowIconKey = "forever.20600"
+            showIconLabel = true
+            buttonOpacity = .6f
+            setScale(1.4f)
+            setShape(ControlElement.Shape.SQUARE)
+            radialMenuId = "spells"
+            setBindingAt(0, Binding.OPEN_RADIAL_MENU)
+        }
+        view.layout(0, 0, 800, 600)
+        profile.name = "Copy test"
+        view.setProfile(profile)
+        view.setEditMode(true)
+        view.editorLayer = ControlLayer.B
+        view.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(800, 600, android.graphics.Bitmap.Config.ARGB_8888)))
+        assertFalse(view.duplicateSelectedElement())
+        down(0, 180f)
+        up(0)
+        assertTrue(view.duplicateSelectedElement())
+        val copy = view.selectedElement
+        assertTrue(copy !== one)
+        assertFalse(android.graphics.Rect.intersects(one.boundingBox, copy.boundingBox))
+        assertEquals(one.wowIconKey, copy.wowIconKey)
+        assertEquals(one.controlLayer, copy.controlLayer)
+        assertEquals(one.radialMenuId, copy.radialMenuId)
+        assertEquals(one.shape, copy.shape)
+        assertEquals(one.buttonOpacity, copy.buttonOpacity, .0001f)
+        assertEquals(one.scale, copy.scale, .0001f)
+        assertTrue(copy.showIconLabel)
+        copy.text = "副本"
+        copy.setBindingAt(0, Binding.KEY_SPACE)
+        assertEquals(Binding.OPEN_RADIAL_MENU, one.getBindingAt(0))
+        profile.save()
+        profile.loadElements(view)
+        assertEquals(listOf("感知", "副本"), profile.elements.map { it.text })
+        assertEquals(listOf(Binding.OPEN_RADIAL_MENU, Binding.KEY_SPACE), profile.elements.map { it.getBindingAt(0) })
+    }
+
+    @Test
     fun smallVerticalOffsetIsSuppressedDuringHorizontalStickMovement() {
         val stick = element(150, ControlLayer.BASE, ControlElement.Type.STICK)
         listOf(Binding.GAMEPAD_RIGHT_THUMB_UP, Binding.GAMEPAD_RIGHT_THUMB_RIGHT, Binding.GAMEPAD_RIGHT_THUMB_DOWN, Binding.GAMEPAD_RIGHT_THUMB_LEFT)

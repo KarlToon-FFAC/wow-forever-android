@@ -544,10 +544,53 @@ public class InputControlsView extends View {
         else return false;
     }
 
+    public synchronized boolean duplicateSelectedElement() {
+        if (!editMode || multiSelecting || selectedElement == null || profile == null) return false;
+        ControlElement copy = selectedElement.copyForView(this);
+        android.graphics.Rect bounds = selectedElement.getBoundingBox();
+        int width = getMaxWidth(), height = getMaxHeight();
+        if (width <= 0 || height <= 0) return false;
+        int halfW = Math.min(width / 2, bounds.width() / 2);
+        int halfH = Math.min(height / 2, bounds.height() / 2);
+        int grid = Math.max(1, snappingSize);
+        int srcX = selectedElement.getX(), srcY = selectedElement.getY();
+        int step = Math.max(grid, Math.min(halfW, halfH));
+        int bestX = Math.max(halfW, Math.min(width - halfW, srcX + grid * 2));
+        int bestY = Math.max(halfH, Math.min(height - halfH, srcY + grid * 2));
+        long bestDistance = Long.MAX_VALUE;
+        android.graphics.Rect candidate = new android.graphics.Rect();
+        for (int y = halfH; y <= height - halfH; y += step) {
+            for (int x = halfW; x <= width - halfW; x += step) {
+                long dx = x - srcX, dy = y - srcY;
+                long distance = dx * dx + dy * dy;
+                if (distance >= bestDistance) continue;
+                candidate.set(x - halfW, y - halfH, x + halfW, y + halfH);
+                boolean free = true;
+                for (ControlElement other : profile.getElements()) {
+                    if (isInCurrentLayer(other) && android.graphics.Rect.intersects(candidate, other.getBoundingBox())) {
+                        free = false;
+                        break;
+                    }
+                }
+                if (free) {
+                    bestDistance = distance;
+                    bestX = x;
+                    bestY = y;
+                }
+            }
+        }
+        copy.setX(bestX);
+        copy.setY(bestY);
+        profile.addElement(copy);
+        selectElement(copy);
+        profile.save();
+        return true;
+    }
+
     public synchronized boolean removeElement() {
         if (editMode && selectedElement != null && profile != null) {
             profile.removeElement(selectedElement);
-            selectedElement = null;
+            selectElement(null);
             profile.save();
             invalidate();
             return true;
@@ -557,7 +600,7 @@ public class InputControlsView extends View {
 
     public void setSelectionListener(IntConsumer listener) {
         selectionListener = listener;
-        if (listener != null) listener.accept(selectedButtons.size());
+        if (listener != null) listener.accept(multiSelecting ? selectedButtons.size() : (selectedElement != null ? 1 : 0));
     }
 
     public void setMultiSelecting(boolean enable) {
@@ -625,6 +668,7 @@ public class InputControlsView extends View {
             selectedElement = element;
             selectedElement.setSelected(true);
         }
+        if (!multiSelecting && selectionListener != null) selectionListener.accept(element != null ? 1 : 0);
         invalidate();
     }
 
@@ -797,6 +841,7 @@ public class InputControlsView extends View {
     }
 
     private synchronized ControlElement intersectElement(float x, float y) {
+        if (editMode && !multiSelecting && selectedElement != null && selectedElement.containsPoint(x, y)) return selectedElement;
         if (profile != null) {
             for (ControlElement element : profile.getElements()) {
                 if (isInCurrentLayer(element) && !isStickHiddenByShooterMode(element) && element.containsPoint(x, y)) return element;

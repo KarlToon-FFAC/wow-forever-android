@@ -34,6 +34,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
     private boolean elementsLoaded = false;
     private boolean controllersLoaded = false;
     private boolean radialMenusLoaded = false;
+    private String defaultRadialMenuId;
     private boolean virtualGamepad = false;
     private final Context context;
     private GamepadState gamepadState;
@@ -199,8 +200,11 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
             JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
             JSONArray storedRadialMenus = profileJSONObject.optJSONArray("radialMenus");
             if (storedRadialMenus != null) radialMenusJSONArray = storedRadialMenus;
+            if (profileJSONObject.has("defaultRadialMenuId"))
+                data.put("defaultRadialMenuId", profileJSONObject.getString("defaultRadialMenuId"));
         }
         else {
+            if (!radialMenus.isEmpty()) data.put("defaultRadialMenuId", getDefaultRadialMenu().getId());
             for (RadialMenu menu : radialMenus) {
                 JSONObject menuJSONObject = menu.toJSONObject();
                 if (menuJSONObject != null) radialMenusJSONArray.put(menuJSONObject);
@@ -235,6 +239,13 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
             radialMenus.add(RadialMenu.createDefault());
             radialMenusLoaded = true;
         }
+        return storedDefaultMenu();
+    }
+
+    private RadialMenu storedDefaultMenu() {
+        for (RadialMenu menu : radialMenus) {
+            if (menu.getId().equals(defaultRadialMenuId)) return menu;
+        }
         return radialMenus.get(0);
     }
 
@@ -254,12 +265,19 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
     }
 
     public void setDefaultRadialMenu(RadialMenu menu) {
-        getDefaultRadialMenu();
-        radialMenus.set(0, menu != null ? menu : RadialMenu.createDefault());
+        int index = radialMenus.indexOf(getDefaultRadialMenu());
+        RadialMenu replacement = menu != null ? menu : RadialMenu.createDefault();
+        radialMenus.set(index, replacement);
+        defaultRadialMenuId = replacement.getId();
         ensureDistinctMenuIds();
     }
 
     public void setRadialMenus(List<RadialMenu> menus) {
+        setRadialMenus(menus, menus.isEmpty() ? RadialMenu.DEFAULT_ID : menus.get(0).getId());
+    }
+
+    public void setRadialMenus(List<RadialMenu> menus, String defaultId) {
+        defaultRadialMenuId = defaultId;
         List<RadialMenu> replacement = new ArrayList<>(menus);
         radialMenus.clear();
         radialMenus.addAll(replacement);
@@ -275,10 +293,11 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         for (RadialMenu menu : radialMenus) reserved.add(menu.getId());
         HashSet<String> used = new HashSet<>();
         used.add(RadialMenu.DEFAULT_ID);
-        used.add(radialMenus.get(0).getId());
+        RadialMenu defaultMenu = storedDefaultMenu();
+        used.add(defaultMenu.getId());
         int suffix = 1;
-        for (int i = 1; i < radialMenus.size(); i++) {
-            RadialMenu menu = radialMenus.get(i);
+        for (RadialMenu menu : radialMenus) {
+            if (menu == defaultMenu) continue;
             if (used.add(menu.getId())) continue;
             String id;
             do { id = "menu-" + suffix++; } while (reserved.contains(id));
@@ -294,6 +313,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
     public ArrayList<RadialMenu> loadRadialMenus() {
         radialMenus.clear();
         radialMenusLoaded = false;
+        defaultRadialMenuId = null;
 
         File file = getProfileFile(context, id);
         if (!file.isFile()) {
@@ -304,6 +324,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
 
         try {
             JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
+            defaultRadialMenuId = profileJSONObject.optString("defaultRadialMenuId", "");
             JSONArray radialMenusJSONArray = profileJSONObject.optJSONArray("radialMenus");
             if (radialMenusJSONArray == null || radialMenusJSONArray.length() == 0) {
                 radialMenus.add(RadialMenu.createDefault());

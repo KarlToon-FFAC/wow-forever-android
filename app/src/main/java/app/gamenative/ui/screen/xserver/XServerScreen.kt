@@ -3150,6 +3150,12 @@ private fun EditModeToolbar(
                 Text(stringResource(R.string.edit), color = androidx.compose.ui.graphics.Color.White)
             }
 
+            TextButton(enabled = selectedCount == 1, onClick = { controlsView?.duplicateSelectedElement() }) {
+                Icon(Icons.Filled.ContentCopy, null, tint = androidx.compose.ui.graphics.Color.White)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(stringResource(R.string.copy_control), color = androidx.compose.ui.graphics.Color.White)
+            }
+
             // Delete button
             TextButton(onClick = onDelete) {
                 Icon(Icons.Default.Delete, contentDescription = "Delete", tint = androidx.compose.ui.graphics.Color.White)

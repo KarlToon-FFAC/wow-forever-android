@@ -1,6 +1,5 @@
 package app.gamenative.ui.screen.xserver
 
-import com.winlator.inputcontrols.ControlElement
 import com.winlator.inputcontrols.ControlsProfile
 import com.winlator.inputcontrols.RadialMenu
 import com.winlator.widget.InputControlsView
@@ -14,49 +13,11 @@ internal fun copyInputControlsProfileElements(
     sourceProfile.loadElements(view)
     targetProfile.elements.toList().forEach(targetProfile::removeElement)
     sourceProfile.elements.forEach { targetProfile.addElement(it.copyForView(view)) }
-    targetProfile.setRadialMenus(sourceProfile.radialMenus.map { it.deepCopy() })
+    targetProfile.setRadialMenus(sourceProfile.radialMenus.map { it.deepCopy() }, sourceProfile.defaultRadialMenu.id)
     view.onControlsProfileContentChanged(true)
     view.invalidate()
 }
 
 private fun RadialMenu.deepCopy(): RadialMenu {
     return toJSONObject()?.let(RadialMenu::fromJSONObject) ?: RadialMenu.createDefault()
-}
-
-private fun ControlElement.copyForView(view: InputControlsView) = ControlElement(view).also { newElement ->
-    newElement.setType(type)
-    newElement.controlLayer = controlLayer
-    newElement.modeShiftTarget = modeShiftTarget
-    newElement.setShape(shape)
-    newElement.setX(x.toInt())
-    newElement.setY(y.toInt())
-    newElement.setScale(scale)
-    newElement.setText(text)
-    newElement.setIconId(iconId.toInt())
-    newElement.wowIconKey = wowIconKey
-    newElement.showIconLabel = showIconLabel
-    newElement.touchpadSensitivity = touchpadSensitivity
-    newElement.setStickDeadzones(stickDeadzoneX, stickDeadzoneY)
-    newElement.setStickSensitivity(stickSensitivityX, stickSensitivityY)
-    newElement.setToggleSwitch(isToggleSwitch)
-    newElement.copyButtonAppearanceFrom(this)
-    newElement.radialMenuId = radialMenuId
-
-    if (type == ControlElement.Type.RANGE_BUTTON) {
-        newElement.setRange(range)
-        newElement.setOrientation(orientation)
-        newElement.setBindingCount(bindingCount)
-        newElement.isScrollLocked = isScrollLocked
-    }
-
-    for (i in 0 until bindingCount) {
-        newElement.setBindingComboAt(i, getBindingComboAt(i))
-    }
-
-    if (type == ControlElement.Type.SHOOTER_MODE) {
-        newElement.shooterMovementType = shooterMovementType
-        newElement.shooterLookType = shooterLookType
-        newElement.shooterLookSensitivity = shooterLookSensitivity
-        newElement.shooterJoystickSize = shooterJoystickSize
-    }
 }

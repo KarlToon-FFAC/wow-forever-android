@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
@@ -76,6 +78,7 @@ fun RadialMenuSettingsContent(
     onSave: () -> Unit,
 ) {
     var menus by remember(profile) { mutableStateOf(profile.radialMenus.toList()) }
+    val defaultMenuId = remember(profile) { profile.defaultRadialMenu.id }
     var editing by remember(profile) { mutableStateOf<RadialMenu?>(null) }
     var deleting by remember(profile) { mutableStateOf<RadialMenu?>(null) }
     val newMenuName = stringResource(R.string.radial_menu_new_name, menus.size + 1)
@@ -90,7 +93,7 @@ fun RadialMenuSettingsContent(
                 },
                 actions = {
                     IconButton(onClick = {
-                        profile.setRadialMenus(menus)
+                        profile.setRadialMenus(menus, defaultMenuId)
                         profile.save()
                         onSave()
                     }) {
@@ -106,12 +109,17 @@ fun RadialMenuSettingsContent(
                     colors = settingsTileColors(),
                     title = { Text(menu.name) },
                     subtitle = {
-                        Text(if (index == 0) stringResource(R.string.radial_menu_default_hint)
+                        Text(if (menu.id == defaultMenuId) stringResource(R.string.radial_menu_default_hint)
                             else stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size))
                     },
                     action = {
-                        if (index > 0) IconButton(onClick = { deleting = menu }) {
-                            Icon(Icons.Default.Delete, stringResource(R.string.delete))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MenuOrderButtons(index, menus.size) { target ->
+                                menus = menus.toMutableList().apply { moveRadialItem(index, target) }
+                            }
+                            if (menu.id != defaultMenuId) IconButton(onClick = { deleting = menu }) {
+                                Icon(Icons.Default.Delete, stringResource(R.string.delete))
+                            }
                         }
                     },
                     onClick = { editing = menu },
@@ -189,26 +197,12 @@ private fun RadialMenuEditor(
     var menuSize by remember(menu) { mutableIntStateOf(menu.sizePercent) }
     var displayLabels by remember(menu) { mutableStateOf(menu.showIconLabels) }
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
-    var slotCount by remember {
+    var slotCount by remember(menu) {
         mutableIntStateOf(initialSlots.size.coerceIn(1, RadialMenu.MAX_SLOTS))
     }
-    val labels = remember(menu) {
-        mutableStateListOf<String>().apply {
-            repeat(RadialMenu.MAX_SLOTS) { index ->
-                add(initialSlots.getOrNull(index)?.label.orEmpty())
-            }
-        }
-    }
-    val bindings = remember(menu) {
-        mutableStateListOf<BindingCombo>().apply {
-            repeat(RadialMenu.MAX_SLOTS) { index ->
-                add(initialSlots.getOrNull(index)?.bindingCombo ?: BindingCombo.none())
-            }
-        }
-    }
-    val icons = remember(menu) {
-        mutableStateListOf<String>().apply {
-            repeat(RadialMenu.MAX_SLOTS) { add(initialSlots.getOrNull(it)?.wowIconKey.orEmpty()) }
+    val slots = remember(menu) {
+        mutableStateListOf<RadialSlotDraft>().apply {
+            repeat(RadialMenu.MAX_SLOTS) { add(RadialSlotDraft(initialSlots.getOrNull(it))) }
         }
     }
     var iconSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
@@ -221,9 +215,8 @@ private fun RadialMenuEditor(
     fun applyPreset(preset: List<Pair<String, Binding>>) {
         slotCount = preset.size.coerceIn(1, RadialMenu.MAX_SLOTS)
         for (index in 0 until RadialMenu.MAX_SLOTS) {
-            icons[index] = ""
-            labels[index] = preset.getOrNull(index)?.first.orEmpty()
-            bindings[index] = BindingCombo.of(preset.getOrNull(index)?.second)
+            val choice = preset.getOrNull(index)
+            slots[index] = RadialSlotDraft(choice?.first.orEmpty(), BindingCombo.of(choice?.second), "")
         }
     }
 
@@ -236,7 +229,7 @@ private fun RadialMenuEditor(
             showIconLabels = displayLabels
         }
         for (index in 0 until slotCount) {
-            nextMenu.addSlot(RadialMenu.Slot(labels[index], bindings[index]).apply { wowIconKey = icons[index] })
+            nextMenu.addSlot(slots[index].toSlot())
         }
         onSave(nextMenu)
     }
@@ -332,11 +325,13 @@ private fun RadialMenuEditor(
             for (index in 0 until slotCount) {
                 SlotSetting(
                     index = index,
-                    label = labels[index],
-                    binding = bindings[index],
-                    iconKey = icons[index],
+                    label = slots[index].label,
+                    binding = slots[index].binding,
+                    iconKey = slots[index].icon,
+                    count = slotCount,
+                    onMove = { target -> slots.moveRadialItem(index, target) },
                     onEditIcon = { iconSlotToEdit = index },
-                    onLabelChange = { labels[index] = it },
+                    onLabelChange = { slots[index] = slots[index].copy(label = it) },
                     onEditBinding = { bindingSlotToEdit = index },
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -348,23 +343,24 @@ private fun RadialMenuEditor(
 
     iconSlotToEdit?.let { index ->
         WowButtonIconPicker(onSelect = { key ->
-            icons[index] = key
+            slots[index] = slots[index].copy(icon = key)
             iconSlotToEdit = null
         }, onClose = { iconSlotToEdit = null })
     }
     bindingSlotToEdit?.let { slotIndex ->
         ControllerBindingDialog(
             buttonName = stringResource(R.string.radial_menu_slot_binding, slotIndex + 1),
-            currentBinding = bindings[slotIndex].primaryBinding.takeIf { it != Binding.NONE },
-            currentBindingCombo = bindings[slotIndex],
+            currentBinding = slots[slotIndex].binding.primaryBinding.takeIf { it != Binding.NONE },
+            currentBindingCombo = slots[slotIndex].binding,
             onDismiss = { bindingSlotToEdit = null },
             onBindingSelected = {},
             onBindingComboSelected = { bindingCombo ->
-                bindings[slotIndex] = if (bindingCombo?.bindings?.contains(Binding.OPEN_RADIAL_MENU) == true) {
+                val binding = if (bindingCombo?.bindings?.contains(Binding.OPEN_RADIAL_MENU) == true) {
                     BindingCombo.none()
                 } else {
                     bindingCombo ?: BindingCombo.none()
                 }
+                slots[slotIndex] = slots[slotIndex].copy(binding = binding)
                 bindingSlotToEdit = null
             },
         )
@@ -499,12 +495,33 @@ private fun SlotCountSetting(
     }
 }
 
+internal fun <T> MutableList<T>.moveRadialItem(from: Int, to: Int) {
+    if (from in indices && to in indices && from != to) add(to, removeAt(from))
+}
+
+internal data class RadialSlotDraft(val label: String, val binding: BindingCombo, val icon: String) {
+    constructor(slot: RadialMenu.Slot?) : this(slot?.label.orEmpty(), slot?.bindingCombo ?: BindingCombo.none(), slot?.wowIconKey.orEmpty())
+    fun toSlot() = RadialMenu.Slot(label, binding).also { it.wowIconKey = icon }
+}
+
+@Composable
+private fun MenuOrderButtons(index: Int, count: Int, onMove: (Int) -> Unit) {
+    IconButton(enabled = index > 0, onClick = { onMove(index - 1) }) {
+        Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.radial_move_up))
+    }
+    IconButton(enabled = index + 1 < count, onClick = { onMove(index + 1) }) {
+        Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.radial_move_down))
+    }
+}
+
 @Composable
 private fun SlotSetting(
     index: Int,
     label: String,
     binding: BindingCombo,
     iconKey: String,
+    count: Int,
+    onMove: (Int) -> Unit,
     onEditIcon: () -> Unit,
     onLabelChange: (String) -> Unit,
     onEditBinding: () -> Unit,
@@ -530,11 +547,14 @@ private fun SlotSetting(
     val image = remember(context, iconKey) {
         if (iconKey.isEmpty()) null else WowButtonIcons.bitmap(context, iconKey)?.asImageBitmap()
     }
-    TextButton(onClick = onEditIcon, modifier = Modifier.padding(start = 16.dp)) {
-        if (image != null) {
-            Image(image, null, Modifier.size(30.dp))
-            Spacer(Modifier.width(8.dp))
+    Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onEditIcon) {
+            if (image != null) {
+                Image(image, null, Modifier.size(30.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(stringResource(R.string.wow_button_icon))
         }
-        Text(stringResource(R.string.wow_button_icon))
+        MenuOrderButtons(index, count, onMove)
     }
 }

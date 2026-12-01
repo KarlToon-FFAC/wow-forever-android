@@ -32,4 +32,7 @@
     <string name="quadrant_drag_help">越过起始象限边界后仍继续本次操作。</string>
     <string name="quadrant_pointer">移动鼠标指针</string>
     <string name="quadrant_hold">按住指定按键</string>
+    <string name="copy_control">复制控件</string>
+    <string name="radial_move_up">上移</string>
+    <string name="radial_move_down">下移</string>
 </resources>

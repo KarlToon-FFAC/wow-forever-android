@@ -51,6 +51,7 @@ class InputControlsProfileCopyTest {
         `when`(source.elements).thenReturn(arrayListOf(sourceElement))
         `when`(target.elements).thenReturn(arrayListOf(oldTargetElement))
         `when`(source.radialMenus).thenReturn(sourceMenus)
+        `when`(source.defaultRadialMenu).thenReturn(sourceMenus.first())
 
         copyInputControlsProfileElements(source, target, view)
 
@@ -69,7 +70,7 @@ class InputControlsProfileCopyTest {
         assertEquals(ControlLayer.B, copiedElement.controlLayer)
         assertEquals(sourceElement.radialMenuId, copiedElement.radialMenuId)
         val radialMenuCaptor = argumentCaptor<List<RadialMenu>>()
-        verify(target).setRadialMenus(radialMenuCaptor.capture())
+        verify(target).setRadialMenus(radialMenuCaptor.capture(), org.mockito.kotlin.eq(sourceMenus.first().id))
         val copiedMenus = radialMenuCaptor.firstValue
         assertEquals(sourceMenus.size, copiedMenus.size)
         for ((sourceMenu, copiedMenu) in sourceMenus.zip(copiedMenus)) {

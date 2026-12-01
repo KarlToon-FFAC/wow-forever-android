@@ -32,4 +32,7 @@
     <string name="quadrant_drag_help">The gesture follows the finger past the quadrant boundary.</string>
     <string name="quadrant_pointer">Move mouse pointer</string>
     <string name="quadrant_hold">Hold a binding</string>
+    <string name="copy_control">Copy control</string>
+    <string name="radial_move_up">Move up</string>
+    <string name="radial_move_down">Move down</string>
 </resources>

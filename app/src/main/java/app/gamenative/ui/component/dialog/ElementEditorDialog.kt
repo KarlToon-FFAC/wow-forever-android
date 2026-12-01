@@ -103,7 +103,8 @@ fun ElementEditorDialog(
     var menus by remember(element) { mutableStateOf(view.profile?.radialMenus.orEmpty().toList()) }
     var menuListEdited by remember(element) { mutableStateOf(false) }
     var editingMenu by remember(element) { mutableStateOf<RadialMenu?>(null) }
-    val selectedMenu = if (radialMenuId == RadialMenu.DEFAULT_ID) menus.firstOrNull()
+    val defaultMenuId = view.profile?.defaultRadialMenu?.id ?: RadialMenu.DEFAULT_ID
+    val selectedMenu = if (radialMenuId == RadialMenu.DEFAULT_ID) menus.find { it.id == defaultMenuId }
         else menus.find { it.id == radialMenuId }
 
     // Store original bindings for restore on cancel
@@ -289,7 +290,7 @@ fun ElementEditorDialog(
         element.controlLayer = if (selectedType == ControlElement.Type.MODE_SHIFT) ControlLayer.SHARED else controlLayer
         element.modeShiftTarget = targetLayer
         element.radialMenuId = radialMenuId
-        if (menuListEdited) view.profile?.setRadialMenus(menus)
+        if (menuListEdited) view.profile?.setRadialMenus(menus, defaultMenuId)
 
         if (selectedType == ControlElement.Type.SHOOTER_MODE) {
             element.shooterMovementType = movementTypeOptions[currentMovementTypeIndex]

@@ -510,6 +510,40 @@ public class ControlElement {
         return shooterLookThrough;
     }
 
+    /** Copies saved settings into a new control with independent pointer and binding state. */
+    public ControlElement copyForView(InputControlsView view) {
+        ControlElement copy = new ControlElement(view);
+        copy.setType(type);
+        copy.setControlLayer(controlLayer);
+        copy.setModeShiftTarget(modeShiftTarget);
+        copy.setShape(shape);
+        copy.setX(getX());
+        copy.setY(getY());
+        copy.setScale(scale);
+        copy.setText(text);
+        copy.setIconId(iconId);
+        copy.setWowIconKey(wowIconKey);
+        copy.setShowIconLabel(showIconLabel);
+        copy.setTouchpadSensitivity(touchpadSensitivity);
+        copy.setStickDeadzones(stickDeadzoneX, stickDeadzoneY);
+        copy.setStickSensitivity(stickSensitivityX, stickSensitivityY);
+        copy.setToggleSwitch(toggleSwitch);
+        copy.copyButtonAppearanceFrom(this);
+        copy.setRadialMenuId(radialMenuId);
+        if (type == Type.RANGE_BUTTON) {
+            copy.setRange(range);
+            copy.setOrientation(orientation);
+            copy.setScrollLocked(scrollLocked);
+        }
+        copy.setBindingCount(bindings.length);
+        for (int i = 0; i < bindings.length; i++) copy.setBindingComboAt(i, bindings[i]);
+        copy.setShooterMovementType(shooterMovementType);
+        copy.setShooterLookType(shooterLookType);
+        copy.setShooterLookSensitivity(shooterLookSensitivity);
+        copy.setShooterJoystickSize(shooterJoystickSize);
+        return copy;
+    }
+
     public void copyButtonAppearanceFrom(ControlElement element) {
         buttonColor = element.buttonColor;
         buttonActiveColor = element.buttonActiveColor;
