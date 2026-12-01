@@ -5,6 +5,9 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import kotlin.math.roundToInt
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
 import org.junit.Test
@@ -31,44 +34,68 @@ class PortraitZoomHostTest {
     }
 
     @Test
-    fun resetButtonRestoresOriginalFramingWithoutSendingAGameTap() {
+    fun resetAppearsAtTopCenterOfControlsAndOnlyInterceptsTapsOnTheVisibleButton() {
         val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
-        val context: Context = activity
+        val exact = View.MeasureSpec.EXACTLY
         for (wide in listOf(false, true)) {
-            val panel = android.widget.FrameLayout(context)
-            val host = PortraitZoomHost(context, wide)
-            panel.addView(host, android.widget.FrameLayout.LayoutParams(600, 600))
-            var touches = 0
-            host.content.setOnTouchListener { _, _ -> touches++; true }
-            host.attachResetButton(panel)
-            val button = panel.getChildAt(1)
-            activity.setContentView(panel, android.view.ViewGroup.LayoutParams(600, 700))
+            val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+            val host = PortraitZoomHost(activity, wide)
+            val controls = FrameLayout(activity)
+            root.addView(host, LinearLayout.LayoutParams(-1, 0, 45f))
+            root.addView(controls, LinearLayout.LayoutParams(-1, 0, 55f))
+            var gameTaps = 0
+            var controlTaps = 0
+            host.content.setOnTouchListener { _, e ->
+                if (e.actionMasked == MotionEvent.ACTION_UP) gameTaps++
+                true
+            }
+            controls.addView(View(activity).apply {
+                setOnTouchListener { _, e ->
+                    if (e.actionMasked == MotionEvent.ACTION_UP) controlTaps++
+                    true
+                }
+            })
+            host.attachResetButton(controls)
+            val button = controls.getChildAt(1)
+            activity.setContentView(root, android.view.ViewGroup.LayoutParams(600, 1200))
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             fun layout() {
-                val exact = View.MeasureSpec.EXACTLY
-                panel.measure(View.MeasureSpec.makeMeasureSpec(600, exact), View.MeasureSpec.makeMeasureSpec(700, exact))
-                panel.layout(0, 0, 600, 700)
+                root.measure(View.MeasureSpec.makeMeasureSpec(600, exact), View.MeasureSpec.makeMeasureSpec(1200, exact))
+                root.layout(0, 0, 600, 1200)
             }
+            fun tap(x: Float, y: Float) {
+                val now = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(now, now, action, x, y, 0)
+                    root.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                layout()
+            }
+
             layout()
             val startX = host.content.translationX
             assertEquals(View.GONE, button.visibility)
-            host.transform(300f, 300f, 300f, 300f, 2f)
+            host.transform(300f, 250f, 300f, 250f, 2f)
             layout()
             assertEquals(View.VISIBLE, button.visibility)
-            assertEquals(300f, (button.left + button.right) / 2f, 1f)
-            assertTrue(button.bottom >= 650)
+            assertEquals(host.bottom, controls.top)
+            assertEquals((4 * activity.resources.displayMetrics.density).roundToInt(), button.top)
+            assertEquals(controls.width / 2f, (button.left + button.right) / 2f, 1f)
             val x = (button.left + button.right) / 2f
-            val y = (button.top + button.bottom) / 2f
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(10, 15, action, x, y, 0)
-                panel.dispatchTouchEvent(event)
-                event.recycle()
-            }
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            assertEquals(0, touches)
+            val y = controls.top + (button.top + button.bottom) / 2f
+            tap(2f, y)
+            assertEquals(1, controlTaps)
+            assertEquals(View.VISIBLE, button.visibility)
+            tap(x, y)
+            assertEquals(1, controlTaps)
+            assertEquals(0, gameTaps)
             assertEquals(1f, host.content.scaleX, 0f)
             assertEquals(startX, host.content.translationX, .01f)
             assertEquals(View.GONE, button.visibility)
+            tap(x, y)
+            assertEquals(2, controlTaps)
         }
     }
 

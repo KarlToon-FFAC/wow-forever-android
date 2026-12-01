@@ -39,10 +39,10 @@ internal class PortraitZoomHost(context: Context, val widePan: Boolean = false, 
 
     init { addView(content) }
 
-    fun attachResetButton(panel: FrameLayout) {
-        val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        params.bottomMargin = (4 * resources.displayMetrics.density).roundToInt()
-        panel.addView(resetButton, params)
+    fun attachResetButton(controlsPanel: FrameLayout) {
+        val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        params.topMargin = (4 * resources.displayMetrics.density).roundToInt()
+        controlsPanel.addView(resetButton, params)
     }
 
     private fun initialX(width: Int) = if (widePan) (width - content.measuredWidth) * .5f else 0f

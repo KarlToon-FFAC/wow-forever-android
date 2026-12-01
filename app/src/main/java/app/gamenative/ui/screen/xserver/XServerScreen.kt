@@ -2340,7 +2340,6 @@ fun XServerScreen(
                 )
             }
             frameLayout.addView(gameHost)
-            if (zoomEnabled) (gameHost as? PortraitZoomHost)?.attachResetButton(frameLayout)
             val gameContent = (gameHost as? PortraitZoomHost)?.content ?: gameHost
             gameContent.addView(xServerView as View)
             (mainRoot.tag as? XServerViewReleaseBinding)?.let { binding ->
@@ -2492,6 +2491,7 @@ fun XServerScreen(
                 }
                 split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 55f))
                 controlsContainer.addView(icView)
+                if (zoomEnabled) (gameHost as? PortraitZoomHost)?.attachResetButton(controlsContainer)
                 if (splitHud) {
                     val binding = mainRoot.tag as XServerViewReleaseBinding
                     binding.hudPanel = controlsContainer
