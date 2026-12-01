@@ -124,7 +124,22 @@ local function sample(id,now)
         timeCode=left<360 and math.min(3599,math.max(1,math.floor(left*10+.5))) or math.min(4095,3600+math.floor((left-360)/30+.5))
     end
     local fraction=total>0 and math.min(4095,math.floor(left/total*4095+.5)) or 0
-    return tex%16777216,timeCode,fraction
+    return tex%16777216,timeCode,fraction,slot
+end
+-- Only tint when the client supplies an unrestricted answer for this target.
+local function availability(slot)
+    local flags=0
+    local usableFn=(C_ActionBar and C_ActionBar.IsUsableAction) or IsUsableAction
+    if usableFn then
+        local usable, noResource=usableFn(slot)
+        if public(usable) and public(noResource) and usable==false and noResource==true then flags=1 end
+    end
+    local rangeFn=(C_ActionBar and C_ActionBar.IsActionInRange) or IsActionInRange
+    if rangeFn then
+        local inRange=rangeFn(slot)
+        if public(inRange) and (inRange==false or inRange==0) then flags=flags+2 end
+    end
+    return flags
 end
 local beat, elapsed, dirty=0,0,true
 local function publish()
@@ -134,9 +149,14 @@ local function publish()
     emit(beat); emit(#slots)
     local now=GetTime()
     for _,id in ipairs(slots) do
-        local ok,icon,time,frac=pcall(sample,id,now)
+        local ok,icon,time,frac,slot=pcall(sample,id,now)
         if not ok then icon,time,frac=0,0,0 end
-        emit(id); emit(tokens[id] or 0); emit(math.floor(icon/4096)); emit(icon%4096); emit(time); emit(frac)
+        local flags=0
+        if ok then
+            local known,value=pcall(availability,slot)
+            if known then flags=value end
+        end
+        emit(id + flags*128); emit(tokens[id] or 0); emit(math.floor(icon/4096)); emit(icon%4096); emit(time); emit(frac)
     end
     put(pos,sum); put(pos+1,0x0FF)
 end

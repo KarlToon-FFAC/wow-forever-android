@@ -109,6 +109,11 @@ object ActionBarFace {
         inset.inset(side * 3f / 45f, side * 3f / 45f)
         val texture = icon ?: emptySlot
         if (texture != null) canvas.drawBitmap(texture, null, inset, paint)
+        if (icon != null && reading != null && reading.flags != 0) {
+            paint.color = if (reading.flags and 2 != 0) Color.RED else Color.rgb(35, 80, 220)
+            paint.alpha = (alpha * .38f).toInt()
+            canvas.drawRect(inset, paint)
+        }
         if (pressed) {
             paint.color = Color.BLACK
             paint.alpha = alpha / 4

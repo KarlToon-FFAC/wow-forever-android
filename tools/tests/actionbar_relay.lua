@@ -27,6 +27,8 @@ function GetActionTexture(slot) touched[slot]=true; return slot==1 and icon or i
 C_ActionBar={GetActionCooldown=function() if guarded then return {startTime=secret,duration=secret} end
     return {startTime=1000,duration=cooldown,isEnabled=true,modRate=rate} end,
     GetActionCharges=function() return {currentCharges=charges,maxCharges=2} end}
+function IsActionInRange(slot) if slot==61 then return false elseif slot==1 then return secret end end
+function IsUsableAction(slot) if slot==61 then return false,true end; return true,false end
 local selected = {1,13,25,37,49,61,73,85,96}
 assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars',{slots=selected})
 local function step() hooks.OnUpdate(nil,.11) end
@@ -34,6 +36,7 @@ local function event(name) hooks.OnEvent(nil,name) end
 step(); assert(events.ACTIONBAR_PAGE_CHANGED and events.UPDATE_BINDINGS)
 for _,slot in ipairs({1,61,49,25,37,145,157,169,180}) do assert(touched[slot],slot) end
 assert(aliases['CTRL-SHIFT-B']=='MULTIACTIONBAR1BUTTON1' and not aliases['CTRL-SHIFT-A'])
+assert(cells[29]==13+3*128)
 assert(cells[23]==1 and cells[24]==27 and cells[27]==200 and cells[28]==4095)
 if arg and arg[1] then local file=assert(io.open(arg[1],'w')); file:write(table.concat(cells,',')); file:close() end
 combat=true; guarded=true; now=1003; event('UPDATE_BINDINGS'); step(); assert(cells[27]==170)

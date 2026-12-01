@@ -211,7 +211,10 @@ public class InputControlsManager {
 
     public void removeProfile(ControlsProfile profile) {
         File file = ControlsProfile.getProfileFile(context, profile.id);
-        if (file.isFile() && file.delete()) profiles.remove(profile);
+        if (file.isFile() && file.delete()) {
+            profiles.remove(profile);
+            app.gamenative.actionbar.ActionBarAddon.layoutSaved(context);
+        }
     }
 
     public ControlsProfile importProfile(JSONObject data) {
@@ -236,6 +239,7 @@ public class InputControlsManager {
                 profiles.set(foundIndex, newProfile);
             }
             else profiles.add(newProfile);
+            app.gamenative.actionbar.ActionBarAddon.layoutSaved(context);
             return newProfile;
         }
         catch (JSONException e) {

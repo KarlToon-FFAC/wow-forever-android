@@ -9,7 +9,7 @@ object ActionBarSlot {
     @JvmStatic fun label(id: Int) = if (valid(id) == 0) "手动按键" else "动作条 ${(id - 1) / 12 + 1} · 第 ${(id - 1) % 12 + 1} 格"
 }
 
-internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float)
+internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0)
 internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>)
 
 /** Reads only the cells belonging to the declared packet. Row pitch can exceed visible width. */
@@ -56,14 +56,16 @@ internal object ActionBarWire {
         var checksum = (beat * 31 + count) % 4093
         fun next(): Int = word(pos++).also { checksum = (checksum * 31 + it) % 4093 }
         repeat(count) {
-            val id = next()
+            val taggedSlot = next()
+            val id = taggedSlot and 127
+            val flags = taggedSlot ushr 7
             val key = next()
-            if (id !in 1..96 || readings[id] != null || key !in 0..511) return null
+            if (id !in 1..96 || flags > 3 || readings[id] != null || key !in 0..511) return null
             val icon = next() * 4096 + next()
             val time = next()
             val fraction = next() / 4095f
             val seconds = if (time < 3600) time / 10f else 360f + (time - 3600) * 30f
-            readings[id] = SlotReading(key, icon, seconds, fraction)
+            readings[id] = SlotReading(key, icon, seconds, fraction, flags)
         }
         return if (checksum == word(pos)) BarFrame(beat, readings) else null
     }
