@@ -44,6 +44,13 @@ function IsUsableAction(slot) if slot==61 then return false,true end; return tru
 local stanceMode = arg and arg[2]=="stance"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
+local characterMode = arg and arg[2]=="character"
+local liveName, liveRealm = "鬼头大王", "艾尔文森林"
+if characterMode then
+    selected={}
+    function UnitName(unit) assert(unit=="player"); return liveName end
+    function GetRealmName() return liveRealm end
+end
 local forms=2
 function GetNumShapeshiftForms() return forms end
 function GetShapeshiftFormInfo(i)
@@ -54,6 +61,21 @@ function GetShapeshiftFormCooldown(i) return 999,i==1 and 3 or 0,1,1 end
 assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars',{slots=selected})
 local function step() hooks.OnUpdate(nil,.11) end
 local function event(name) hooks.OnEvent(nil,name) end
+if characterMode then
+    event("PLAYER_ENTERING_WORLD")
+    hooks.OnUpdate(nil,1)
+    assert(cells[22]==128 and cells[23]==0 and next(aliases)==nil)
+    assert(cells[26]==0xBA7 and cells[27]==#liveName and cells[28]==#liveRealm)
+    if arg[1] then local file=assert(io.open(arg[1],"w")); file:write(table.concat(cells,",")); file:close() end
+    event("PLAYER_LEAVING_WORLD")
+    assert(cells[27]==0 and cells[28]==0)
+    liveName,liveRealm="小号","新服"
+    event("PLAYER_ENTERING_WORLD")
+    hooks.OnUpdate(nil,1)
+    assert(cells[27]==#liveName and cells[28]==#liveRealm and cells[29]==liveName:byte(1))
+    print("Character changes relayed without dynamic slots or keyboard overrides.")
+    return
+end
 step(); assert(events.ACTIONBAR_PAGE_CHANGED and events.UPDATE_BINDINGS)
 if stanceMode then
     assert(events.UPDATE_SHAPESHIFT_FORM and events.UPDATE_SHAPESHIFT_FORMS)

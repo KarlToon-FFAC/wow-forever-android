@@ -11,6 +11,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Point;
 import android.graphics.PointF;
+import android.graphics.Rect;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.os.VibrationEffect;
@@ -123,6 +124,9 @@ public class InputControlsView extends View {
     private int snappingSize = 1;
     private final SnapAxis horizontalSnap = new SnapAxis();
     private final SnapAxis verticalSnap = new SnapAxis();
+    private final EqualSpacingSnap horizontalSpacing = new EqualSpacingSnap(true);
+    private final EqualSpacingSnap verticalSpacing = new EqualSpacingSnap(false);
+    private final ArrayList<Rect> spacingPeers = new ArrayList<>();
     private float offsetX;
     private float offsetY;
     private ControlElement selectedElement;
@@ -348,8 +352,7 @@ public class InputControlsView extends View {
             if (!editMode) setMultiSelecting(false);
         }
         this.editMode = editMode;
-        horizontalSnap.clear();
-        verticalSnap.clear();
+        clearEditorSnap();
         gyroController.setEditMode(editMode);
         invalidate(); // Trigger redraw to show/hide grid background immediately
     }
@@ -580,8 +583,18 @@ public class InputControlsView extends View {
         if (editMode && selectedElement != null) {
             paint.setColor(0xff50dfdf);
             paint.setStrokeWidth(Math.max(1f, getResources().getDisplayMetrics().density));
-            if (horizontalSnap.active) canvas.drawLine(horizontalSnap.line, 0, horizontalSnap.line, height, paint);
-            if (verticalSnap.active) canvas.drawLine(0, verticalSnap.line, width, verticalSnap.line, paint);
+            if (horizontalSnap.active && !horizontalSpacing.active) canvas.drawLine(horizontalSnap.line, 0, horizontalSnap.line, height, paint);
+            if (verticalSnap.active && !verticalSpacing.active) canvas.drawLine(0, verticalSnap.line, width, verticalSnap.line, paint);
+            if (horizontalSpacing.active || verticalSpacing.active) {
+                int saved = canvas.save();
+                canvas.clipRect(layoutMenus.editingBounds());
+                paint.setColor(0xffefb45c);
+                float tick = 3f * getResources().getDisplayMetrics().density;
+                Rect moving = selectedElement.getBoundingBox();
+                horizontalSpacing.draw(canvas, paint, moving, tick);
+                verticalSpacing.draw(canvas, paint, moving, tick);
+                canvas.restoreToCount(saved);
+            }
         }
 
         super.onDraw(canvas);
@@ -618,22 +631,37 @@ public class InputControlsView extends View {
         }
     }
 
+    private void clearEditorSnap() {
+        horizontalSnap.clear();
+        verticalSnap.clear();
+        horizontalSpacing.clear();
+        verticalSpacing.clear();
+        spacingPeers.clear();
+    }
+
     private void moveSelectedElement(float x, float y) {
-        android.graphics.Rect bounds = selectedElement.getBoundingBox();
+        Rect bounds = selectedElement.getBoundingBox();
         float threshold = Math.max(2f, snappingSize * .7f);
         horizontalSnap.begin(x, bounds.width() / 2, threshold, snappingSize);
         verticalSnap.begin(y, bounds.height() / 2, threshold, snappingSize);
-        android.graphics.Rect content = layoutMenus.editingBounds();
+        Rect content = layoutMenus.editingBounds();
+        spacingPeers.clear();
         horizontalSnap.alignBounds(content.left, content.centerX(), content.right);
         verticalSnap.alignBounds(content.top, content.centerY(), content.bottom);
         for (ControlElement other : editingElements()) {
             if (other == selectedElement || !isInCurrentLayer(other) || isStickHiddenByShooterMode(other)) continue;
-            android.graphics.Rect r = other.getBoundingBox();
+            Rect r = other.getBoundingBox();
+            if (Rect.intersects(content, r)) spacingPeers.add(r);
             horizontalSnap.alignBounds(r.left, r.centerX(), r.right);
             verticalSnap.alignBounds(r.top, r.centerY(), r.bottom);
         }
-        selectedElement.setX(horizontalSnap.center);
-        selectedElement.setY(verticalSnap.center);
+        float capture = Math.max(threshold, 6f * getResources().getDisplayMetrics().density);
+        boolean spacedX = horizontalSpacing.find(x, y, bounds, content, spacingPeers, capture,
+                horizontalSnap.active ? horizontalSnap.distance : Float.POSITIVE_INFINITY);
+        boolean spacedY = verticalSpacing.find(x, y, bounds, content, spacingPeers, capture,
+                verticalSnap.active ? verticalSnap.distance : Float.POSITIVE_INFINITY);
+        selectedElement.setX(spacedX ? horizontalSpacing.center : horizontalSnap.center);
+        selectedElement.setY(spacedY ? verticalSpacing.center : verticalSnap.center);
         if (layoutMenus.current() != null) selectedElement.saveCanvasPosition(content);
     }
 
@@ -811,6 +839,7 @@ public class InputControlsView extends View {
     }
 
     private void selectElement(ControlElement element) {
+        clearEditorSnap();
         deselectAllElements();
         if (element != null) {
             selectedElement = element;
@@ -1984,8 +2013,7 @@ public class InputControlsView extends View {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
-                    horizontalSnap.clear();
-                    verticalSnap.clear();
+                    clearEditorSnap();
                     if (selectedElement != null && profile != null) profile.save();
                     if (moveCursor) cursor.set((int)Mathf.roundTo(event.getX(), snappingSize), (int)Mathf.roundTo(event.getY(), snappingSize));
                     invalidate();

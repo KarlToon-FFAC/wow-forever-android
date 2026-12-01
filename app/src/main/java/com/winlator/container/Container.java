@@ -23,6 +23,11 @@ import java.util.Iterator;
 import java.util.Locale;
 
 public class Container {
+    // Runtime override for the current WoW login. Never written to container.json.
+    private volatile Integer sessionLayoutId;
+    public Integer getSessionLayoutId() { return sessionLayoutId; }
+    public void setSessionLayoutId(Integer id) { sessionLayoutId = id; }
+
     public enum XrControllerMapping {
         BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_GRIP, BUTTON_TRIGGER,
         THUMBSTICK_UP, THUMBSTICK_DOWN, THUMBSTICK_LEFT, THUMBSTICK_RIGHT

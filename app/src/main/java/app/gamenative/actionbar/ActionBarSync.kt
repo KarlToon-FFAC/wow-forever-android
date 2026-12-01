@@ -11,8 +11,12 @@ object ActionBarSync {
     private data class Snapshot(val frame: BarFrame, val observed: Long)
     @Volatile private var snapshot: Snapshot? = null
     @Volatile var enabled = false
+    @Volatile var hasActionSlots = false
+    private val currentCharacter = kotlinx.coroutines.flow.MutableStateFlow<WowCharacter?>(null)
+    internal val character: kotlinx.coroutines.flow.StateFlow<WowCharacter?> get() = currentCharacter
+    private var nextIdentityRead = 0L
     private var nextRead = 0L
-    @JvmStatic @Synchronized fun reset() { snapshot = null; nextRead = 0 }
+    @JvmStatic @Synchronized fun reset() { snapshot = null; nextRead = 0; nextIdentityRead = 0; currentCharacter.value = null }
 
     internal fun reading(slot: Int): SlotReading? {
         val now = SystemClock.uptimeMillis()
@@ -52,7 +56,8 @@ object ActionBarSync {
     @JvmStatic @Synchronized fun onPresent(pixmap: Drawable, width: Int, height: Int, screenWidth: Int, screenHeight: Int) {
         val now = SystemClock.uptimeMillis()
         if (!enabled || now < nextRead || width < screenWidth * .6 || height < screenHeight * .6) return
-        nextRead = now + 40
+        val readIdentity = now >= nextIdentityRead
+        nextRead = now + if (hasActionSlots) 40 else 500
         synchronized(pixmap.renderLock) {
             val gpu = pixmap.texture as? GPUImage
             val buffer = (if (gpu != null) gpu.virtualData else pixmap.data) ?: return
@@ -61,7 +66,11 @@ object ActionBarSync {
             val stride = gpu?.stride?.toInt()?.takeIf { it > 0 } ?: (buffer.capacity() / h / 4)
             val bytes = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
             bytes.clear()
-            val decoded = ActionBarWire.decode(bytes.asIntBuffer(), minOf(width, stride), minOf(height, h), stride) ?: return
+            val decoded = ActionBarWire.decode(bytes.asIntBuffer(), minOf(width, stride), minOf(height, h), stride, readIdentity) ?: return
+            if (readIdentity) {
+                nextIdentityRead = now + 750
+                decoded.identity?.let { currentCharacter.value = it.character }
+            }
             if (snapshot?.frame?.heartbeat != decoded.heartbeat) snapshot = Snapshot(decoded, now)
         }
     }

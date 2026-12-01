@@ -14,11 +14,13 @@ object ActionBarSlot {
 }
 
 internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0, val previewKey: Int = 0)
-internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>, val dismissKey: Int = 0)
+internal data class WowCharacter(val name: String, val realm: String)
+internal data class CharacterSample(val character: WowCharacter?)
+internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>, val dismissKey: Int = 0, val identity: CharacterSample? = null)
 
 /** Reads only the cells belonging to the declared packet. Row pitch can exceed visible width. */
 internal object ActionBarWire {
-    fun decode(pixels: IntBuffer, width: Int, height: Int, stride: Int): BarFrame? {
+    fun decode(pixels: IntBuffer, width: Int, height: Int, stride: Int, readIdentity: Boolean = false): BarFrame? {
         if (width < 96 || height < 2 || stride < width) return null
         fun sample(x: Int, y: Int): Int {
             val offset = y.toLong() * stride + x
@@ -54,7 +56,7 @@ internal object ActionBarWire {
         val header = word(21)
         val previews = header and 128 != 0
         val count = if (previews) header - 128 else header
-        if (count !in 1..(if (previews) ActionBarSlot.LAST_SLOT else 96)) return null
+        if (count !in (if (previews) 0..ActionBarSlot.LAST_SLOT else 1..96)) return null
         val tail = 23 + (if (previews) 1 + count * 7 else count * 6)
         if (width < ox + minOf(tail + 1, 64) * 4 || height < oy + (tail / 64 + 1) * 2 || signature(pixel(tail)) != 3) return null
         val readings = arrayOfNulls<SlotReading>(ActionBarSlot.LAST_SLOT + 1)
@@ -77,6 +79,39 @@ internal object ActionBarWire {
             if (previewKey !in 0..511) return null
             readings[id] = SlotReading(key, icon, seconds, fraction, flags, previewKey)
         }
-        return if (checksum == word(pos)) BarFrame(beat, readings, dismissKey) else null
+        if (checksum != word(pos)) return null
+        val identity = if (previews && readIdentity) {
+            fun fits(last: Int): Boolean = width >= ox + minOf(last + 1, 64) * 4 &&
+                height >= oy + (last / 64 + 1) * 2 &&
+                (oy + last / 64 * 2).toLong() * stride + ox + (last % 64) * 4 + 1 < pixels.limit()
+            val start = tail + 1
+            if (fits(start + 2) && word(start) == 0xBA7) {
+                val nameLength = word(start + 1)
+                val realmLength = word(start + 2)
+                val last = start + 3 + nameLength + realmLength
+                if (nameLength <= 48 && realmLength <= 128 && fits(last))
+                    decodeCharacter(nameLength, realmLength, start, ::word)
+                else null
+            } else null
+        } else null
+        return BarFrame(beat, readings, dismissKey, identity)
+    }
+
+    private fun decodeCharacter(nameSize: Int, realmSize: Int, start: Int, word: (Int) -> Int): CharacterSample? {
+        if ((nameSize == 0) != (realmSize == 0)) return null
+        var sum = ((0xBA7 * 31 + nameSize) * 31 + realmSize) % 4093
+        val bytes = ByteArray(nameSize + realmSize)
+        for (i in bytes.indices) {
+            val value = word(start + 3 + i)
+            if (value !in 1..255) return null
+            bytes[i] = value.toByte()
+            sum = (sum * 31 + value) % 4093
+        }
+        if (sum != word(start + 3 + bytes.size)) return null
+        if (bytes.isEmpty()) return CharacterSample(null)
+        return try {
+            CharacterSample(WowCharacter(bytes.decodeToString(0, nameSize, true),
+                bytes.decodeToString(nameSize, bytes.size, true)))
+        } catch (_: java.nio.charset.CharacterCodingException) { null }
     }
 }

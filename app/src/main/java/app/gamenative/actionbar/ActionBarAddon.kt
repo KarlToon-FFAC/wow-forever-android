@@ -49,7 +49,8 @@ object ActionBarAddon {
             runCatching { collect(JSONObject(AtomicFile(f).openRead().bufferedReader().use { it.readText() })) }
                 .onSuccess { slots.addAll(it) }.onFailure { Log.w("ActionBars", "Cannot read ${f.name}", it) }
         }
-        ActionBarSync.enabled = slots.isNotEmpty()
+        ActionBarSync.hasActionSlots = slots.isNotEmpty()
+        ActionBarSync.enabled = true
         write(dir, "Slots.lua", "local _, ns = ...\nns.slots = {${slots.joinToString(",")}}\n".toByteArray())
     }
     private fun write(dir: File, name: String, bytes: ByteArray) {

@@ -16,7 +16,16 @@ import com.winlator.inputcontrols.InputControlsManager
 
 // Older containers use zero to request their orientation-dependent default.
 internal fun Container.selectedLayoutId(): Int? =
-    getExtra("profileId", "0").toIntOrNull()?.takeIf { it != 0 || getExtra("selectedProfileZero", "false") == "true" }
+    sessionLayoutId ?: getExtra("profileId", "0").toIntOrNull()?.takeIf { it != 0 || getExtra("selectedProfileZero", "false") == "true" }
+
+internal fun Container.chooseLayout(id: Int) {
+    if (sessionLayoutId != null) sessionLayoutId = id
+    else {
+        putExtra("profileId", id.toString())
+        putExtra("selectedProfileZero", (id == 0).toString())
+        saveData()
+    }
+}
 
 @Composable
 internal fun LayoutFileActions(draft: ControlsProfile?, manager: InputControlsManager?, onFinish: (ControlsProfile) -> Unit) {

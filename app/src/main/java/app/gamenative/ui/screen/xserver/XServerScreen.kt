@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -600,6 +601,44 @@ fun XServerScreen(
         suppressed = gyroOverlaySuppressed,
         viewKey = xServerView,
     )
+
+    val wowLayoutAccount = remember(container) {
+        if (container.id == CONTAINER_ID) app.gamenative.ui.screen.wow.auth.WowLoginProfiles.current(context) else null
+    }
+    val layoutBindings = remember(context) { CharacterLayoutBindings(context) }
+    val wowCharacter by app.gamenative.actionbar.ActionBarSync.character.collectAsState()
+    var bindingRevision by remember { mutableIntStateOf(0) }
+    var lastResolvedLayout by remember(container) { mutableStateOf<Pair<app.gamenative.actionbar.WowCharacter?, Int?>?>(null) }
+    DisposableEffect(container) { onDispose { container.sessionLayoutId = null } }
+    LaunchedEffect(gameRoot, xServerView, physicalControllerHandler, wowCharacter, bindingRevision, gyroOverlaySuppressed) {
+        val account = wowLayoutAccount ?: return@LaunchedEffect
+        if (gyroOverlaySuppressed || gameRoot == null) return@LaunchedEffect
+        val server = xServerView ?: return@LaunchedEffect
+        val view = PluviaApp.inputControlsView ?: return@LaunchedEffect
+        val manager = PluviaApp.inputControlsManager ?: return@LaunchedEffect
+        val bound = layoutBindings.resolve(account, wowCharacter) { manager.getProfile(it) != null }
+        val selection = wowCharacter to bound
+        if (lastResolvedLayout == selection) return@LaunchedEffect
+        if (bound == null && container.sessionLayoutId == null) {
+            lastResolvedLayout = selection
+            return@LaunchedEffect
+        }
+        // A hidden overlay may only get dimensions when the player first opens it.
+        // Set the session choice now so normal startup and menu paths also see it.
+        container.sessionLayoutId = bound
+        val profile = container.selectedLayoutId()?.let { manager.getProfile(it) }
+            ?: defaultControlsProfile(container, manager.getProfiles(false)) ?: return@LaunchedEffect
+        profile.setVirtualGamepad(true)
+        profile.loadControllers()
+        profile.loadRadialMenus()
+        if (view.width > 0 && view.height > 0 && !profile.isElementsLoaded) profile.loadElements(view)
+        view.setProfilePreservingOverlayVisibility(profile)
+        physicalControllerHandler?.setProfile(profile)
+        PluviaApp.radialMenuCoordinator?.setProfile(profile)
+        PluviaApp.touchpadView?.setSensitivity(profile.cursorSpeed)
+        server.getxServer().winHandler.refreshControllerMappings()
+        lastResolvedLayout = selection
+    }
 
     // LSFG tab in QuickMenu only visible when enabled in container settings
     val isLsfgAvailable = LsfgQuickMenuHelper.isAvailable(container)
@@ -1286,8 +1325,7 @@ fun XServerScreen(
                             activeProfile.save()
 
                             // Associate with container using extraData and save
-                            container.putExtra("profileId", activeProfile.id.toString())
-                            container.saveData()
+                            container.chooseLayout(activeProfile.id)
 
                             // Apply the new profile to InputControlsView
                             PluviaApp.inputControlsView?.setProfile(activeProfile)
@@ -2730,6 +2768,12 @@ fun XServerScreen(
         // Floating toolbar for edit mode (always visible in edit mode)
         if (isEditMode && areControlsVisible) {
             EditModeToolbar(
+                characterBindings = {
+                    if (wowLayoutAccount != null) {
+                        val profiles = PluviaApp.inputControlsManager?.getProfiles(false).orEmpty()
+                        CharacterLayoutActions(wowLayoutAccount, wowCharacter, profiles, layoutBindings, bindingRevision) { bindingRevision++ }
+                    }
+                },
                 onAdd = {
                     if (PluviaApp.inputControlsView?.addElement() == true) {
                         // Element was added, refresh the view
@@ -2747,9 +2791,7 @@ fun XServerScreen(
                     PluviaApp.inputControlsView?.removeElement()
                 },
                 onFinish = { profile ->
-                    container.putExtra("profileId", profile.id.toString())
-                    container.putExtra("selectedProfileZero", (profile.id == 0).toString())
-                    container.saveData()
+                    container.chooseLayout(profile.id)
                     PluviaApp.inputControlsView?.let { controls ->
                         profile.loadElements(controls)
                         profile.loadControllers()
@@ -2950,8 +2992,7 @@ fun XServerScreen(
                     profile.save()
 
                     // Associate with container
-                    container.putExtra("profileId", profile.id.toString())
-                    container.saveData()
+                    container.chooseLayout(profile.id)
                 } catch (e: Exception) {
                     Timber.e(e, "Failed to auto-create profile for container ${container.name}")
                     profile = sourceProfile  // Fallback
@@ -2985,8 +3026,7 @@ fun XServerScreen(
                             profile.addController("*")
 
                             // Save profileId to container so it persists across launches
-                            container.putExtra("profileId", profile.id.toString())
-                            container.saveData()
+                            container.chooseLayout(profile.id)
 
                             // Save profile (will now write controllers since controllersLoaded = true)
                             profile.save()
@@ -3054,6 +3094,7 @@ private fun ManualResumeOverlay(onResume: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun EditModeToolbar(
+    characterBindings: @Composable () -> Unit,
     onAdd: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -3230,6 +3271,7 @@ private fun EditModeToolbar(
                 }
             }
 
+            characterBindings()
             LayoutFileActions(controlsView?.profile, PluviaApp.inputControlsManager, onFinish)
 
         }

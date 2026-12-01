@@ -343,8 +343,7 @@ class RadialMenuCoordinator(
                     val duplicate = manager.duplicateProfile(sourceProfile)
                     duplicate.setName("${gameNameProvider()} - Controls")
                     duplicate.save()
-                    container.putExtra("profileId", duplicate.id.toString())
-                    container.saveData()
+                    container.chooseLayout(duplicate.id)
                     duplicate
                 } catch (e: Exception) {
                     Timber.e(e, "Failed to auto-create controls profile for ${container.name}")

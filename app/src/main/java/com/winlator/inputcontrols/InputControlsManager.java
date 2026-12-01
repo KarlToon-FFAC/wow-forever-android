@@ -213,6 +213,7 @@ public class InputControlsManager {
         File file = ControlsProfile.getProfileFile(context, profile.id);
         if (file.isFile() && file.delete()) {
             profiles.remove(profile);
+            app.gamenative.ui.screen.xserver.CharacterLayoutBindings.removeLayout(context, profile.id);
             app.gamenative.actionbar.ActionBarAddon.layoutSaved(context);
         }
     }

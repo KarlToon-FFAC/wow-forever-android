@@ -68,6 +68,33 @@ class LayoutMenuCanvasTest {
         assertFalse(view.hasFocus())
     }
 
+    @Test fun draggingInTheEditorExtendsOnlyTheVisibleRowsEdgeSpacing() {
+        view.setProfile(profile)
+        view.setEditMode(true)
+        view.draw(canvas)
+        fun button(x: Int): ControlElement {
+            assertTrue(view.addElement())
+            return view.selectedElement.apply {
+                type = ControlElement.Type.BUTTON
+                shape = ControlElement.Shape.CIRCLE
+                setScale(1f)
+                setX(x)
+                setY(200)
+            }
+        }
+        val first = button(110)
+        val second = button(207)
+        button(260).setControlLayer(com.winlator.inputcontrols.ControlLayer.B)
+        val moving = button(400)
+        for ((action, x) in listOf(MotionEvent.ACTION_DOWN to 400f, MotionEvent.ACTION_MOVE to 307f,
+                MotionEvent.ACTION_UP to 307f)) {
+            val event = MotionEvent.obtain(0, 20, action, x, 200f, 0)
+            try { view.onTouchEvent(event) } finally { event.recycle() }
+        }
+        assertEquals(304, moving.x.toInt())
+        assertEquals(second.boundingBox.left - first.boundingBox.right, moving.boundingBox.left - second.boundingBox.right)
+    }
+
     @Test fun copyingDeletingAndReloadingAMenuKeepsIndependentChildrenAndSize() {
         view.setEditMode(true)
         view.setProfile(profile)

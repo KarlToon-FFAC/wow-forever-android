@@ -2,7 +2,6 @@
 -- The launcher supplies a sorted list of logical slots (1..96, then 97..106 for stances) in Slots.lua.
 local _, ns = ...
 local slots = ns.slots or {}
-if #slots == 0 then return end
 local f = CreateFrame("Frame", nil, UIParent)
 local owner = CreateFrame("Frame")
 local bases = {"ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button"}
@@ -80,6 +79,7 @@ local function previewButton(id)
 end
 local bindingDirty, applying = true, false
 local function bind()
+    if #slots == 0 then bindingDirty=false; return end
     if InCombatLockdown() then return end
     applying = true
     ClearOverrideBindings(owner)
@@ -141,16 +141,17 @@ end
 -- 4x2 physical pixels per cell. Each RGB channel carries four bits. Calibration
 -- swatches compensate for gamma; the checksum rejects partially presented frames.
 local cols, count = 64, 23 + 7*#slots + 2
-local rows = math.ceil(count/cols)
+local capacity = count + 4 + 48 + 128
+local rows = math.ceil(capacity/cols)
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
 local function scale()
     local _, h = GetPhysicalScreenSize()
     if h and h > 0 then f:SetScale(768/h) end
     f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
-    f:SetSize(math.min(count,cols)*4, rows*2)
+    f:SetSize(cols*4, rows*2)
 end
-for i=0,count-1 do
+local function createCell(i)
     local t=f:CreateTexture(nil,"OVERLAY")
     t:SetPoint("TOPLEFT",f,"TOPLEFT", (i%cols)*4,-math.floor(i/cols)*2); t:SetSize(4,2)
     if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
@@ -159,6 +160,7 @@ for i=0,count-1 do
 end
 local function put(i,v)
     if previous[i] == v then return end
+    if not cells[i] then createCell(i) elseif previous[i]==nil then cells[i]:Show() end
     previous[i]=v
     cells[i]:SetColorTexture(math.floor(v/256)/15, math.floor(v/16)%16/15, v%16/15, 1)
 end
@@ -245,6 +247,32 @@ local function availability(slot)
     end
     return flags
 end
+-- Optional trailer following the action-bar footer. The two fields are UTF-8
+-- byte strings. Their separate checksum lets older action frames remain usable.
+local lastName, lastRealm, nextIdentity, leaving = nil, nil, 0, false
+local function publishIdentity(now)
+    if now < nextIdentity then return end
+    nextIdentity = now + 1
+    if not UnitName or not GetRealmName then return end
+    local name, realm = "", ""
+    if not leaving then
+        name, realm = UnitName("player"), GetRealmName()
+        if not public(name) or not public(realm) or type(name)~="string" or type(realm)~="string"
+                or #name==0 or #realm==0 or #name>48 or #realm>128 then return end
+    end
+    if lastName==name and lastRealm==realm then return end
+    local oldEnd = lastName and count+3+#lastName+#lastRealm
+    lastName, lastRealm = name, realm
+    local pos,sum=count,0
+    local function write(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
+    write(0xBA7); write(#name); write(#realm)
+    for i=1,#name do write(name:byte(i)) end
+    for i=1,#realm do write(realm:byte(i)) end
+    put(pos,sum)
+    if oldEnd then
+        for i=pos+1,oldEnd do cells[i]:Hide(); previous[i]=nil end
+    end
+end
 local beat, elapsed, dirty=0,0,true
 local function publish()
     beat=(beat+1)%4096
@@ -268,16 +296,20 @@ local function publish()
         emit(id + flags*128); emit(valid and tokens[id] or 0); emit(math.floor(icon/4096)); emit(icon%4096); emit(time); emit(frac); emit(previewTokens[id] or 0)
     end
     put(pos,sum); put(pos+1,0x0FF)
+    publishIdentity(now)
 end
 f:SetScript("OnEvent", function(_, event)
     if applying then return end
+    if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LOGIN" then leaving=false; nextIdentity=0 end
+    if event=="PLAYER_LEAVING_WORLD" then leaving=true; nextIdentity=0; publishIdentity(GetTime()) end
     if event=="PLAYER_LOGIN" or event=="UPDATE_BINDINGS" or event=="PLAYER_REGEN_ENABLED" then bindingDirty=true end
     if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then scale() end
     dirty=true
 end)
-for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
 f:SetScript("OnUpdate",function(_,dt)
     elapsed=elapsed+dt
+    if #slots==0 and elapsed<.75 then return end
     if elapsed<.10 and not (dirty and elapsed>=.033) then return end
     if bindingDirty and not InCombatLockdown() then bind() end
     elapsed,dirty=0,false; publish()

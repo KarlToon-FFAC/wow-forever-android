@@ -49,6 +49,24 @@ class ActionBarWireTest {
         assertEquals(0, frame.slots[106]!!.key)
         assertEquals(0, ActionBarSlot.valid(107))
     }
+    @Test fun readsChineseIdentityFromTheAddonWithNoActionSlotsAndRejectsDamagedTrailers() {
+        val values = javaClass.getResourceAsStream("/actionbar/relay-character-frame.csv")!!.bufferedReader().use {
+            it.readText().trim().split(',').map(String::toInt)
+        }
+        fun read(data: List<Int>) = ActionBarWire.decode(buffer(data), 256, 4, 320, true)!!
+        val frame = read(values)
+        assertEquals(WowCharacter("鬼头大王", "艾尔文森林"), frame.identity?.character)
+        assertTrue(frame.slots.all { it == null })
+        val bad = values.toMutableList()
+        bad[28] = bad[28] xor 1
+        assertNull(read(bad).identity)
+        assertNull(read(values.take(29)).identity)
+        assertNull(read(words).identity)
+        assertNull(ActionBarWire.decode(buffer(values), 256, 4, 320)!!.identity)
+        val leftWorld = values.take(25) + listOf(0xBA7, 0, 0, (0xBA7*31*31)%4093)
+        assertEquals(CharacterSample(null), read(leftWorld).identity)
+    }
+
     @Test fun rejectsMixedFramesClippedFramesAndMissingHeader() {
         val bad = words.toMutableList(); bad[25] = bad[25] xor 1
         assertNull(ActionBarWire.decode(buffer(bad), 256,4,320))
