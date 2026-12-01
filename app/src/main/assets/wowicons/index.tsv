@@ -1198,3 +1198,7 @@ menu.keybindings	按键设置 / 快捷键	Key Bindings	菜单 界面 Menu	51	0	i
 menu.pet	宠物面板	Pet Panel	菜单 界面 Menu	11	3	ability_hunter_beastcall
 menu.currency	货币 / 钱币	Currency	菜单 界面 Menu	49	40	inv_misc_coin_01
 menu.equipmentsets	装备管理 / 装备方案	Equipment Manager / Sets	菜单 界面 Menu	42	4	inv_chest_plate01
+forever.1259718	生存意志	Will to Survive	人类 种族天赋 种族特长 Human Racial 主动 Active 自利 Every Man for Himself	60	0	spell_shadow_charm
+forever.20600	感知	Perception	人类 种族天赋 种族特长 Human Racial 主动 Active	6	4	spell_nature_sleep
+forever.20597	无情	Ruthless	人类 种族天赋 种族特长 Human Racial 被动 Passive 剑类武器专精 Sword Specialization	9	1	ability_rogue_eviscerate
+forever.20598	人类精魂	The Human Spirit	人类 种族天赋 种族特长 Human Racial 被动 Passive	60	1	inv_enchant_shardbrilliantsmall

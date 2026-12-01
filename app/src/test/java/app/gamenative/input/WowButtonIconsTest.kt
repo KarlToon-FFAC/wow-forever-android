@@ -12,6 +12,24 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WowButtonIconsTest {
     @Test
+    fun humanRacialsUseForeverTexturesAndExactNamesComeFirst() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val icons = WowButtonIcons.entries(context).values.toList()
+        val human = searchWowIcons(icons, "人类 种族天赋", 2)
+        assertEquals(setOf("感知", "生存意志", "无情", "人类精魂"), human.map { it.chinese }.toSet())
+        for ((name, texture) in mapOf(
+            "生存意志" to "spell_shadow_charm", "感知" to "spell_nature_sleep",
+            "无情" to "ability_rogue_eviscerate", "人类精魂" to "inv_enchant_shardbrilliantsmall",
+        )) {
+            val first = searchWowIcons(icons, name, 2).first()
+            assertEquals(name, first.chinese)
+            assertEquals(texture, first.texture)
+            assertNotNull(WowButtonIcons.bitmap(context, first.key))
+        }
+        assertEquals("forever.1259718", searchWowIcons(icons, "自利", 2).first().key)
+    }
+
+    @Test
     fun searchByLocalizedSkillNameClassAndTextureKey() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val icon = WowButtonIcons.entries(context).getValue("spell_holy_sealofmight")

@@ -16,6 +16,18 @@ internal data class WowIcon(val key: String, val chinese: String, val english: S
     fun matches(terms: List<String>) = terms.all(keywords::contains)
 }
 
+/** Keep exact spell names ahead of longer matches such as 感知亡灵. */
+internal fun searchWowIcons(catalog: List<WowIcon>, query: String, category: Int): List<WowIcon> {
+    val name = query.trim().lowercase()
+    val terms = name.split(Regex("\\s+")).filter(String::isNotEmpty)
+    val matches = catalog.filter { (category == 0 || it.category == category) && it.matches(terms) }
+    if (name.isEmpty()) return matches
+    val (exact, partial) = matches.partition {
+        it.chinese.equals(name, ignoreCase = true) || it.english.equals(name, ignoreCase = true)
+    }
+    return exact + partial
+}
+
 object WowButtonIcons {
     private var base: Map<String, WowIcon>? = null
     private var index: Map<String, WowIcon>? = null

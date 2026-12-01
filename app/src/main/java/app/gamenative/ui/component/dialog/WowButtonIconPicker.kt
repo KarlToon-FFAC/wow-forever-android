@@ -35,8 +35,7 @@ internal fun WowButtonIconPicker(onSelect: (String) -> Unit, onClose: () -> Unit
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableIntStateOf(0) }
     val results = remember(query, catalog, category) {
-        val terms = query.lowercase().trim().split(Regex("\\s+")).filter(String::isNotEmpty)
-        catalog.filter { (category == 0 || it.category == category) && it.matches(terms) }
+        app.gamenative.input.searchWowIcons(catalog, query, category)
     }
     Dialog(onDismissRequest = onClose) {
         Surface(shape = MaterialTheme.shapes.large) {
