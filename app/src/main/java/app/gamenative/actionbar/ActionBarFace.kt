@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.LruCache
 import android.view.View
+import app.gamenative.R
 import app.gamenative.input.WowButtonIcons
 import app.gamenative.utils.Net
 import okhttp3.Request
@@ -89,26 +90,38 @@ object ActionBarFace {
     private val nextRefresh = java.util.WeakHashMap<View, Long>()
     private val square = RectF()
     private val circle = RectF()
+    private val inset = RectF()
+    private var normalFrame: Bitmap? = null
+    private var emptySlot: Bitmap? = null
     @JvmStatic fun draw(view: View, canvas: Canvas, slot: Int, x: Float, y: Float, side: Float, alpha: Int, pressed: Boolean) {
         if (side < 2 || alpha <= 0) return
         val reading = ActionBarSync.reading(slot)
         val icon = reading?.let { ActionTextures.get(view.context, it.icon) }
         val half = side / 2
         square.set(x-half, y-half, x+half, y+half)
-        paint.style = Paint.Style.FILL; paint.color = Color.rgb(22,18,14); paint.alpha = alpha
-        canvas.drawRect(square, paint)
-        if (icon != null) {
-            paint.color = Color.WHITE; paint.alpha = alpha
-            canvas.drawBitmap(icon, null, square, paint)
-        } else if (reading == null || reading.icon != 0) {
+        if (normalFrame == null) normalFrame = BitmapFactory.decodeResource(view.resources, R.drawable.wow_actionbar_frame)
+        if (emptySlot == null) emptySlot = BitmapFactory.decodeResource(view.resources, R.drawable.wow_actionbar_empty)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        paint.alpha = alpha
+        // Forever's ActionButtonTemplate insets the swipe by 3 units on a 45-unit button.
+        inset.set(square)
+        inset.inset(side * 3f / 45f, side * 3f / 45f)
+        val texture = icon ?: emptySlot
+        if (texture != null) canvas.drawBitmap(texture, null, inset, paint)
+        if (pressed) {
+            paint.color = Color.BLACK
+            paint.alpha = alpha / 4
+            canvas.drawRect(inset, paint)
+        }
+        if (icon == null && (reading == null || reading.icon != 0)) {
             drawNumber(canvas, "${(slot-1)/12+1}·${(slot-1)%12+1}", x, y, side*.32f, alpha)
         }
-        if (reading != null && reading.seconds > 0f && reading.remaining > 0f) {
-            drawCooldown(canvas, square, reading, alpha)
-        }
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = (side*.033f).coerceAtLeast(1f)
-        paint.color = if (pressed) Color.rgb(255,217,124) else Color.rgb(126,103,65); paint.alpha = alpha
-        canvas.drawRect(square, paint); paint.style = Paint.Style.FILL
+        if (reading != null) drawCooldown(canvas, inset, reading, alpha)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        paint.alpha = alpha
+        normalFrame?.let { canvas.drawBitmap(it, null, square, paint) }
         val delay = if (reading != null && reading.seconds > 0) 40L else 160L
         val now = SystemClock.uptimeMillis()
         val pending = nextRefresh[view] ?: 0
@@ -124,7 +137,7 @@ object ActionBarFace {
         val side = minOf(bounds.width(), bounds.height())
         val radius = side * .72f
         circle.set(x-radius, y-radius, x+radius, y+radius)
-        paint.style = Paint.Style.FILL; paint.color = Color.BLACK; paint.alpha = (alpha * .72f).toInt()
+        paint.style = Paint.Style.FILL; paint.color = Color.BLACK; paint.alpha = (alpha * .64f).toInt()
         val saved = canvas.save()
         canvas.clipRect(bounds)
         val sweep = 360f * reading.remaining
