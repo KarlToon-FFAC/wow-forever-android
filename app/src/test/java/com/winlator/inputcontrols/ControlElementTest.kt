@@ -21,6 +21,36 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 class ControlElementTest {
     @Test
+    fun virtualRightStickScalesAxesIndependently() {
+        val view = mock<InputControlsView>()
+        whenever(view.snappingSize).thenReturn(10)
+        val axes = mutableMapOf<Binding, Float>()
+        doAnswer { invocation ->
+            axes[invocation.getArgument<Binding>(0)] = invocation.getArgument<Float>(2)
+            null
+        }.whenever(view).handleInputEvent(any<Binding>(), any(), any())
+        val stick = ControlElement(view).apply {
+            type = ControlElement.Type.STICK
+            setX(100)
+            setY(100)
+            setBindingAt(0, Binding.GAMEPAD_RIGHT_THUMB_UP)
+            setBindingAt(1, Binding.GAMEPAD_RIGHT_THUMB_RIGHT)
+            setBindingAt(2, Binding.GAMEPAD_RIGHT_THUMB_DOWN)
+            setBindingAt(3, Binding.GAMEPAD_RIGHT_THUMB_LEFT)
+        }
+        assertTrue(stick.handleTouchDown(2, 100f, 100f))
+        stick.handleTouchMove(2, 115f, 115f)
+        val baseX = axes.getValue(Binding.GAMEPAD_RIGHT_THUMB_RIGHT)
+        val baseY = axes.getValue(Binding.GAMEPAD_RIGHT_THUMB_DOWN)
+        assertTrue(baseX > 0f && baseY > 0f)
+        stick.setStickSensitivity(1f, .4f)
+        stick.handleTouchMove(2, 115f, 115f)
+        assertEquals(baseX, axes.getValue(Binding.GAMEPAD_RIGHT_THUMB_RIGHT), .0001f)
+        assertEquals(baseY * .4f, axes.getValue(Binding.GAMEPAD_RIGHT_THUMB_DOWN), .0001f)
+        assertTrue(stick.handleTouchUp(2))
+    }
+
+    @Test
     fun `continued upward trackpad movement emits complete wheel pulses`() {
         assertTrackpadWheelPulses(Binding.MOUSE_SCROLL_UP, 0, -2f)
     }

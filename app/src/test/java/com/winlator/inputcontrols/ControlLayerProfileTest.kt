@@ -18,6 +18,24 @@ class ControlLayerProfileTest {
     val temp = TemporaryFolder()
 
     @Test
+    fun aSavedStickKeepsIndependentAxisValues() {
+        val context = mock<Context>()
+        whenever(context.filesDir).thenReturn(temp.root)
+        val view = mock<InputControlsView>()
+        whenever(view.maxWidth).thenReturn(800)
+        whenever(view.maxHeight).thenReturn(400)
+        val profile = ControlsProfile(context, 8).apply { name = "Camera" }
+        profile.addElement(ControlElement(view).apply {
+            type = ControlElement.Type.STICK
+            setStickSensitivity(1.5f, .4f)
+        })
+        profile.save()
+        val loaded = ControlsProfile(context, 8).apply { loadElements(view) }.elements.single()
+        assertEquals(1.5f, loaded.stickSensitivityX, .001f)
+        assertEquals(.4f, loaded.stickSensitivityY, .001f)
+    }
+
+    @Test
     fun saveAsIncludesDraftChangesAndLeavesOriginalIntact() {
         val context = mock<Context>()
         whenever(context.filesDir).thenReturn(temp.root)

@@ -25,7 +25,8 @@ data class ShooterModeConfig(
     val movementJoystickDeadzone: Float = DEFAULT_ANALOG_STICK_DEADZONE,
     val lookJoystickDeadzone: Float = DEFAULT_ANALOG_STICK_DEADZONE,
     val movementStickSensitivity: Float = 1.0f,
-    val lookStickSensitivity: Float = 1.0f,
+    val lookStickSensitivityX: Float = 1.0f,
+    val lookStickSensitivityY: Float = lookStickSensitivityX,
     val movementJoystickBehavior: String = JOYSTICK_ANCHORED,
     val lookJoystickBehavior: String = JOYSTICK_ANCHORED,
     val joystickOpacity: Float = JOYSTICK_OPACITY_UNSET,
@@ -56,7 +57,8 @@ data class ShooterModeConfig(
             put(KEY_MOVEMENT_JOYSTICK_DEADZONE, movementJoystickDeadzone.toDouble())
             put(KEY_LOOK_JOYSTICK_DEADZONE, lookJoystickDeadzone.toDouble())
             put(KEY_MOVEMENT_STICK_SENSITIVITY, movementStickSensitivity.toDouble())
-            put(KEY_LOOK_STICK_SENSITIVITY, lookStickSensitivity.toDouble())
+            put(KEY_LOOK_STICK_SENSITIVITY, lookStickSensitivityX.toDouble())
+            put(KEY_LOOK_STICK_SENSITIVITY_Y, lookStickSensitivityY.toDouble())
             put(KEY_MOVEMENT_JOYSTICK_BEHAVIOR, movementJoystickBehavior)
             put(KEY_LOOK_JOYSTICK_BEHAVIOR, lookJoystickBehavior)
             if (joystickOpacity > 0) {
@@ -129,7 +131,9 @@ data class ShooterModeConfig(
         private const val KEY_MOVEMENT_JOYSTICK_DEADZONE = "movementJoystickDeadzone"
         private const val KEY_LOOK_JOYSTICK_DEADZONE = "lookJoystickDeadzone"
         private const val KEY_MOVEMENT_STICK_SENSITIVITY = "movementStickSensitivity"
+        // Earlier versions applied this multiplier to both axes.
         private const val KEY_LOOK_STICK_SENSITIVITY = "lookStickSensitivity"
+        private const val KEY_LOOK_STICK_SENSITIVITY_Y = "lookStickSensitivityY"
         private const val KEY_MOVEMENT_JOYSTICK_BEHAVIOR = "movementJoystickBehavior"
         private const val KEY_LOOK_JOYSTICK_BEHAVIOR = "lookJoystickBehavior"
         private const val KEY_JOYSTICK_OPACITY = "joystickOpacity"
@@ -225,8 +229,13 @@ data class ShooterModeConfig(
                         0.1f,
                         5.0f,
                     ),
-                    lookStickSensitivity = clampFloat(
+                    lookStickSensitivityX = clampFloat(
                         obj.optDouble(KEY_LOOK_STICK_SENSITIVITY, 1.0).toFloat(),
+                        0.1f,
+                        5.0f,
+                    ),
+                    lookStickSensitivityY = clampFloat(
+                        obj.optDouble(KEY_LOOK_STICK_SENSITIVITY_Y, obj.optDouble(KEY_LOOK_STICK_SENSITIVITY, 1.0)).toFloat(),
                         0.1f,
                         5.0f,
                     ),

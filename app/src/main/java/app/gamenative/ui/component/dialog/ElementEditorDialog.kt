@@ -90,6 +90,8 @@ fun ElementEditorDialog(
     var wowIconKey by remember(element) { mutableStateOf(element.wowIconKey) }
     var showIconLabel by remember(element) { mutableStateOf(element.showIconLabel) }
     var sensitivity by remember(element) { mutableFloatStateOf(element.touchpadSensitivity) }
+    var stickX by remember(element) { mutableFloatStateOf(element.stickSensitivityX) }
+    var stickY by remember(element) { mutableFloatStateOf(element.stickSensitivityY) }
     var choosingWowIcon by remember(element) { mutableStateOf(false) }
     val originalShape by remember { mutableStateOf(element.shape) }
     val originalLayer = remember(element) { element.controlLayer }
@@ -274,6 +276,7 @@ fun ElementEditorDialog(
         element.wowIconKey = wowIconKey
         element.showIconLabel = showIconLabel
         element.touchpadSensitivity = sensitivity
+        element.setStickSensitivity(stickX, stickY)
 
         val selectedType = types[currentTypeIndex]
         if (element.type != selectedType) {
@@ -593,6 +596,16 @@ fun ElementEditorDialog(
 
                 // Bindings Section
                 // Use key() with bindingsRefreshKey to force recomposition when bindings change
+                if (types[currentTypeIndex] == ControlElement.Type.STICK) {
+                    StickAxisSlider(stringResource(R.string.look_sensitivity_x), stickX) {
+                        stickX = it
+                        hasUnsavedChanges = true
+                    }
+                    StickAxisSlider(stringResource(R.string.look_sensitivity_y), stickY) {
+                        stickY = it
+                        hasUnsavedChanges = true
+                    }
+                }
                 if (types[currentTypeIndex] == ControlElement.Type.NOTEBOOK_TOUCHPAD) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                         Text(stringResource(R.string.notebook_pointer_speed, sensitivity))
@@ -1704,5 +1717,14 @@ private fun getDefaultBindingsForType(type: ControlElement.Type): List<com.winla
             com.winlator.inputcontrols.Binding.NONE,
             com.winlator.inputcontrols.Binding.NONE
         )
+    }
+}
+
+@Composable
+private fun StickAxisSlider(label: String, value: Float, onChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text("$label  ${String.format(Locale.getDefault(), "%.1f×", value)}")
+        Slider(value = value, onValueChange = { onChange((it * 10).roundToInt() / 10f) },
+            valueRange = .1f..5f, steps = 48)
     }
 }

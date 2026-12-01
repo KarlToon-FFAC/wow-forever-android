@@ -327,12 +327,21 @@ fun ShooterModeSettingsDialog(
                             )
 
                             SliderSettingBlock(
-                                title = stringResource(R.string.look_stick_sensitivity),
+                                title = stringResource(R.string.look_sensitivity_x),
                                 subtitle = stringResource(R.string.look_stick_sensitivity_subtitle),
-                                value = config.lookStickSensitivity,
+                                value = config.lookStickSensitivityX,
                                 valueRange = 0.1f..5.0f,
-                                valueText = multiplierText(config.lookStickSensitivity, locale),
-                                onValueChange = { config = config.copy(lookStickSensitivity = it) },
+                                valueText = multiplierText(config.lookStickSensitivityX, locale),
+                                onValueChange = { config = config.copy(lookStickSensitivityX = it) },
+                            )
+
+                            SliderSettingBlock(
+                                title = stringResource(R.string.look_sensitivity_y),
+                                subtitle = stringResource(R.string.look_stick_sensitivity_subtitle),
+                                value = config.lookStickSensitivityY,
+                                valueRange = 0.1f..5.0f,
+                                valueText = multiplierText(config.lookStickSensitivityY, locale),
+                                onValueChange = { config = config.copy(lookStickSensitivityY = it) },
                             )
                         }
 

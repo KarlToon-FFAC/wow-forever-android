@@ -969,9 +969,6 @@ public class InputControlsView extends View {
         return shooterModeConfig != null ? shooterModeConfig.getMovementStickSensitivity() : 1.0f;
     }
 
-    private float getLookStickSensitivity() {
-        return shooterModeConfig != null ? shooterModeConfig.getLookStickSensitivity() : 1.0f;
-    }
 
     private boolean isMovementFloatingJoystickBehavior() {
         return shooterModeConfig != null &&
@@ -1206,11 +1203,13 @@ public class InputControlsView extends View {
         Binding[] bindings = getRightJoystickBindings();
 
         float deadzone = getLookJoystickDeadzone();
-        float sensitivity = getLookStickSensitivity();
+        float sensitivityX = shooterModeConfig == null ? 1.0f : shooterModeConfig.getLookStickSensitivityX();
+        float sensitivityY = shooterModeConfig == null ? 1.0f : shooterModeConfig.getLookStickSensitivityY();
 
         for (int i = 0; i < 4; i++) {
-            float value = (i == 1 || i == 3) ? deltaX : deltaY;
-            value = getStickOutputValue(value, deadzone, sensitivity);
+            boolean horizontal = i == 1 || i == 3;
+            float value = getStickOutputValue(horizontal ? deltaX : deltaY, deadzone,
+                    horizontal ? sensitivityX : sensitivityY);
             handleInputEvent(bindings[i], true, value);
             rightJoystickStates[i] = true;
         }

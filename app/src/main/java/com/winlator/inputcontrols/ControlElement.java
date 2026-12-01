@@ -104,6 +104,15 @@ public class ControlElement {
     private byte iconId;
     private boolean showIconLabel;
     private float touchpadSensitivity = 1.0f;
+    private float stickSensitivityX = 1.0f, stickSensitivityY = 1.0f;
+
+    public float getStickSensitivityX() { return stickSensitivityX; }
+    public float getStickSensitivityY() { return stickSensitivityY; }
+
+    public void setStickSensitivity(float horizontal, float vertical) {
+        stickSensitivityX = Float.isNaN(horizontal) ? 1.0f : Mathf.clamp(horizontal, 0.1f, 5.0f);
+        stickSensitivityY = Float.isNaN(vertical) ? 1.0f : Mathf.clamp(vertical, 0.1f, 5.0f);
+    }
     public boolean getShowIconLabel() { return showIconLabel; }
     public void setShowIconLabel(boolean value) { showIconLabel = value; }
     public float getTouchpadSensitivity() { return touchpadSensitivity; }
@@ -1266,6 +1275,10 @@ public class ControlElement {
             elementJSONObject.put("iconId", iconId);
             if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
             if (showIconLabel) elementJSONObject.put("showIconLabel", true);
+            if (type == Type.STICK) {
+                elementJSONObject.put("stickSensitivityX", (double) stickSensitivityX);
+                elementJSONObject.put("stickSensitivityY", (double) stickSensitivityY);
+            }
             if (type == Type.NOTEBOOK_TOUCHPAD) elementJSONObject.put("touchpadSensitivity", touchpadSensitivity);
             if (!RadialMenu.DEFAULT_ID.equals(radialMenuId)) elementJSONObject.put("radialMenuId", radialMenuId);
 
@@ -1472,12 +1485,15 @@ public class ControlElement {
                 }
 
                 for (byte i = 0; i < 4; i++) {
-                    float value = i == 1 || i == 3 ? deltaX : deltaY;
+                    boolean horizontal = i == 1 || i == 3;
+                    float value = horizontal ? deltaX : deltaY;
+                    float sensitivity = horizontal ? stickSensitivityX : stickSensitivityY;
                     BindingCombo bindingCombo = getBindingComboAt(i);
                     Binding binding = bindingCombo.getPrimaryBinding();
                     Binding gamepadAxisBinding = findGamepadAxisBinding(bindingCombo);
                     if (gamepadAxisBinding != Binding.NONE && !bindingCombo.isSequence()) {
                         value = Mathf.clamp(Math.max(0, Math.abs(value) - 0.01f) * Mathf.sign(value) * STICK_SENSITIVITY, -1, 1);
+                        value = Mathf.clamp(value * sensitivity, -1, 1);
                         inputControlsView.handleInputEvent(gamepadAxisBinding, true, value);
                         gamepadAxisActive[i] = value != 0;
                         boolean nextState = states[i];
@@ -1491,6 +1507,7 @@ public class ControlElement {
                         this.states[i] = bindingCombo.isSingleBinding() || nextState;
                     }
                     else {
+                        if (binding.isMouseMove()) value *= sensitivity;
                         boolean state = binding.isMouseMove() ? (states[i] || states[(i+2)%4]) : states[i];
                         if (binding.isMouseMove() || this.states[i] != state) {
                             handleBindingInputEvent(i, state, value);

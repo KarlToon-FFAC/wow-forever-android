@@ -427,6 +427,10 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 element.setIconId(elementJSONObject.getInt("iconId"));
                 element.setWowIconKey(elementJSONObject.optString("wowIconKey", ""));
                 element.setShowIconLabel(elementJSONObject.optBoolean("showIconLabel", false));
+                if (element.getType() == ControlElement.Type.STICK) {
+                    element.setStickSensitivity((float) elementJSONObject.optDouble("stickSensitivityX", 1.0),
+                            (float) elementJSONObject.optDouble("stickSensitivityY", 1.0));
+                }
                 element.setTouchpadSensitivity((float)elementJSONObject.optDouble("touchpadSensitivity", 1.0));
                 element.setRadialMenuId(elementJSONObject.optString("radialMenuId", RadialMenu.DEFAULT_ID));
                 if (elementJSONObject.has("range")) element.setRange(ControlElement.Range.valueOf(elementJSONObject.getString("range")));
