@@ -2898,6 +2898,7 @@ fun XServerScreen(
     if (showShooterModeDialog) {
         app.gamenative.ui.component.dialog.ShooterModeSettingsDialog(
             shooterConfig = currentShooterConfig,
+            defaultShowRuntimeToggle = container.id != CONTAINER_ID,
             defaultJoystickOpacity = PrefManager.getFloat(
                 "controls_opacity",
                 InputControlsView.DEFAULT_OVERLAY_OPACITY,

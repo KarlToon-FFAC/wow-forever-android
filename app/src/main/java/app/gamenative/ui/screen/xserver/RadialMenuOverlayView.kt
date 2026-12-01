@@ -149,13 +149,13 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             drawSlotLabel(canvas, slots[index], index, sweep, clampedCenterX, clampedCenterY, active)
         }
 
-        fillPaint.color = scaledAlphaColor(primaryColor, 0.18f)
+        fillPaint.color = Color.argb(244, 21, 26, 34)
         canvas.drawCircle(clampedCenterX, clampedCenterY, innerRadiusPx, fillPaint)
         strokePaint.color = scaledAlphaColor(primaryColor, 1.15f)
         strokePaint.strokeWidth = 1.4f * density
         canvas.drawCircle(clampedCenterX, clampedCenterY, innerRadiusPx, strokePaint)
 
-        textPaint.color = readableTextColor(primaryColor)
+        textPaint.color = Color.WHITE
         textPaint.textSize = min(textSizePx * 1.05f, innerRadiusPx * 0.42f)
         textPaint.isFakeBoldText = true
         canvas.drawText(centerLabel, clampedCenterX, centeredTextBaseline(clampedCenterY, textPaint), textPaint)
@@ -186,9 +186,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
 
     private fun drawSlicePath(canvas: Canvas, active: Boolean) {
         fillPaint.color = if (active) {
-            scaledAlphaColor(secondaryColor, 1.15f)
+            Color.argb(248, Color.red(secondaryColor), Color.green(secondaryColor), Color.blue(secondaryColor))
         } else {
-            scaledAlphaColor(primaryColor, 0.22f)
+            Color.argb(236, 26, 32, 42)
         }
         canvas.drawPath(slicePath, fillPaint)
 
@@ -213,7 +213,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         val angleRad = Math.toRadians((-90.0 + index * sweep).toDouble())
         val textX = centerX + cos(angleRad).toFloat() * textRadiusPx
         val textY = centerY + sin(angleRad).toFloat() * textRadiusPx
-        textPaint.color = readableTextColor(primaryColor)
+        textPaint.color = if (active && Color.luminance(secondaryColor) > 0.45f) Color.BLACK else Color.WHITE
         textPaint.textSize = textSizePx
         textPaint.isFakeBoldText = active
         val sliceWidth = 2f * textRadiusPx * sin(Math.toRadians((sweep * 0.5f).toDouble())).toFloat()
@@ -286,7 +286,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
 
     private fun drawDirectional(canvas: Canvas, slots: List<RadialMenu.Slot>) {
         val radius = displayRadius(RadialMenu.Style.DIRECTIONAL)
-        fillPaint.color = Color.argb(190, 24, 24, 24)
+        fillPaint.color = Color.argb(236, 26, 32, 42)
         canvas.drawCircle(centerX, centerY, radius, fillPaint)
         val sweep = 360f / slots.size
         val iconRadius = radius * .66f

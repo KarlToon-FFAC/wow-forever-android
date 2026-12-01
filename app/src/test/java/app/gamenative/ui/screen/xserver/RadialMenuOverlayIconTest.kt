@@ -17,6 +17,25 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RadialMenuOverlayIconTest {
     @Test
+    fun openWheelKeepsItsBackdropOpaqueEvenWithFaintControls() {
+        val view = RadialMenuOverlayView(ApplicationProvider.getApplicationContext<Context>())
+        val size = (view.radiusPx * 3).toInt()
+        val center = size / 2f
+        view.layout(0, 0, size, size)
+        view.setControlsStyle(0x08ffffff, 0x080277bd)
+        val menu = RadialMenu().apply {
+            addSlot(RadialMenu.Slot("Map", Binding.KEY_M))
+            addSlot(RadialMenu.Slot("Bag", Binding.KEY_B))
+        }
+        view.show(menu, center, center)
+        val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(image))
+        val sample = image.getPixel(center.toInt(), (center - view.radiusPx * .85f).toInt())
+        assertTrue(android.graphics.Color.alpha(sample) >= 230)
+        assertTrue(android.graphics.Color.red(sample) < 60)
+    }
+
+    @Test
     fun allMenuStylesRenderTheSelectedIconAndRestoreTextWhenCleared() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val overlay = RadialMenuOverlayView(context)

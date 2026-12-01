@@ -42,6 +42,7 @@ import kotlin.math.roundToInt
 fun ShooterModeSettingsDialog(
     shooterConfig: ShooterModeConfig,
     defaultJoystickOpacity: Float,
+    defaultShowRuntimeToggle: Boolean,
     onDismiss: () -> Unit,
     onSave: (ShooterModeConfig) -> Unit,
 ) {
@@ -74,7 +75,7 @@ fun ShooterModeSettingsDialog(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { config = ShooterModeConfig() }) {
+                        IconButton(onClick = { config = ShooterModeConfig(showRuntimeToggle = defaultShowRuntimeToggle) }) {
                             Icon(
                                 Icons.Default.Refresh,
                                 contentDescription = stringResource(R.string.reset_shooter_settings),

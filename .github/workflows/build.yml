@@ -69,7 +69,12 @@ jobs:
       - name: Unit tests
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon -PportraitVersionCode="$PORTRAIT_CODE" :app:testModernDebugUnitTest :app:assembleModernDebug
+          build=(./gradlew --no-daemon -PportraitVersionCode="$PORTRAIT_CODE" :app:testModernDebugUnitTest :app:assembleModernDebug)
+          if ! "${build[@]}"; then
+            # Robolectric downloads Android SDK jars separately from Gradle dependency resolution.
+            grep -Rql --include='*.xml' 'MavenArtifactFetcher' app/build/test-results/ || exit 1
+            JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2" "${build[@]}"
+          fi
 
       - name: Verify APK and publish portrait release
         env:
