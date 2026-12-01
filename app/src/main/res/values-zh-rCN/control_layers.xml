@@ -27,4 +27,10 @@
     <string name="wow_icon_no_matches">没有匹配的图标</string>
     <string name="wow_icon_clear">使用按键文字</string>
     <string name="notebook_touchpad">笔记本触摸板</string>
+    <string name="portrait_restore_screen">还原屏幕</string>
+    <string name="game_ime_hint">使用手机输入法输入</string>
+    <string name="game_ime_insert">输入到游戏</string>
+    <string name="game_ime_failed">请先点开游戏聊天框，再试一次。</string>
+    <string name="stick_haptics">移动摇杆方向振动</string>
+    <string name="stick_haptics_description">切换方向时轻振，正前方稍强，持续推动时保持安静。</string>
 </resources>

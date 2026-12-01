@@ -851,7 +851,10 @@ fun QuickMenu(
                                                     else null,
                                                 )
                                             }
-                                            container?.let { VolumeModeShiftToggle(it) }
+                                            container?.let {
+                                                VolumeModeShiftToggle(it)
+                                                MovementHapticsToggle(it)
+                                            }
                                         }
                                     }
 
@@ -1955,6 +1958,23 @@ private fun QuickMenuAdjustmentButton(
             color = if (isAdjustmentLocked) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun MovementHapticsToggle(container: Container) {
+    var enabled by remember(container) { mutableStateOf(container.isStickHapticsEnabled) }
+    QuickMenuToggleRow(
+        title = stringResource(R.string.stick_haptics),
+        subtitle = stringResource(R.string.stick_haptics_description),
+        enabled = enabled,
+        accentColor = PluviaTheme.colors.accentPurple,
+        onToggle = {
+            enabled = !enabled
+            container.isStickHapticsEnabled = enabled
+            PluviaApp.inputControlsView?.setStickHapticsEnabled(enabled)
+            container.saveData()
+        },
+    )
 }
 
 @Composable

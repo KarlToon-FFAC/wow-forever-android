@@ -60,6 +60,7 @@ public class InputControlsView extends View {
     private static final int SEQUENCE_PRESS_MS = 80;
     private boolean editMode = false;
     private ControlLayer editorLayer = ControlLayer.BASE;
+    private final StickDirectionHaptics stickHaptics = new StickDirectionHaptics(this);
     private final MomentaryControlLayers modeLayers = new MomentaryControlLayers();
     private final SparseArray<ControlElement> modePointers = new SparseArray<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -87,6 +88,10 @@ public class InputControlsView extends View {
     private final PointF mouseMoveOffset = new PointF();
     private boolean showTouchscreenControls = true;
     private boolean separateGameSurface;
+
+    public void setStickHapticsEnabled(boolean value) { stickHaptics.setEnabled(value); }
+    public void movementStickMoved(int pointer, float x, float y) { stickHaptics.move(pointer, x, y); }
+    public void movementStickReleased(int pointer) { stickHaptics.release(pointer); }
 
     public void setSeparateGameSurface(boolean separate) {
         separateGameSurface = separate;
@@ -980,6 +985,7 @@ public class InputControlsView extends View {
                     handleInputEvent(bindings[i], false);
                 }
             }
+            stickHaptics.release(joystickPointerId);
             joystickPointerId = -1;
             Arrays.fill(joystickStates, false);
             releaseShooterSprint();
@@ -1242,6 +1248,7 @@ public class InputControlsView extends View {
 
         float deltaX = Mathf.clamp(localX / radius, -1, 1);
         float deltaY = Mathf.clamp(localY / radius, -1, 1);
+        stickHaptics.move(joystickPointerId, deltaX, deltaY);
 
         Binding[] bindings = getJoystickBindings(movementType);
 

@@ -264,9 +264,7 @@ private class HybridInputLayout(
     }
 
     private fun toggleKeyboard() {
-        val shouldShow = keyboardView.visibility != View.VISIBLE
-        keyboardView.visibility = if (shouldShow) View.VISIBLE else View.GONE
-        post { updateToggleButtonPosition() }
+        app.gamenative.PluviaApp.imeInputReceiver?.showKeyboard()
     }
     private fun updateToggleButtonPosition() {
         keyboardToggleButton.translationY = if (keyboardView.visibility == View.VISIBLE) {

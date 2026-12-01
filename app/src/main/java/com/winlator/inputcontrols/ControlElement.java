@@ -1433,6 +1433,10 @@ public class ControlElement {
                 currentPosition.y = boundingBox.top + deltaY * radius + radius;
                 final boolean[] states = {deltaY <= -STICK_DEAD_ZONE, deltaX >= STICK_DEAD_ZONE, deltaY >= STICK_DEAD_ZONE, deltaX <= -STICK_DEAD_ZONE};
                 if (handleRadialMenuDirectionalMove(pointerId, states, x, y)) return true;
+                BindingCombo forward = getBindingComboAt(0);
+                if (forward.contains(Binding.GAMEPAD_LEFT_THUMB_UP) || forward.contains(Binding.KEY_W) || forward.contains(Binding.KEY_UP)) {
+                    inputControlsView.movementStickMoved(pointerId, deltaX, deltaY);
+                }
 
                 for (byte i = 0; i < 4; i++) {
                     float value = i == 1 || i == 3 ? deltaX : deltaY;
@@ -1566,6 +1570,7 @@ public class ControlElement {
     }
 
     public boolean handleTouchUp(int pointerId) {
+        if (type == Type.STICK && pointerId == currentPointerId) inputControlsView.movementStickReleased(pointerId);
         if (type == Type.NOTEBOOK_TOUCHPAD) return notebook().up(pointerId);
         if (pointerId == currentPointerId) {
             if (radialMenuTouchActive) {
@@ -1650,6 +1655,7 @@ public class ControlElement {
     }
 
     public boolean cancelTouch() {
+        if (type == Type.STICK) inputControlsView.movementStickReleased(currentPointerId);
         if (type == Type.NOTEBOOK_TOUCHPAD) return notebook != null && notebook.cancel();
         if (currentPointerId == -1) return false;
 

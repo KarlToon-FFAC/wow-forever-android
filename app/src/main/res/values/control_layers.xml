@@ -27,4 +27,10 @@
     <string name="wow_icon_no_matches">No matching icons</string>
     <string name="wow_icon_clear">Use button label</string>
     <string name="notebook_touchpad">Notebook touchpad</string>
+    <string name="portrait_restore_screen">Restore view</string>
+    <string name="game_ime_hint">Type with your phone keyboard</string>
+    <string name="game_ime_insert">Insert into game</string>
+    <string name="game_ime_failed">Tap the game chat box, then try again.</string>
+    <string name="stick_haptics">Movement stick haptics</string>
+    <string name="stick_haptics_description">A light tick when movement direction changes, with a stronger tick for forward.</string>
 </resources>

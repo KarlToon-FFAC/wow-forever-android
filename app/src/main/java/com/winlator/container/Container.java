@@ -1119,6 +1119,9 @@ public class Container {
     }
 
     // Shooter mode
+    public boolean isStickHapticsEnabled() { return Boolean.parseBoolean(getExtra("stickDirectionHaptics", "false")); }
+    public void setStickHapticsEnabled(boolean enabled) { putExtra("stickDirectionHaptics", Boolean.toString(enabled)); }
+
     public boolean isVolumeModeShiftEnabled() {
         return Boolean.parseBoolean(getExtra("volumeModeShiftEnabled", "false"));
     }

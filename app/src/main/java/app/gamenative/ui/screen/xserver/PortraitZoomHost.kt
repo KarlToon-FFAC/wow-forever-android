@@ -1,7 +1,14 @@
 package app.gamenative.ui.screen.xserver
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.view.Gravity
 import android.view.MotionEvent
+import android.widget.Button
+import app.gamenative.R
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import android.widget.FrameLayout
 import kotlin.math.hypot
 
@@ -13,7 +20,34 @@ internal class PortraitZoomHost(context: Context, val widePan: Boolean = false) 
     private var lastFocusX = 0f
     private var lastFocusY = 0f
 
+    private val resetButton = Button(context).apply {
+        setText(R.string.portrait_restore_screen)
+        isAllCaps = false
+        textSize = 13f
+        setTextColor(Color.WHITE)
+        backgroundTintList = ColorStateList.valueOf(Color.argb(215, 32, 37, 46))
+        visibility = GONE
+        setOnClickListener { resetViewport(width = this@PortraitZoomHost.width) }
+    }
+
     init { addView(content) }
+
+    fun attachResetButton(panel: FrameLayout) {
+        val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        params.bottomMargin = (4 * resources.displayMetrics.density).roundToInt()
+        panel.addView(resetButton, params)
+    }
+
+    private fun initialX(width: Int) = if (widePan) (width - content.measuredWidth) * .5f else 0f
+
+    private fun resetViewport(width: Int) {
+        content.scaleX = 1f
+        content.scaleY = 1f
+        content.translationX = initialX(width)
+        content.translationY = 0f
+        lastSpan = 0f
+        resetButton.visibility = GONE
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -67,14 +101,13 @@ internal class PortraitZoomHost(context: Context, val widePan: Boolean = false) 
         content.translationY = (y - (oldY - content.translationY) * factor).coerceIn(minOf(0f, height - content.height * scale), 0f)
         content.scaleX = scale
         content.scaleY = scale
+        val changed = abs(scale - 1f) > .001f || abs(content.translationX - initialX(width)) > .5f ||
+            abs(content.translationY) > .5f
+        resetButton.visibility = if (changed) VISIBLE else GONE
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        content.scaleX = 1f
-        content.scaleY = 1f
-        content.translationX = if (widePan) (w - content.measuredWidth) * .5f else 0f
-        content.translationY = 0f
-        lastSpan = 0f
+        resetViewport(w)
     }
 }

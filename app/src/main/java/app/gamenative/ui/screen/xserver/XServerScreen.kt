@@ -427,9 +427,6 @@ fun XServerScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val imm = remember(context) {
-        context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-    }
 
     // PluviaApp.events.emit(AndroidEvent.SetAppBarVisibility(false))
     PluviaApp.events.emit(AndroidEvent.SetSystemUIVisibility(false))
@@ -769,11 +766,10 @@ fun XServerScreen(
         val maxY = (host.height - hud.height).coerceAtLeast(0).toFloat()
         val margin = 12 * context.resources.displayMetrics.density
         val portrait = container.isPortraitMode
-        val savedX = if (portrait) PrefManager.getFloat("portrait_hud_x", -1f) else PrefManager.performanceHudXFraction
-        val savedY = if (portrait) PrefManager.getFloat("portrait_hud_y", -1f) else PrefManager.performanceHudYFraction
+        val savedX = if (portrait) PrefManager.getFloat("portrait_hud_bar_x", 0f) else PrefManager.performanceHudXFraction
+        val savedY = if (portrait) PrefManager.getFloat("portrait_hud_bar_y", 0f) else PrefManager.performanceHudYFraction
         hud.x = when {
             savedX in 0f..1f -> maxX * savedX
-            portrait -> maxX / 2f
             else -> margin.coerceAtMost(maxX)
         }
         hud.y = if (savedY in 0f..1f) maxY * savedY else margin.coerceAtMost(maxY)
@@ -796,8 +792,8 @@ fun XServerScreen(
             val x = if (maxX > 0f) hud.x / maxX else 0f
             val y = if (maxY > 0f) hud.y / maxY else 0f
             if (container.isPortraitMode) {
-                PrefManager.setFloat("portrait_hud_x", x)
-                PrefManager.setFloat("portrait_hud_y", y)
+                PrefManager.setFloat("portrait_hud_bar_x", x)
+                PrefManager.setFloat("portrait_hud_bar_y", y)
             } else {
                 PrefManager.performanceHudXFraction = x
                 PrefManager.performanceHudYFraction = y
@@ -818,7 +814,8 @@ fun XServerScreen(
         val hud = performanceHudView ?: return
         val compactMode = !hud.isCompactMode()
         hud.setCompactMode(compactMode)
-        PrefManager.performanceHudCompactMode = compactMode
+        if (container.isPortraitMode) PrefManager.portraitHudCompactMode = compactMode
+        else PrefManager.performanceHudCompactMode = compactMode
         hud.post {
             if (performanceHudView === hud && !isDraggingPerformanceHud) {
                 restorePerformanceHudPosition()
@@ -850,7 +847,7 @@ fun XServerScreen(
                 }
             },
             initialConfig = performanceHudConfig,
-            initialCompactMode = PrefManager.performanceHudCompactMode,
+            initialCompactMode = if (container.isPortraitMode) PrefManager.portraitHudCompactMode else PrefManager.performanceHudCompactMode,
         )
         val layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1184,7 +1181,7 @@ fun XServerScreen(
         anchor.post {
             if (anchor.windowToken != null) {
                 val show = {
-                    imeInputReceiver?.showKeyboard() ?: imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                    imeInputReceiver?.showKeyboard()
                 }
                 if (Build.VERSION.SDK_INT > 29) {
                     anchor.postDelayed({ show() }, 500)  // Pixel/Android-12+ quirk
@@ -1513,6 +1510,7 @@ fun XServerScreen(
             removePerformanceHud()
             performanceHudHost = null
             imeInputReceiver?.hideKeyboard()
+            if (PluviaApp.imeInputReceiver === imeInputReceiver) PluviaApp.imeInputReceiver = null
             imeInputReceiver = null
             if (!PluviaApp.keepAlive) {
                 PluviaApp.clearActiveSuspendState()
@@ -1976,7 +1974,6 @@ fun XServerScreen(
                     anchor.post {
                         if (anchor.windowToken == null) return@post
                         imeInputReceiver?.showKeyboard()
-                            ?: imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
                     }
                 }
 
@@ -2012,6 +2009,13 @@ fun XServerScreen(
                 val imeReceiver = app.gamenative.externaldisplay.IMEInputReceiver(
                     context = context,
                     displayContext = imeDisplayContext,
+                    gameInput = if (container.executablePath.endsWith("Wow-ARM64.exe", ignoreCase = true)) {
+                        app.gamenative.externaldisplay.GameTextInput(context, container, scope) {
+                            val env = PluviaApp.xEnvironment
+                            env?.getComponent(BionicProgramLauncherComponent::class.java)
+                                ?: env?.getComponent(GlibcProgramLauncherComponent::class.java)
+                        }
+                    } else null,
                     xServer = getxServer(),
                 ).apply {
                     layoutParams = android.widget.FrameLayout.LayoutParams(
@@ -2335,6 +2339,7 @@ fun XServerScreen(
                 )
             }
             frameLayout.addView(gameHost)
+            (gameHost as? PortraitZoomHost)?.attachResetButton(frameLayout)
             val gameContent = (gameHost as? PortraitZoomHost)?.content ?: gameHost
             gameContent.addView(xServerView as View)
             (mainRoot.tag as? XServerViewReleaseBinding)?.let { binding ->
@@ -2389,6 +2394,7 @@ fun XServerScreen(
                 setTouchpadView(PluviaApp.touchpadView)
                 setSeparateGameSurface(isPortrait)
                 setVolumeModeShiftEnabled(container.isVolumeModeShiftEnabled)
+                setStickHapticsEnabled(container.isStickHapticsEnabled)
                 setGyroSettings(GyroSettings.fromContainer(container))
                 setGyroOverlaySuppressed(gyroOverlaySuppressed)
 

@@ -319,6 +319,10 @@ object PrefManager {
         }
 
     private val PERFORMANCE_HUD_COMPACT_MODE = booleanPreferencesKey("performance_hud_compact_mode")
+    var portraitHudCompactMode: Boolean
+        get() = getBoolean("portrait_hud_horizontal", true)
+        set(value) { setPref(booleanPreferencesKey("portrait_hud_horizontal"), value) }
+
     var performanceHudCompactMode: Boolean
         get() = getPref(PERFORMANCE_HUD_COMPACT_MODE, false)
         set(value) {

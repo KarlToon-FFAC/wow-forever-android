@@ -18,4 +18,7 @@ mkdir -p "$(dirname -- "$output")"
 "$compiler" -municode -mwindows -static -s -Wl,--no-insert-timestamp -Wl,--build-id=none \
     "$build_dir/bridge.o" "$build_dir/protocol.o" "$build_dir/device_id.o" \
     -lws2_32 -lcrypt32 -ladvapi32 -liphlpapi -luser32 -o "$output"
+"$compiler" -std=c11 -Os -Wall -Wextra -Werror -municode -mwindows -static -s \
+    -Wl,--no-insert-timestamp -Wl,--build-id=none "$bridge_dir/ime-text.c" -luser32 \
+    -o "$(dirname "$output")/wow-ime.exe"
 printf 'Built %s\n' "$output"

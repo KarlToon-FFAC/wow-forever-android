@@ -18,10 +18,11 @@ import timber.log.Timber
  * 
  * This is needed when the system keyboard is pinned to the external display
  */
-class IMEInputReceiver(
+class IMEInputReceiver internal constructor(
     context: Context,
     private val xServer: XServer,
     private val displayContext: Context = context,
+    private val gameInput: GameTextInput? = null,
 ) : FrameLayout(context) {
 
     val screenWidth: Int get() = xServer.screenInfo.width.toInt()
@@ -221,6 +222,7 @@ class IMEInputReceiver(
     }
 
     fun showKeyboard() {
+        gameInput?.let { it.show(); return }
         post {
             imeSessionActive = true
             isFocusable = true
@@ -233,6 +235,7 @@ class IMEInputReceiver(
     }
 
     fun hideKeyboard() {
+        gameInput?.let { it.hide(); return }
         post {
             val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.hideSoftInputFromWindow(windowToken, 0)

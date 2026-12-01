@@ -503,7 +503,8 @@ class PerformanceHudView(
                     }
                 },
             )
-            compactContainer.addView(visibleMetric.metric.compactContainer)
+            compactContainer.addView(visibleMetric.metric.compactContainer,
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 

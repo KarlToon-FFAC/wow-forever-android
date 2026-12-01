@@ -105,9 +105,7 @@ class SwapInputOverlayView(
     }
 
     private fun toggleKeyboard() {
-        if (mode != ExternalDisplayInputController.Mode.HYBRID) return
-        keyboardView.visibility = if (keyboardView.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        post { updateToggleButtonPosition() }
+        app.gamenative.PluviaApp.imeInputReceiver?.showKeyboard()
     }
 
     private fun updateToggleButtonPosition() {
