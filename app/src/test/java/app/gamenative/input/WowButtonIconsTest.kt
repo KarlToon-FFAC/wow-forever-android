@@ -30,6 +30,33 @@ class WowButtonIconsTest {
     }
 
     @Test
+    fun allPlayableRacesAndBothSkyborneFactionsHaveTheirFourTraits() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val icons = WowButtonIcons.entries(context).values.toList()
+        val traits = searchWowIcons(icons, "种族特长", 2)
+        assertEquals(37, traits.size)
+        val examples = mapOf(
+            "人类" to "感知", "矮人" to "石像形态", "暗夜精灵" to "影遁", "侏儒" to "逃命专家",
+            "兽人" to "粉碎诅咒", "亡灵" to "食尸", "牛头人" to "战争践踏", "巨魔" to "极速再生",
+            "高阶会天裔" to "阅读魔网", "塑风者天裔" to "天穹视界",
+        )
+        for ((race, ability) in examples) {
+            val found = searchWowIcons(icons, "$race 种族特长", 2)
+            assertEquals(race, 4, found.size)
+            assertTrue(race, found.any { it.chinese == ability })
+        }
+        for ((query, texture) in mapOf(
+            "光芒勇士 职业天赋" to "ability_paladin_enlightenedjudgements",
+            "低吼 宠物技能" to "ability_physical_taunt",
+            "试剂机器人 工程学" to "inv_misc_enggizmos_13",
+            "钓鱼 常用操作" to "trade_fishing",
+        )) {
+            val icon = searchWowIcons(icons, query, 2).first { it.texture == texture }
+            assertNotNull(WowButtonIcons.bitmap(context, icon.key))
+        }
+    }
+
+    @Test
     fun searchByLocalizedSkillNameClassAndTextureKey() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val icon = WowButtonIcons.entries(context).getValue("spell_holy_sealofmight")

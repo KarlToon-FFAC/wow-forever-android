@@ -26,7 +26,7 @@ final class ShooterQuadrantInput {
         final float startX, startY;
         final long time;
         float lastX, lastY;
-        boolean dragged, ownsStick;
+        boolean dragged, ownsStick, allowTap;
         Binding pressed = Binding.NONE;
         Contact(ShooterQuadrant config, float x, float y, long time) {
             this.config = config;
@@ -54,8 +54,14 @@ final class ShooterQuadrantInput {
         canvas.drawLine(width * .5f, 0, width * .5f, height, grid);
     }
 
-    void down(int id, float x, float y, long time, ShooterQuadrant config) {
-        contacts.put(id, new Contact(config, x, y, time));
+    void down(int id, float x, float y, long time, ShooterQuadrant config, boolean allowTap) {
+        Contact c = new Contact(config, x, y, time);
+        c.allowTap = allowTap;
+        contacts.put(id, c);
+    }
+
+    void suppressPendingTaps() {
+        for (int i = 0; i < contacts.size(); i++) contacts.valueAt(i).allowTap = false;
     }
 
     boolean tracks(int id) { return contacts.get(id) != null; }
@@ -103,7 +109,7 @@ final class ShooterQuadrantInput {
             else view.releaseShooterJoystick();
         }
         if (c.pressed != Binding.NONE) release(c.pressed);
-        if (!canceled && !c.dragged && time >= c.time && time - c.time <= 250) {
+        if (!canceled && c.allowTap && !c.dragged && time >= c.time && time - c.time <= 250) {
             Binding tap = Binding.fromString(c.config.getTap());
             if (tap != Binding.NONE && !held.containsKey(tap)) {
                 if (mouseButton(tap) != null) {

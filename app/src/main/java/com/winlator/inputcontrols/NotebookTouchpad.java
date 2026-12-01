@@ -112,7 +112,7 @@ final class NotebookTouchpad {
             wheelRemainder -= ticks * scrollStep;
             if (ticks != 0) {
                 wheelDragged = true;
-                view.getTouchpadView().sendSwipeWheelTicks(ticks);
+                view.getTouchpadView().sendWheelTicks(ticks);
             }
             return true;
         }

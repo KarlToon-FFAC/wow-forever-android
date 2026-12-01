@@ -18,7 +18,12 @@ class ShooterZoneTapTest {
     fun shortTapsFireOnReleaseButDraggingAndHoldingDoNot() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val keys = mutableListOf<Pair<Binding, Boolean>>()
+        val axes = mutableListOf<Binding>()
         val view = object : InputControlsView(ctx) {
+            override fun handleInputEvent(binding: Binding, down: Boolean, offset: Float) {
+                if (binding.isGamepad) axes += binding
+                super.handleInputEvent(binding, down, offset)
+            }
             override fun handleInputEvent(binding: Binding, down: Boolean) {
                 if (binding.isKeyboard) keys += binding to down else super.handleInputEvent(binding, down)
             }
@@ -35,7 +40,9 @@ class ShooterZoneTapTest {
         }
         event(MotionEvent.ACTION_DOWN, 450f, 10)
         assertTrue(keys.isEmpty())
+        event(MotionEvent.ACTION_MOVE, 452f, 70)
         event(MotionEvent.ACTION_UP, 450f, 90)
+        assertTrue(axes.isEmpty())
         event(MotionEvent.ACTION_DOWN, 100f, 100)
         event(MotionEvent.ACTION_UP, 100f, 190)
         assertEquals(listOf(Binding.KEY_SPACE to true, Binding.KEY_SPACE to false,
@@ -44,11 +51,24 @@ class ShooterZoneTapTest {
         event(MotionEvent.ACTION_DOWN, 450f, 300)
         event(MotionEvent.ACTION_MOVE, 510f, 310)
         event(MotionEvent.ACTION_UP, 450f, 330)
+        assertTrue(axes.isNotEmpty())
         event(MotionEvent.ACTION_DOWN, 100f, 400)
         event(MotionEvent.ACTION_UP, 100f, 900)
         event(MotionEvent.ACTION_DOWN, 450f, 920)
         event(MotionEvent.ACTION_CANCEL, 450f, 940)
         assertTrue(keys.isEmpty())
+        event(MotionEvent.ACTION_DOWN, 100f, 1000)
+        view.setRadialMenuOpen(true)
+        view.setRadialMenuOpen(false)
+        event(MotionEvent.ACTION_UP, 100f, 1050)
+        view.setRadialMenuOpen(true)
+        event(MotionEvent.ACTION_DOWN, 100f, 1100)
+        view.setRadialMenuOpen(false)
+        event(MotionEvent.ACTION_UP, 100f, 1150)
+        assertTrue(keys.isEmpty())
+        event(MotionEvent.ACTION_DOWN, 100f, 1200)
+        event(MotionEvent.ACTION_UP, 100f, 1250)
+        assertEquals(listOf(Binding.KEY_NUM_LOCK to true, Binding.KEY_NUM_LOCK to false), keys)
     }
 
     @Test

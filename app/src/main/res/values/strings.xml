@@ -704,7 +704,7 @@
     <string name="menu_display_size">Menu size · %1$d%%</string>
     <string name="notebook_pointer_speed">Touchpad pointer sensitivity · %1$.1f×</string>
     <string name="swipe_wheel_reverse">Reverse swipe scrolling</string>
-    <string name="swipe_wheel_reverse_summary">On: swipe down to scroll up. Off: swipe down to scroll down.</string>
+    <string name="swipe_wheel_reverse_summary">Reverse swipe direction for gestures and volume-key scrolling. The touchpad wheel strip always scrolls in the direction you slide.</string>
     <string name="layout_save_as">Save as…</string>
     <string name="layout_select">Choose layout</string>
     <string name="layout_switch_saves">Switching saves your current edits.</string>

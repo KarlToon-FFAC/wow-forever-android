@@ -386,6 +386,7 @@ class RadialMenuCoordinator(
     private fun openAt(point: PointF, menu: RadialMenu, source: Opener): Boolean {
         if (openMenu != null || menu.enabledSlots.isEmpty()) return false
         inputControlsView?.let { overlayView.setControlsStyle(it.primaryColor, it.secondaryColor) }
+        inputControlsView?.setRadialMenuOpen(true)
         openMenu = menu
         opener = source
         touchOrigin.set(point)
@@ -411,6 +412,7 @@ class RadialMenuCoordinator(
         if (openMenu == null) return
         val slot = overlayView.slots.getOrNull(overlayView.selectedIndex())
         overlayView.hide()
+        inputControlsView?.setRadialMenuOpen(false)
         openMenu = null
         activeGrid = null
         opener = null

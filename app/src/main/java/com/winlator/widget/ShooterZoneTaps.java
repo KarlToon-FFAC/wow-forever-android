@@ -3,14 +3,14 @@ package com.winlator.widget;
 import android.util.SparseArray;
 import com.winlator.inputcontrols.Binding;
 
-/** A tap observes an empty-zone contact without delaying its joystick or mouse-look input. */
+/** A bound empty zone remains a tap until motion crosses touch slop. */
 final class ShooterZoneTaps {
     private static final long MAX_TAP_MS = 250;
 
     private static final class Contact {
         final float x, y;
         final long time;
-        final Binding binding;
+        Binding binding;
 
         Contact(float x, float y, long time, Binding binding) {
             this.x = x;
@@ -39,6 +39,11 @@ final class ShooterZoneTaps {
         Contact c = contacts.get(id);
         contacts.remove(id);
         return !canceled && c != null && time >= c.time && time - c.time <= MAX_TAP_MS ? c.binding : Binding.NONE;
+    }
+
+    // Keep the jitter guard alive until drag begins, but never fire this touch on lift.
+    void suppressPendingTaps() {
+        for (int i = 0; i < contacts.size(); i++) contacts.valueAt(i).binding = Binding.NONE;
     }
 
     void clear() { contacts.clear(); }

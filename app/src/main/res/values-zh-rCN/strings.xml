@@ -715,7 +715,7 @@
     <string name="menu_display_size">菜单大小 · %1$d%%</string>
     <string name="notebook_pointer_speed">触摸板指针灵敏度 · %1$.1f×</string>
     <string name="swipe_wheel_reverse">滑动滚轮反向</string>
-    <string name="swipe_wheel_reverse_summary">开启时下滑向上滚，关闭时下滑向下滚。</string>
+    <string name="swipe_wheel_reverse_summary">三指和音量键滚动模式下，开启时下滑向上滚。触摸板侧边滚轮始终上滑向上滚、下滑向下滚。</string>
     <string name="layout_save_as">另存为</string>
     <string name="layout_select">选择布局</string>
     <string name="layout_switch_saves">切换时会保存当前布局的修改</string>

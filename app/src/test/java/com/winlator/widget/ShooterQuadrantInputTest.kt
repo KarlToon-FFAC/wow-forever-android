@@ -32,7 +32,7 @@ class ShooterQuadrantInputTest {
         whenever(view.resources).thenReturn(context.resources)
         whenever(view.touchpadView).thenReturn(pad)
         val router = ShooterQuadrantInput(view)
-        router.down(0, 90f, 10f, 0, ShooterQuadrant("MOUSE_RIGHT_BUTTON", QuadrantDrag.LEFT_DRAG))
+        router.down(0, 90f, 10f, 0, ShooterQuadrant("MOUSE_RIGHT_BUTTON", QuadrantDrag.LEFT_DRAG), true)
         router.move(0, 35f, 80f)
         router.cancel()
         inOrder(pad) {
@@ -41,10 +41,16 @@ class ShooterQuadrantInputTest {
             verify(pad).sendMouseButton(Pointer.Button.BUTTON_LEFT, false)
         }
         verify(pad, never()).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
-        router.down(1, 85f, 12f, 300, ShooterQuadrant.defaults[0])
+        router.down(1, 85f, 12f, 300, ShooterQuadrant.defaults[0], true)
         router.finish(1, 85f, 12f, 390, false)
         verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
         verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, false)
+        router.down(0, 85f, 12f, 400, ShooterQuadrant.defaults[0], true)
+        router.suppressPendingTaps()
+        router.finish(0, 85f, 12f, 450, false)
+        router.down(1, 85f, 12f, 460, ShooterQuadrant.defaults[0], false)
+        router.finish(1, 85f, 12f, 490, false)
+        verify(pad, times(1)).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
         assertFalse(router.active())
     }
 }

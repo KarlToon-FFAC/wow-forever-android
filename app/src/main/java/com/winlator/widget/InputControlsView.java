@@ -128,6 +128,7 @@ public class InputControlsView extends View {
     private final LookThroughPointerState lookThroughPointerState = new LookThroughPointerState();
     private final TouchpadPointerRouter touchpadPointers = new TouchpadPointerRouter();
     private final int lookThroughTouchSlop;
+    private final float radialOpenerSlop;
     private final ShooterQuadrantInput quadrantInput;
     private final ShooterZoneTaps zoneTaps = new ShooterZoneTaps();
     private final Map<Binding, Runnable> zoneTapReleases = new EnumMap<>(Binding.class);
@@ -169,6 +170,10 @@ public class InputControlsView extends View {
     private boolean showKeyboardPressed;
     private RadialMenuListener radialMenuListener;
     private boolean radialMenuTouchActive;
+    private ControlElement radialOpenerButton;
+    private float radialDownX, radialDownY;
+    private boolean radialMenuOpen;
+    private boolean pendingTouchGamepadUpdate;
     private int radialMenuTouchPointerId = MotionEvent.INVALID_POINTER_ID;
 
     public interface RadialMenuListener {
@@ -215,6 +220,7 @@ public class InputControlsView extends View {
             }
         });
         lookThroughTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        radialOpenerSlop = Math.max(2f * lookThroughTouchSlop, 18f * getResources().getDisplayMetrics().density);
         setClickable(true);
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -339,6 +345,7 @@ public class InputControlsView extends View {
         }
         if (menu == null) return false;
         if (!radialMenuTouchActive && menu.handleTouchDown(pointerId, x, y)) {
+            if (radialMenuTouchActive && radialMenuTouchPointerId == pointerId) radialOpenerButton = menu;
             performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         }
         return true;
@@ -956,16 +963,32 @@ public class InputControlsView extends View {
         if (showKeyboardCallback != null) showKeyboardCallback.run();
     }
 
+    public void setRadialMenuOpen(boolean open) {
+        radialMenuOpen = open;
+        if (open) {
+            zoneTaps.suppressPendingTaps();
+            quadrantInput.suppressPendingTaps();
+        }
+    }
+
     public void handleRadialMenuTouchDown(int pointerId, float x, float y, String menuId) {
         if (radialMenuTouchActive || radialMenuListener == null) return;
         if (radialMenuListener.onRadialMenuTouchStart(pointerId, x, y, menuId)) {
             radialMenuTouchActive = true;
             radialMenuTouchPointerId = pointerId;
+            radialDownX = x;
+            radialDownY = y;
         }
     }
 
     public void handleRadialMenuTouchMove(int pointerId, float x, float y) {
         if (radialMenuTouchActive && pointerId == radialMenuTouchPointerId && radialMenuListener != null) {
+            // An edge-clamped wheel can draw a slot underneath the opener. The opener stays neutral.
+            if (radialOpenerButton != null && radialOpenerButton.containsPoint(x, y)
+                    && Math.hypot(x - radialDownX, y - radialDownY) <= radialOpenerSlop) {
+                x = radialDownX;
+                y = radialDownY;
+            }
             radialMenuListener.onRadialMenuTouchMove(pointerId, x, y);
         }
     }
@@ -975,6 +998,7 @@ public class InputControlsView extends View {
         if (radialMenuTouchPointerId != MotionEvent.INVALID_POINTER_ID && pointerId != radialMenuTouchPointerId) return;
         int finishedPointerId = radialMenuTouchPointerId;
         radialMenuTouchActive = false;
+        radialOpenerButton = null;
         radialMenuTouchPointerId = MotionEvent.INVALID_POINTER_ID;
         if (radialMenuListener != null) radialMenuListener.onRadialMenuTouchEnd(finishedPointerId, commit);
     }
@@ -1224,6 +1248,7 @@ public class InputControlsView extends View {
     }
 
     private void commitGamepadState() {
+        pendingTouchGamepadUpdate = false;
         if (xServer == null || profile == null) return;
         WinHandler winHandler = xServer.getWinHandler();
         if (winHandler != null) {
@@ -1587,7 +1612,7 @@ public class InputControlsView extends View {
             if (usesQuadrants()) {
                 if (!overControl) {
                     int index = ShooterQuadrantInput.index(x, y, getWidth(), getHeight());
-                    quadrantInput.down(pointerId, x, y, eventTime, shooterModeConfig.getQuadrants().get(index));
+                    quadrantInput.down(pointerId, x, y, eventTime, shooterModeConfig.getQuadrants().get(index), !radialMenuOpen);
                 }
                 return true;
             }
@@ -1599,6 +1624,7 @@ public class InputControlsView extends View {
             if (handled && !overControl && shooterModeConfig != null) {
                 String name = isLeftSideTouch(x) ? shooterModeConfig.getLeftTapBinding() : shooterModeConfig.getRightTapBinding();
                 zoneTaps.start(pointerId, x, y, eventTime, Binding.fromString(name));
+                if (radialMenuOpen) zoneTaps.suppressPendingTaps();
             }
         }
         return handled;
@@ -1835,6 +1861,8 @@ public class InputControlsView extends View {
                                 for (int h = 0; h < event.getHistorySize(); h++)
                                     zoneTaps.move(pid, event.getHistoricalX(i, h), event.getHistoricalY(i, h), lookThroughTouchSlop);
                                 zoneTaps.move(pid, x, y, lookThroughTouchSlop);
+                                // Within tap slop this contact owns only the tap, even if Android reports MOVE.
+                                if (zoneTaps.tracks(pid)) continue;
                             }
                             if (handleShooterTouchMovePointer(pid, x, y)) continue;
                             // Non-intercepted pointer in shooter mode: try elements with correct ID
@@ -1928,13 +1956,7 @@ public class InputControlsView extends View {
                     break;
             }
 
-            // commit on-screen joystick state
-            WinHandler winHandler = xServer != null ? xServer.getWinHandler() : null;
-            if (winHandler != null) {
-                GamepadState state = profile.getGamepadState();
-                winHandler.sendGamepadState();
-                winHandler.sendVirtualGamepadState(state);
-            }
+            if (pendingTouchGamepadUpdate) commitGamepadState();
         }
         return true;
     }
@@ -2092,6 +2114,7 @@ public class InputControlsView extends View {
 
         if (binding.isGamepad()) {
             if (profile == null) return;
+            pendingTouchGamepadUpdate = true;
             WinHandler winHandler = xServer != null ? xServer.getWinHandler() : null;
             GamepadState state = profile.getGamepadState();
 

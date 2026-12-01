@@ -23,7 +23,11 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class InputControlsViewLayerRoutingTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val autorunKeys = mutableListOf<Boolean>()
     private val view = object : InputControlsView(context) {
+        override fun handleInputEvent(binding: Binding, down: Boolean) {
+            if (binding == Binding.KEY_NUM_LOCK) autorunKeys += down else super.handleInputEvent(binding, down)
+        }
         override fun getSnappingSize() = 10
         override fun isShown() = true
         override fun hasWindowFocus() = true
@@ -224,6 +228,34 @@ class InputControlsViewLayerRoutingTest {
         assertFalse(volume(KeyEvent.ACTION_UP, 3))
         up(1)
         up(0)
+    }
+
+    @Test
+    fun wheelOpenedAfterAnAutorunTapKeepsItsButtonNeutralUntilTheFingerLeavesIt() {
+        element(400, ControlLayer.BASE).apply {
+            radialMenuId = "spells"
+            setBindingAt(0, Binding.OPEN_RADIAL_MENU)
+        }
+        val listener = mockk<InputControlsView.RadialMenuListener>(relaxed = true)
+        every { listener.onRadialMenuTouchStart(any(), any(), any(), "spells") } returns true
+        view.layout(0, 0, 1000, 800)
+        view.setProfile(profile)
+        view.setRadialMenuListener(listener)
+        view.setShooterModeConfig(app.gamenative.data.ShooterModeConfig(leftTapBinding = "KEY_NUM_LOCK", showRuntimeToggle = false))
+        view.setContainerShooterMode(true)
+        down(0, 90f)
+        up(0)
+        assertEquals(listOf(true, false), autorunKeys)
+        down(0, 400f)
+        // Enough travel to leave Android tap slop, but still on the same wheel button.
+        view.handleRadialMenuTouchMove(0, 416f, 100f)
+        verify { listener.onRadialMenuTouchMove(0, 400f, 100f) }
+        verify(exactly = 0) { listener.onRadialMenuTouchMove(0, 416f, 100f) }
+        view.handleRadialMenuTouchMove(0, 510f, 100f)
+        verify { listener.onRadialMenuTouchMove(0, 510f, 100f) }
+        up(0)
+        assertEquals(listOf(true, false), autorunKeys)
+        verify(exactly = 1) { listener.onRadialMenuTouchEnd(0, true) }
     }
 
     @Test
