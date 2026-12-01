@@ -177,7 +177,7 @@ private fun ControlPreviewPill(
             ControlElement.Type.RANGE_BUTTON -> RangeButtonPreview(normalDrawColor, activeDrawColor, active, orientation, segmentCount, strokeScale)
             ControlElement.Type.STICK -> StickPreview(normalDrawColor, activeDrawColor, active, strokeScale)
             ControlElement.Type.MOUSE_WHEEL -> Canvas(Modifier.size(32.dp, 64.dp)) {
-                val color = if (active) activeColor else normalColor
+                val color = if (active) activeDrawColor else normalDrawColor
                 val line = 2.dp.toPx() * strokeScale
                 val radius = size.width * .28f
                 drawRoundRect(color, Offset(line / 2, line / 2), Size(size.width - line, size.height - line),
