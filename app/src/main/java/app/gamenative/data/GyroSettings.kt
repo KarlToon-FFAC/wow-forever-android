@@ -17,6 +17,7 @@ data class GyroSettings(
     val tiltDeadzoneDegrees: Float = DEFAULT_TILT_DEADZONE_DEGREES,
     val invertX: Boolean = false,
     val invertY: Boolean = false,
+    val screenRollSteering: Boolean = false,
 ) {
     fun normalized(): GyroSettings {
         val normalizedMode = mode.takeIf { it in MODE_DISABLED..MODE_MOUSE } ?: MODE_DISABLED
@@ -56,6 +57,7 @@ data class GyroSettings(
         container.putExtra(EXTRA_SMOOTHING, value.smoothingMilliseconds)
         container.putExtra(EXTRA_STICK_ANTI_DEADZONE, value.stickAntiDeadzone)
         container.putExtra(EXTRA_TILT_STEERING, value.tiltSteeringEnabled)
+        container.putExtra(EXTRA_SCREEN_ROLL, value.screenRollSteering)
         container.putExtra(EXTRA_TILT_FULL_SCALE, value.tiltFullScaleDegrees)
         container.putExtra(EXTRA_TILT_DEADZONE, value.tiltDeadzoneDegrees)
         container.putExtra(EXTRA_INVERT_X, value.invertX)
@@ -96,6 +98,7 @@ data class GyroSettings(
         private const val EXTRA_STEADYING = "gyroSteadyingDps"
         private const val EXTRA_SMOOTHING = "gyroSmoothingMs"
         private const val EXTRA_STICK_ANTI_DEADZONE = "gyroStickAntiDeadzone"
+        private const val EXTRA_SCREEN_ROLL = "gyroScreenRollSteering"
         private const val EXTRA_TILT_STEERING = "gyroTiltSteering"
         private const val EXTRA_TILT_FULL_SCALE = "gyroTiltFullScaleDegrees"
         private const val EXTRA_TILT_DEADZONE = "gyroTiltDeadzoneDegrees"
@@ -127,6 +130,7 @@ data class GyroSettings(
                 smoothingMilliseconds = floatExtra(EXTRA_SMOOTHING, 0f),
                 stickAntiDeadzone = floatExtra(EXTRA_STICK_ANTI_DEADZONE, 0f),
                 tiltSteeringEnabled = tiltSteeringEnabled,
+                screenRollSteering = booleanExtra(EXTRA_SCREEN_ROLL, false),
                 tiltFullScaleDegrees = floatExtra(EXTRA_TILT_FULL_SCALE, DEFAULT_TILT_FULL_SCALE_DEGREES),
                 tiltDeadzoneDegrees = floatExtra(EXTRA_TILT_DEADZONE, DEFAULT_TILT_DEADZONE_DEGREES),
                 invertX = booleanExtra(EXTRA_INVERT_X, false),

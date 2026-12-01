@@ -2897,6 +2897,7 @@ fun XServerScreen(
 
     if (showShooterModeDialog) {
         app.gamenative.ui.component.dialog.ShooterModeSettingsDialog(
+            portrait = isPortrait,
             shooterConfig = currentShooterConfig,
             defaultShowRuntimeToggle = container.id != CONTAINER_ID,
             defaultJoystickOpacity = PrefManager.getFloat(
@@ -3057,6 +3058,19 @@ private fun EditModeToolbar(
     onDuplicate: (Int) -> Unit
 ) {
     val controlsView = PluviaApp.inputControlsView
+    var multiSelecting by remember(controlsView) { mutableStateOf(false) }
+    var selectedCount by remember(controlsView) { mutableIntStateOf(0) }
+    var batchDialog by remember(controlsView) { mutableStateOf(false) }
+    DisposableEffect(controlsView) {
+        controlsView?.setSelectionListener { selectedCount = it }
+        onDispose {
+            controlsView?.setSelectionListener(null)
+            controlsView?.setMultiSelecting(false)
+        }
+    }
+    if (batchDialog && multiSelecting && controlsView != null && selectedCount > 0) {
+        BatchButtonAppearanceDialog(controlsView, onClose = { batchDialog = false })
+    }
     var layerPickerOpen by remember { mutableStateOf(false) }
     var previewLayer by remember(controlsView) { mutableStateOf(controlsView?.editorLayer ?: ControlLayer.BASE) }
     var duplicateProfileOpen by remember { mutableStateOf(false) }
@@ -3107,6 +3121,19 @@ private fun EditModeToolbar(
                         )
                     }
                 }
+            }
+
+            TextButton(enabled = controlsView != null, onClick = {
+                multiSelecting = !multiSelecting
+                controlsView?.setMultiSelecting(multiSelecting)
+            }) {
+                Text(stringResource(if (multiSelecting) R.string.batch_done_selecting else R.string.batch_select), color = androidx.compose.ui.graphics.Color.White)
+            }
+            if (multiSelecting) {
+                TextButton(enabled = selectedCount > 0, onClick = { batchDialog = true }) {
+                    Text(stringResource(R.string.batch_edit_count, selectedCount))
+                }
+                return@FlowRow
             }
 
             // Add button

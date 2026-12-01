@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gyro_motion_style">转向方式</string>
+    <string name="gyro_rate_aim">体感瞄准</string>
+    <string name="gyro_screen_roll">歪头转向</string>
+    <string name="gyro_screen_roll_help">启用时的握姿为中位。选择歪头转向后，像转方向盘一样向左或向右歪手机，保持倾斜会持续转动视角，回正即停止。</string>
+    <string name="gyro_roll_sensitivity_help">灵敏度越高，达到右摇杆最大水平输入所需的倾角越小。</string>
+    <string name="gyro_roll_threshold">转向触发阈值</string>
+    <string name="batch_select">多选</string>
+    <string name="batch_done_selecting">结束多选</string>
+    <string name="batch_edit_count">批量编辑（%1$d）</string>
+    <string name="batch_choose_properties">勾选要统一修改的属性。</string>
+    <string name="batch_size_value">大小 · %1$.1f×</string>
+    <string name="batch_inherit_opacity">跟随布局不透明度</string>
+    <string name="batch_apply">应用</string>
+    <string name="batch_shape_circle">圆形</string>
+    <string name="batch_shape_square">正方形</string>
+    <string name="batch_shape_rect">矩形</string>
+    <string name="batch_shape_round_rect">圆角矩形</string>
+    <string name="look_deadzone_x">水平死区</string>
+    <string name="look_deadzone_y">垂直死区</string>
+    <string name="quadrant_mode">下半屏四象限</string>
+    <string name="quadrant_help">四个区域分别设置单击和拖动，作用于控件之间的空白处。</string>
+    <string name="quadrant_guides">显示横纵虚线</string>
+    <string name="quadrant_choose">选择象限</string>
+    <string name="quadrant_i">Ⅰ · 右上</string>
+    <string name="quadrant_ii">Ⅱ · 左上</string>
+    <string name="quadrant_iii">Ⅲ · 左下</string>
+    <string name="quadrant_iv">Ⅳ · 右下</string>
+    <string name="quadrant_tap">单击</string>
+    <string name="quadrant_drag">拖动</string>
+    <string name="quadrant_drag_help">越过起始象限边界后仍继续本次操作。</string>
+    <string name="quadrant_pointer">移动鼠标指针</string>
+    <string name="quadrant_hold">按住指定按键</string>
+</resources>

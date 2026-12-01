@@ -41,6 +41,7 @@ import kotlin.math.roundToInt
 @Composable
 fun ShooterModeSettingsDialog(
     shooterConfig: ShooterModeConfig,
+    portrait: Boolean,
     defaultJoystickOpacity: Float,
     defaultShowRuntimeToggle: Boolean,
     onDismiss: () -> Unit,
@@ -101,7 +102,8 @@ fun ShooterModeSettingsDialog(
                         .verticalScroll(scrollState),
                 ) {
                         val showMouseLookOptions = config.lookType == ShooterModeConfig.LOOK_MOUSE
-                        val showRightStickOptions = config.lookType == ShooterModeConfig.LOOK_GAMEPAD_RIGHT_STICK
+                        val showRightStickOptions = config.lookType == ShooterModeConfig.LOOK_GAMEPAD_RIGHT_STICK ||
+                            (portrait && config.quadrantsEnabled && config.quadrants.any { it.drag == app.gamenative.data.QuadrantDrag.RIGHT_STICK })
                         val showAnalogMovementOptions =
                             config.movementType == ShooterModeConfig.MOVEMENT_GAMEPAD_LEFT_STICK
 
@@ -125,23 +127,37 @@ fun ShooterModeSettingsDialog(
                             onValueChange = { config = config.copy(lookType = it) },
                         )
 
-                        val tapShortcuts = SettingsActionCategory(stringResource(R.string.zone_tap_shortcuts), listOf(
-                            "NONE" to stringResource(R.string.zone_tap_disabled),
-                            "KEY_SPACE" to stringResource(R.string.zone_tap_jump),
-                            "KEY_NUM_LOCK" to stringResource(R.string.zone_tap_run),
-                        ))
-                        BindingActionPicker(
-                            rowLabel = stringResource(R.string.zone_tap_left), currentBinding = config.leftTapBinding,
-                            includeKeyboard = true, includeGamepad = true,
-                            allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
-                            onBindingSelected = { config = config.copy(leftTapBinding = it) },
-                        )
-                        BindingActionPicker(
-                            rowLabel = stringResource(R.string.zone_tap_right), currentBinding = config.rightTapBinding,
-                            includeKeyboard = true, includeGamepad = true,
-                            allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
-                            onBindingSelected = { config = config.copy(rightTapBinding = it) },
-                        )
+                        if (portrait) {
+                            GestureBlock {
+                                SettingsSwitch(colors = settingsTileColorsAlt(),
+                                    title = { Text(stringResource(R.string.quadrant_mode)) },
+                                    subtitle = { Text(stringResource(R.string.quadrant_help)) },
+                                    state = config.quadrantsEnabled,
+                                    onCheckedChange = { config = config.copy(quadrantsEnabled = it) })
+                            }
+                        }
+                        if (portrait && config.quadrantsEnabled) {
+                            QuadrantSettings(config) { config = it }
+                        } else {
+                            val tapShortcuts = SettingsActionCategory(stringResource(R.string.zone_tap_shortcuts), listOf(
+                                "NONE" to stringResource(R.string.zone_tap_disabled),
+                                "KEY_SPACE" to stringResource(R.string.zone_tap_jump),
+                                "KEY_NUM_LOCK" to stringResource(R.string.zone_tap_run),
+                            ))
+                            BindingActionPicker(
+                                rowLabel = stringResource(R.string.zone_tap_left), currentBinding = config.leftTapBinding,
+                                includeKeyboard = true, includeGamepad = true,
+                                allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
+                                onBindingSelected = { config = config.copy(leftTapBinding = it) },
+                            )
+                            BindingActionPicker(
+                                rowLabel = stringResource(R.string.zone_tap_right), currentBinding = config.rightTapBinding,
+                                includeKeyboard = true, includeGamepad = true,
+                                allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
+                                onBindingSelected = { config = config.copy(rightTapBinding = it) },
+                            )
+
+                        }
 
                         SettingsDialogSectionHeader(stringResource(R.string.shooter_section_runtime))
 
@@ -337,12 +353,21 @@ fun ShooterModeSettingsDialog(
                             )
 
                             SliderSettingBlock(
-                                title = stringResource(R.string.look_joystick_deadzone),
+                                title = stringResource(R.string.look_deadzone_x),
                                 subtitle = stringResource(R.string.look_joystick_deadzone_subtitle),
                                 value = config.lookJoystickDeadzone,
                                 valueRange = 0.0f..0.75f,
                                 valueText = percentText(config.lookJoystickDeadzone, locale),
                                 onValueChange = { config = config.copy(lookJoystickDeadzone = it) },
+                            )
+
+                            SliderSettingBlock(
+                                title = stringResource(R.string.look_deadzone_y),
+                                subtitle = stringResource(R.string.look_joystick_deadzone_subtitle),
+                                value = config.lookJoystickDeadzoneY,
+                                valueRange = 0.0f..0.75f,
+                                valueText = percentText(config.lookJoystickDeadzoneY, locale),
+                                onValueChange = { config = config.copy(lookJoystickDeadzoneY = it) },
                             )
 
                             SliderSettingBlock(

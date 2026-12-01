@@ -51,6 +51,7 @@ class GyroSettingsTest {
             lastTarget = GyroSettings.MODE_LEFT_STICK,
             sensitivity = 3f,
             tiltSteeringEnabled = true,
+            screenRollSteering = true,
             tiltFullScaleDegrees = 42f,
             tiltDeadzoneDegrees = 4f,
         )
@@ -60,6 +61,7 @@ class GyroSettingsTest {
 
         assertEquals(3f, restored.sensitivity, 0f)
         assertTrue(restored.tiltSteeringEnabled)
+        assertTrue(restored.screenRollSteering)
         assertEquals(42f, restored.tiltFullScaleDegrees, 0f)
         assertEquals(4f, restored.tiltDeadzoneDegrees, 0f)
     }

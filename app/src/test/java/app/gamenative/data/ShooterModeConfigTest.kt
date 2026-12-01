@@ -8,6 +8,15 @@ import org.junit.Test
 
 class ShooterModeConfigTest {
     @Test
+    fun legacyDeadzoneAppliesToBothAxesUntilChangedSeparately() {
+        val original = ShooterModeConfig.fromJson("""{"lookJoystickDeadzone":0.12}""")
+        assertEquals(.12f, original.lookJoystickDeadzoneY, .0001f)
+        val saved = ShooterModeConfig.fromJson(original.copy(lookJoystickDeadzoneY = .32f).toJson())
+        assertEquals(.12f, saved.lookJoystickDeadzone, .0001f)
+        assertEquals(.32f, saved.lookJoystickDeadzoneY, .0001f)
+    }
+
+    @Test
     fun `invalid json falls back to default config`() {
         assertEquals(ShooterModeConfig(), ShooterModeConfig.fromJson("{not-json"))
     }

@@ -45,6 +45,10 @@ import com.winlator.xserver.XServer;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.function.IntConsumer;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -79,6 +83,9 @@ public class InputControlsView extends View {
     private float offsetX;
     private float offsetY;
     private ControlElement selectedElement;
+    private boolean multiSelecting;
+    private final Set<ControlElement> selectedButtons = new LinkedHashSet<>();
+    private IntConsumer selectionListener;
     private ControlsProfile profile;
     // Retained while the overlay controls are hidden so gyro can keep targeting the active gamepad.
     private ControlsProfile gyroProfile;
@@ -121,6 +128,7 @@ public class InputControlsView extends View {
     private final LookThroughPointerState lookThroughPointerState = new LookThroughPointerState();
     private final TouchpadPointerRouter touchpadPointers = new TouchpadPointerRouter();
     private final int lookThroughTouchSlop;
+    private final ShooterQuadrantInput quadrantInput;
     private final ShooterZoneTaps zoneTaps = new ShooterZoneTaps();
     private final Map<Binding, Runnable> zoneTapReleases = new EnumMap<>(Binding.class);
     // Right dynamic joystick (for gamepad_right_stick look type)
@@ -188,6 +196,7 @@ public class InputControlsView extends View {
     @SuppressLint("ResourceType")
     public InputControlsView(Context context) {
         super(context);
+        quadrantInput = new ShooterQuadrantInput(this);
         gyroController = new GyroController(context, new GyroController.Listener() {
             @Override
             public void onGyroMouseDelta(int x, int y) {
@@ -219,7 +228,10 @@ public class InputControlsView extends View {
     }
 
     public void setEditMode(boolean editMode) {
-        if (this.editMode != editMode) cancelTouchRouting();
+        if (this.editMode != editMode) {
+            cancelTouchRouting();
+            if (!editMode) setMultiSelecting(false);
+        }
         this.editMode = editMode;
         horizontalSnap.clear();
         verticalSnap.clear();
@@ -233,6 +245,7 @@ public class InputControlsView extends View {
 
     public void setEditorLayer(ControlLayer layer) {
         if (layer == null || layer == editorLayer) return;
+        if (multiSelecting) clearButtonSelection();
         editorLayer = layer;
         if (editMode && selectedElement != null && !isInCurrentLayer(selectedElement)) selectElement(null);
         invalidate();
@@ -258,6 +271,7 @@ public class InputControlsView extends View {
         ControlLayer current = modeLayers.active();
         if (profile == null || current == previous) return;
         zoneTaps.clear();
+        quadrantInput.cancel();
         for (ControlElement element : profile.getElements()) {
             if (!isVisibleIn(element, previous) || isVisibleIn(element, current)) continue;
             int pointer = element.getCurrentPointerId();
@@ -363,6 +377,7 @@ public class InputControlsView extends View {
         snappingSize = Math.max(1, w / 100);
         if (profile != null && profile.isElementsLoaded() && oldw > 0 && w != oldw) {
             cancelTouchRouting();
+            if (multiSelecting) clearButtonSelection();
             profile.loadElements(this);
         }
     }
@@ -379,6 +394,7 @@ public class InputControlsView extends View {
 
         readyToDraw = true;
 
+        if (usesQuadrants() && shooterModeConfig.getQuadrantGuides()) quadrantInput.draw(canvas, width, height);
         if (editMode) {
             drawGrid(canvas);
             drawCursor(canvas);
@@ -395,6 +411,12 @@ public class InputControlsView extends View {
             }
         }
 
+        if (editMode && multiSelecting) {
+            paint.setColor(0xff50dfdf);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2f * getResources().getDisplayMetrics().density);
+            for (ControlElement button : selectedButtons) canvas.drawRect(button.getBoundingBox(), paint);
+        }
         if (editMode && selectedElement != null) {
             paint.setColor(0xff50dfdf);
             paint.setStrokeWidth(Math.max(1f, getResources().getDisplayMetrics().density));
@@ -526,6 +548,59 @@ public class InputControlsView extends View {
         else return false;
     }
 
+    public void setSelectionListener(IntConsumer listener) {
+        selectionListener = listener;
+        if (listener != null) listener.accept(selectedButtons.size());
+    }
+
+    public void setMultiSelecting(boolean enable) {
+        if (multiSelecting == enable) return;
+        ControlElement previous = selectedElement;
+        multiSelecting = enable;
+        clearButtonSelection();
+        selectElement(null);
+        if (enable && isBatchButton(previous)) toggleButtonSelection(previous);
+    }
+
+    public List<ControlElement> getSelectedButtons() {
+        return new ArrayList<>(selectedButtons);
+    }
+
+    private boolean isBatchButton(ControlElement button) {
+        return button != null && (button.getType() == ControlElement.Type.BUTTON
+                || button.getType() == ControlElement.Type.MODE_SHIFT);
+    }
+
+    private void clearButtonSelection() {
+        for (ControlElement button : selectedButtons) button.setSelected(false);
+        selectedButtons.clear();
+        if (selectionListener != null) selectionListener.accept(0);
+        invalidate();
+    }
+
+    private void toggleButtonSelection(ControlElement button) {
+        boolean added = selectedButtons.add(button);
+        if (!added) selectedButtons.remove(button);
+        button.setSelected(added);
+        if (selectionListener != null) selectionListener.accept(selectedButtons.size());
+        invalidate();
+    }
+
+    public boolean applyButtonAppearance(Float scale, Float opacity, ControlElement.Shape shape) {
+        if (!editMode || !multiSelecting || profile == null || selectedButtons.isEmpty()) return false;
+        for (ControlElement button : selectedButtons) {
+            if (!profile.getElements().contains(button) || !isInCurrentLayer(button)) return false;
+        }
+        for (ControlElement button : selectedButtons) {
+            if (scale != null) button.setScale(scale);
+            if (opacity != null) button.setButtonOpacity(opacity);
+            if (shape != null) button.setShape(shape);
+        }
+        profile.save();
+        invalidate();
+        return true;
+    }
+
     public ControlElement getSelectedElement() {
         return selectedElement;
     }
@@ -588,6 +663,7 @@ public class InputControlsView extends View {
         }
 
         synchronized (this) {
+            if (multiSelecting) clearButtonSelection();
             if (profileChanged) resetThumbContributions();
             if (profile != null) {
                 this.profile = preserveOverlayVisibility && !overlayProfileVisible ? null : profile;
@@ -688,8 +764,14 @@ public class InputControlsView extends View {
         gyroController.setForeground(foreground);
     }
 
+    private boolean usesQuadrants() {
+        return separateGameSurface && showTouchscreenControls && profile != null && !editMode &&
+                (shooterModeActive || containerShooterModeRuntime) && shooterModeConfig != null &&
+                shooterModeConfig.getQuadrantsEnabled();
+    }
+
     private void cancelTransientControls() {
-        if (modeLayers.active() != ControlLayer.BASE || radialMenuTouchActive) cancelTouchRouting();
+        if (modeLayers.active() != ControlLayer.BASE || radialMenuTouchActive || quadrantInput.active() || !zoneTapReleases.isEmpty()) cancelTouchRouting();
         else if (radialMenuListener != null) radialMenuListener.onRadialMenuInputCancelled();
     }
 
@@ -1029,7 +1111,7 @@ public class InputControlsView extends View {
         }
     }
 
-    private void releaseShooterJoystick() {
+    void releaseShooterJoystick() {
         if (joystickPointerId != -1) {
             Binding[] bindings = getJoystickBindings(getResolvedShooterMovementType());
             for (int i = 0; i < 4; i++) {
@@ -1071,6 +1153,7 @@ public class InputControlsView extends View {
 
     private void releaseAllShooterInputs() {
         zoneTaps.clear();
+        quadrantInput.cancel();
         for (Binding binding : zoneTapReleases.keySet().toArray(new Binding[0])) releaseZoneTap(binding);
         releaseShooterJoystick();
         releaseShooterLook();
@@ -1087,7 +1170,7 @@ public class InputControlsView extends View {
         commitGamepadStateIfNeeded(binding);
     }
 
-    private void pulseZoneTap(Binding binding) {
+    void pulseZoneTap(Binding binding) {
         if (binding == Binding.NONE) return;
         releaseZoneTap(binding);
         handleInputEvent(binding, true);
@@ -1182,7 +1265,7 @@ public class InputControlsView extends View {
         }
     }
 
-    private void releaseRightJoystick() {
+    void releaseRightJoystick() {
         if (rightJoystickPointerId != -1) {
             Binding[] bindings = getRightJoystickBindings();
             for (int i = 0; i < 4; i++) {
@@ -1203,7 +1286,7 @@ public class InputControlsView extends View {
         };
     }
 
-    private void handleRightJoystickMove(float x, float y) {
+    void handleRightJoystickMove(float x, float y) {
         float sizeMultiplier = getResolvedLookJoystickSize();
         float radius = snappingSize * 6 * sizeMultiplier;
         if (radius <= 0) return;
@@ -1230,13 +1313,14 @@ public class InputControlsView extends View {
 
         Binding[] bindings = getRightJoystickBindings();
 
-        float deadzone = getLookJoystickDeadzone();
+        float deadzoneX = getLookJoystickDeadzone();
+        float deadzoneY = shooterModeConfig == null ? deadzoneX : shooterModeConfig.getLookJoystickDeadzoneY();
         float sensitivityX = shooterModeConfig == null ? 1.0f : shooterModeConfig.getLookStickSensitivityX();
         float sensitivityY = shooterModeConfig == null ? 1.0f : shooterModeConfig.getLookStickSensitivityY();
 
         for (int i = 0; i < 4; i++) {
             boolean horizontal = i == 1 || i == 3;
-            float value = getStickOutputValue(horizontal ? deltaX : deltaY, deadzone,
+            float value = getStickOutputValue(horizontal ? deltaX : deltaY, horizontal ? deadzoneX : deadzoneY,
                     horizontal ? sensitivityX : sensitivityY);
             handleInputEvent(bindings[i], true, value);
             rightJoystickStates[i] = true;
@@ -1302,7 +1386,7 @@ public class InputControlsView extends View {
         canvas.drawText(label, rect.centerX(), textY, paint);
     }
 
-    private void handleShooterJoystickMove(float x, float y) {
+    void handleShooterJoystickMove(float x, float y) {
         float joystickSizeMultiplier = getResolvedMovementJoystickSize();
         String movementType = getResolvedShooterMovementType();
         float radius = snappingSize * 6 * joystickSizeMultiplier;
@@ -1373,7 +1457,7 @@ public class InputControlsView extends View {
         return "gamepad_right_stick".equals(getResolvedShooterLookType());
     }
 
-    private boolean startShooterJoystickPointer(int pointerId, float x, float y) {
+    boolean startShooterJoystickPointer(int pointerId, float x, float y) {
         if (joystickPointerId != -1) return false;
 
         joystickPointerId = pointerId;
@@ -1385,7 +1469,7 @@ public class InputControlsView extends View {
         return true;
     }
 
-    private boolean startRightJoystickPointer(int pointerId, float x, float y) {
+    boolean startRightJoystickPointer(int pointerId, float x, float y) {
         if (rightJoystickPointerId != -1) return false;
 
         rightJoystickPointerId = pointerId;
@@ -1500,6 +1584,13 @@ public class InputControlsView extends View {
             }
         }
         if (!handled) {
+            if (usesQuadrants()) {
+                if (!overControl) {
+                    int index = ShooterQuadrantInput.index(x, y, getWidth(), getHeight());
+                    quadrantInput.down(pointerId, x, y, eventTime, shooterModeConfig.getQuadrants().get(index));
+                }
+                return true;
+            }
             if (isLeftSideTouch(x)) {
                 handled = startShooterJoystickPointer(pointerId, x, y);
             } else {
@@ -1621,6 +1712,13 @@ public class InputControlsView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (editMode && readyToDraw && multiSelecting) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                ControlElement button = intersectElement(event.getX(), event.getY());
+                if (isBatchButton(button)) toggleButtonSelection(button);
+            }
+            return true;
+        }
         if (editMode && readyToDraw) {
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN: {
@@ -1727,6 +1825,12 @@ public class InputControlsView extends View {
                         // Shooter mode intercept per pointer
                         if (shooterModeActive || containerShooterModeRuntime) {
                             int pid = event.getPointerId(i);
+                            if (quadrantInput.tracks(pid)) {
+                                for (int h = 0; h < event.getHistorySize(); h++)
+                                    quadrantInput.move(pid, event.getHistoricalX(i, h), event.getHistoricalY(i, h));
+                                quadrantInput.move(pid, x, y);
+                                continue;
+                            }
                             if (zoneTaps.tracks(pid)) {
                                 for (int h = 0; h < event.getHistorySize(); h++)
                                     zoneTaps.move(pid, event.getHistoricalX(i, h), event.getHistoricalY(i, h), lookThroughTouchSlop);
@@ -1767,6 +1871,11 @@ public class InputControlsView extends View {
                     if (actionMasked == MotionEvent.ACTION_CANCEL) {
                         cancelTouchRouting();
                         handled = true;
+                        break;
+                    }
+                    if (quadrantInput.tracks(pointerId)) {
+                        quadrantInput.finish(pointerId, event.getX(actionIndex), event.getY(actionIndex), event.getEventTime(),
+                                (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0);
                         break;
                     }
                     if (modePointers.get(pointerId) != null) {

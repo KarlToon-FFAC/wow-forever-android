@@ -428,6 +428,8 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 element.setWowIconKey(elementJSONObject.optString("wowIconKey", ""));
                 element.setShowIconLabel(elementJSONObject.optBoolean("showIconLabel", false));
                 if (element.getType() == ControlElement.Type.STICK) {
+                    element.setStickDeadzones((float) elementJSONObject.optDouble("stickDeadzoneX", -1),
+                            (float) elementJSONObject.optDouble("stickDeadzoneY", -1));
                     element.setStickSensitivity((float) elementJSONObject.optDouble("stickSensitivityX", 1.0),
                             (float) elementJSONObject.optDouble("stickSensitivityY", 1.0));
                 }

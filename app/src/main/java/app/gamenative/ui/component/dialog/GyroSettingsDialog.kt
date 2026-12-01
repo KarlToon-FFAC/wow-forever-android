@@ -51,6 +51,8 @@ fun GyroSettingsDialog(
     val target = config.lastTarget
     val stickOutput = target != GyroSettings.MODE_MOUSE
     val tiltActive = stickOutput && config.tiltSteeringEnabled && tiltAvailable
+    val rightStick = target == GyroSettings.MODE_RIGHT_STICK
+    val screenRoll = rightStick && config.screenRollSteering && tiltActive
     val maximumTiltDeadzone = minOf(
         GyroSettings.MAX_TILT_DEADZONE_DEGREES,
         config.tiltFullScaleDegrees - GyroSettings.MIN_TILT_ACTIVE_RANGE_DEGREES,
@@ -141,13 +143,26 @@ fun GyroSettingsDialog(
                 if (stickOutput) {
                     GestureBlock {
                         if (tiltAvailable) {
-                            SettingsSwitch(
-                                colors = settingsTileColorsAlt(),
-                                title = { Text(stringResource(R.string.gyro_tilt_steering)) },
-                                subtitle = { Text(stringResource(R.string.gyro_tilt_steering_subtitle)) },
-                                state = config.tiltSteeringEnabled,
-                                onCheckedChange = { config = config.copy(tiltSteeringEnabled = it) },
-                            )
+                            if (rightStick) {
+                                val style = if (!config.tiltSteeringEnabled) 0 else if (config.screenRollSteering) 2 else 1
+                                SettingsDropdownBlock(
+                                    title = stringResource(R.string.gyro_motion_style),
+                                    subtitle = stringResource(R.string.gyro_screen_roll_help),
+                                    value = style,
+                                    compact = true,
+                                    values = listOf(0, 1, 2),
+                                    labels = listOf(stringResource(R.string.gyro_rate_aim), stringResource(R.string.gyro_tilt_steering), stringResource(R.string.gyro_screen_roll)),
+                                    onValueChange = { config = config.copy(tiltSteeringEnabled = it != 0, screenRollSteering = it == 2) },
+                                )
+                            } else {
+                                SettingsSwitch(
+                                    colors = settingsTileColorsAlt(),
+                                    title = { Text(stringResource(R.string.gyro_tilt_steering)) },
+                                    subtitle = { Text(stringResource(R.string.gyro_tilt_steering_subtitle)) },
+                                    state = config.tiltSteeringEnabled,
+                                    onCheckedChange = { config = config.copy(tiltSteeringEnabled = it) },
+                                )
+                            }
                         } else {
                             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 Text(
@@ -205,7 +220,20 @@ fun GyroSettingsDialog(
 
                 SettingsDialogSectionHeader(stringResource(R.string.gyro_section_response))
                 if (tiltActive) {
-                    SettingsSliderBlock(
+                    if (screenRoll) {
+                        SettingsSliderBlock(
+                            title = stringResource(R.string.gyro_sensitivity),
+                            subtitle = stringResource(R.string.gyro_roll_sensitivity_help),
+                            value = 30f / config.tiltFullScaleDegrees,
+                            valueRange = .5f..3f,
+                            steps = 24,
+                            valueText = stringResource(R.string.gyro_percent_value, (3000f / config.tiltFullScaleDegrees).roundToInt()),
+                            onValueChange = { gain ->
+                                val angle = 30f / gain
+                                config = config.copy(tiltFullScaleDegrees = angle, tiltDeadzoneDegrees = minOf(config.tiltDeadzoneDegrees, angle - 1f))
+                            },
+                        )
+                    } else SettingsSliderBlock(
                         title = stringResource(R.string.gyro_tilt_full_scale),
                         subtitle = stringResource(R.string.gyro_tilt_full_scale_subtitle),
                         value = config.tiltFullScaleDegrees,
@@ -227,7 +255,7 @@ fun GyroSettingsDialog(
                         },
                     )
                     SettingsSliderBlock(
-                        title = stringResource(R.string.gyro_tilt_deadzone),
+                        title = stringResource(if (screenRoll) R.string.gyro_roll_threshold else R.string.gyro_tilt_deadzone),
                         subtitle = stringResource(R.string.gyro_tilt_deadzone_subtitle),
                         value = config.tiltDeadzoneDegrees,
                         valueRange = 0f..maximumTiltDeadzone,

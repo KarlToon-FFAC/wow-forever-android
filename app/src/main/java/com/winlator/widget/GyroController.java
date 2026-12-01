@@ -37,6 +37,8 @@ class GyroController implements SensorEventListener {
     private final Sensor orientationSensor;
     private final Listener listener;
     private final WindowManager windowManager;
+    private final float[] neutralQuaternion = new float[4];
+    private final float[] currentQuaternion = new float[4];
     private final float[] rotationMatrix = new float[9];
     private final float[] remappedRotationMatrix = new float[9];
     private final float[] orientationAngles = new float[3];
@@ -252,7 +254,19 @@ class GyroController implements SensorEventListener {
     }
 
     private void processTiltSteering(SensorEvent event, int rotation) {
-        float steeringAngle = getSteeringAngle(event.values, rotation);
+        final boolean screenRoll = settings.getScreenRollSteering() && settings.getMode() == GyroSettings.MODE_RIGHT_STICK;
+        float steeringAngle;
+        if (screenRoll) {
+            if (event.values.length < 3) return;
+            for (int i = 0; i < Math.min(4, event.values.length); i++) {
+                if (!Float.isFinite(event.values[i])) return;
+            }
+            SensorManager.getQuaternionFromVector(currentQuaternion, event.values);
+            if (!tiltCentered) System.arraycopy(currentQuaternion, 0, neutralQuaternion, 0, 4);
+            steeringAngle = screenRollRadians(neutralQuaternion, currentQuaternion);
+        } else {
+            steeringAngle = getSteeringAngle(event.values, rotation);
+        }
         if (!Float.isFinite(steeringAngle)) return;
         if (!tiltCentered) {
             tiltCenterRadians = steeringAngle;
@@ -266,6 +280,11 @@ class GyroController implements SensorEventListener {
                 settings.getTiltFullScaleDegrees(),
                 settings.getTiltDeadzoneDegrees(),
                 settings.getInvertX());
+        if (screenRoll && x == 0f) {
+            hasSmoothedRates = false;
+            dispatchStickOutput(0f, 0f, true, event.timestamp);
+            return;
+        }
         float[] stick = applyStickResponse(x, 0f, event.timestamp);
         dispatchStickOutput(
                 stick[0],
@@ -294,6 +313,17 @@ class GyroController implements SensorEventListener {
         lastDispatchedRightStick = rightStick;
         lastStickOutputTimestampNs = timestampNs;
         listener.onGyroStick(x, y, rightStick);
+    }
+
+    /** Twist around the neutral screen normal. Quaternion order is Android's [w, x, y, z]. */
+    static float screenRollRadians(float[] center, float[] current) {
+        // Scalar and Z components of conjugate(center) * current. Clockwise input turns right.
+        float w = center[0] * current[0] + center[1] * current[1]
+                + center[2] * current[2] + center[3] * current[3];
+        float z = center[0] * current[3] - center[1] * current[2]
+                + center[2] * current[1] - center[3] * current[0];
+        if (w * w + z * z < 1e-8f) return 0f;
+        return (float)Math.IEEEremainder(-2.0 * Math.atan2(z, w), 2.0 * Math.PI);
     }
 
     private float getSteeringAngle(float[] rotationVector, int displayRotation) {

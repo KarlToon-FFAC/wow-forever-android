@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gyro_motion_style">Motion style</string>
+    <string name="gyro_rate_aim">Motion aiming</string>
+    <string name="gyro_screen_roll">Screen roll steering</string>
+    <string name="gyro_screen_roll_help">For screen roll, hold the phone in your playing position when gyro activates. Roll left or right like a steering wheel to turn the camera; return to center to stop.</string>
+    <string name="gyro_roll_sensitivity_help">Higher sensitivity reaches full horizontal stick input with less tilt.</string>
+    <string name="gyro_roll_threshold">Turn threshold</string>
+    <string name="batch_select">Multi-select</string>
+    <string name="batch_done_selecting">Finish selection</string>
+    <string name="batch_edit_count">Batch edit (%1$d)</string>
+    <string name="batch_choose_properties">Choose which changes to apply to the selected buttons.</string>
+    <string name="batch_size_value">Size · %1$.1f×</string>
+    <string name="batch_inherit_opacity">Use layout opacity</string>
+    <string name="batch_apply">Apply</string>
+    <string name="batch_shape_circle">Circle</string>
+    <string name="batch_shape_square">Square</string>
+    <string name="batch_shape_rect">Rectangle</string>
+    <string name="batch_shape_round_rect">Rounded rectangle</string>
+    <string name="look_deadzone_x">Horizontal deadzone</string>
+    <string name="look_deadzone_y">Vertical deadzone</string>
+    <string name="quadrant_mode">Lower panel quadrants</string>
+    <string name="quadrant_help">Assign taps and drags in the empty space of each quadrant.</string>
+    <string name="quadrant_guides">Show dashed axes</string>
+    <string name="quadrant_choose">Edit quadrant</string>
+    <string name="quadrant_i">Ⅰ · Upper right</string>
+    <string name="quadrant_ii">Ⅱ · Upper left</string>
+    <string name="quadrant_iii">Ⅲ · Lower left</string>
+    <string name="quadrant_iv">Ⅳ · Lower right</string>
+    <string name="quadrant_tap">Tap</string>
+    <string name="quadrant_drag">Drag</string>
+    <string name="quadrant_drag_help">The gesture follows the finger past the quadrant boundary.</string>
+    <string name="quadrant_pointer">Move mouse pointer</string>
+    <string name="quadrant_hold">Hold a binding</string>
+</resources>

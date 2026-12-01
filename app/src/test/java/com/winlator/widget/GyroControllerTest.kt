@@ -83,6 +83,21 @@ class GyroControllerTest {
     }
 
     @Test
+    fun screenRollTurnsRightWhenClockwiseFromFlatOrUprightGrip() {
+        val r = kotlin.math.sqrt(.5f)
+        val c = kotlin.math.cos(Math.toRadians(10.0)).toFloat()
+        val s = kotlin.math.sin(Math.toRadians(10.0)).toFloat()
+        val angle = Math.toRadians(20.0).toFloat()
+        val flat = floatArrayOf(1f, 0f, 0f, 0f)
+        val upright = floatArrayOf(r, r, 0f, 0f)
+        assertEquals(angle, GyroController.screenRollRadians(flat, floatArrayOf(c,0f,0f,-s)), .0001f)
+        assertEquals(-angle, GyroController.screenRollRadians(flat, floatArrayOf(c,0f,0f,s)), .0001f)
+        assertEquals(angle, GyroController.screenRollRadians(upright, floatArrayOf(r*c,r*c,r*s,-r*s)), .0001f)
+        assertEquals(0f, GyroController.screenRollRadians(upright, upright), .0001f)
+        assertEquals(0f, GyroController.screenRollRadians(flat, floatArrayOf(c,s,0f,0f)), .0001f)
+    }
+
+    @Test
     fun mapAndFilterRates_appliesDisplayRotationAndInversion() {
         val controller = controller()
         controller.setSettings(

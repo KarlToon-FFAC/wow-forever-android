@@ -33,6 +33,48 @@ class InputControlsViewLayerRoutingTest {
     private var eventTime = 1L
 
     @Test
+    fun batchEditsOnlySelectedButtonsAndRestoresThemFromDisk() {
+        view.layout(0, 0, 1000, 800)
+        val one = element(120, ControlLayer.BASE)
+        val two = element(340, ControlLayer.BASE)
+        val other = element(550, ControlLayer.BASE)
+        profile.name = "Layout"
+        view.setProfile(profile)
+        view.setEditMode(true)
+        view.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(1000, 800, android.graphics.Bitmap.Config.ARGB_8888)))
+        view.setMultiSelecting(true)
+        listOf(120f, 340f, 550f, 550f).forEach { down(0, it); up(0) }
+        assertEquals(listOf(one, two), view.selectedButtons)
+        assertTrue(view.applyButtonAppearance(1.2f, .8f, ControlElement.Shape.SQUARE))
+        assertTrue(view.applyButtonAppearance(null, .75f, null))
+        assertEquals(ControlElement.Shape.CIRCLE, other.shape)
+        view.setMultiSelecting(false)
+        profile.loadElements(view)
+        assertEquals(3, profile.elements.size)
+        for (button in profile.elements.take(2)) {
+            assertEquals(1.2f, button.scale, .0001f)
+            assertEquals(.75f, button.buttonOpacity, .0001f)
+            assertEquals(ControlElement.Shape.SQUARE, button.shape)
+        }
+    }
+
+    @Test
+    fun smallVerticalOffsetIsSuppressedDuringHorizontalStickMovement() {
+        val stick = element(150, ControlLayer.BASE, ControlElement.Type.STICK)
+        listOf(Binding.GAMEPAD_RIGHT_THUMB_UP, Binding.GAMEPAD_RIGHT_THUMB_RIGHT, Binding.GAMEPAD_RIGHT_THUMB_DOWN, Binding.GAMEPAD_RIGHT_THUMB_LEFT)
+            .forEachIndexed(stick::setBindingAt)
+        stick.setStickDeadzones(.05f, .30f)
+        view.setProfile(profile)
+        stick.handleTouchDown(0, 180f, 110f)
+        assertTrue(profile.gamepadState.thumbRX > 0f)
+        assertEquals(0f, profile.gamepadState.thumbRY, 0f)
+        stick.handleTouchMove(0, 180f, 135f)
+        assertTrue(kotlin.math.abs(profile.gamepadState.thumbRY) > 0f)
+        stick.handleTouchMove(0, 180f, 105f)
+        assertEquals(0f, profile.gamepadState.thumbRY, 0f)
+    }
+
+    @Test
     fun controlGridIsReadyOnFirstLayoutBeforeAnyDraw() {
         val controls = InputControlsView(context)
         controls.layout(0, 0, 1116, 1364)

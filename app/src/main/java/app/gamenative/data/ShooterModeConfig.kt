@@ -24,6 +24,7 @@ data class ShooterModeConfig(
     val lookJoystickSize: Float = 1.0f,
     val movementJoystickDeadzone: Float = DEFAULT_ANALOG_STICK_DEADZONE,
     val lookJoystickDeadzone: Float = DEFAULT_ANALOG_STICK_DEADZONE,
+    val lookJoystickDeadzoneY: Float = lookJoystickDeadzone,
     val movementStickSensitivity: Float = 1.0f,
     val lookStickSensitivityX: Float = 1.0f,
     val lookStickSensitivityY: Float = lookStickSensitivityX,
@@ -40,6 +41,9 @@ data class ShooterModeConfig(
     val sprintBinding: String = SPRINT_BINDING_SHIFT,
     val leftTapBinding: String = "NONE",
     val rightTapBinding: String = "NONE",
+    val quadrantsEnabled: Boolean = false,
+    val quadrantGuides: Boolean = true,
+    val quadrants: List<ShooterQuadrant> = ShooterQuadrant.defaults,
 ) {
     fun toJson(): String {
         return JSONObject().apply {
@@ -57,6 +61,7 @@ data class ShooterModeConfig(
             put(KEY_MOVEMENT_JOYSTICK_SIZE, movementJoystickSize.toDouble())
             put(KEY_LOOK_JOYSTICK_SIZE, lookJoystickSize.toDouble())
             put(KEY_MOVEMENT_JOYSTICK_DEADZONE, movementJoystickDeadzone.toDouble())
+            put(KEY_LOOK_JOYSTICK_DEADZONE_Y, lookJoystickDeadzoneY.toDouble())
             put(KEY_LOOK_JOYSTICK_DEADZONE, lookJoystickDeadzone.toDouble())
             put(KEY_MOVEMENT_STICK_SENSITIVITY, movementStickSensitivity.toDouble())
             put(KEY_LOOK_STICK_SENSITIVITY, lookStickSensitivityX.toDouble())
@@ -78,6 +83,9 @@ data class ShooterModeConfig(
             put(KEY_SPRINT_BINDING, sprintBinding)
             put("leftTapBinding", leftTapBinding)
             put("rightTapBinding", rightTapBinding)
+            put("quadrantsEnabled", quadrantsEnabled)
+            put("quadrantGuides", quadrantGuides)
+            put("quadrants", ShooterQuadrant.write(quadrants))
         }.toString()
     }
 
@@ -133,6 +141,7 @@ data class ShooterModeConfig(
         private const val KEY_MOVEMENT_JOYSTICK_SIZE = "movementJoystickSize"
         private const val KEY_LOOK_JOYSTICK_SIZE = "lookJoystickSize"
         private const val KEY_MOVEMENT_JOYSTICK_DEADZONE = "movementJoystickDeadzone"
+        private const val KEY_LOOK_JOYSTICK_DEADZONE_Y = "lookJoystickDeadzoneY"
         private const val KEY_LOOK_JOYSTICK_DEADZONE = "lookJoystickDeadzone"
         private const val KEY_MOVEMENT_STICK_SENSITIVITY = "movementStickSensitivity"
         // Earlier versions applied this multiplier to both axes.
@@ -223,6 +232,10 @@ data class ShooterModeConfig(
                         0.0f,
                         0.75f,
                     ),
+                    lookJoystickDeadzoneY = clampFloat(
+                        obj.optDouble(KEY_LOOK_JOYSTICK_DEADZONE_Y, obj.optDouble(KEY_LOOK_JOYSTICK_DEADZONE, DEFAULT_ANALOG_STICK_DEADZONE.toDouble())).toFloat(),
+                        0f, .75f,
+                    ),
                     lookJoystickDeadzone = clampFloat(
                         obj.optDouble(KEY_LOOK_JOYSTICK_DEADZONE, DEFAULT_ANALOG_STICK_DEADZONE.toDouble()).toFloat(),
                         0.0f,
@@ -277,6 +290,9 @@ data class ShooterModeConfig(
                     ),
                     outerRingSprintPressMode = obj.optBoolean(KEY_OUTER_RING_SPRINT_PRESS_MODE, false),
                     leftTapBinding = normalizeTapBinding(obj.optString("leftTapBinding", "NONE")),
+                    quadrantsEnabled = obj.optBoolean("quadrantsEnabled", false),
+                    quadrantGuides = obj.optBoolean("quadrantGuides", true),
+                    quadrants = ShooterQuadrant.read(obj.optJSONArray("quadrants")),
                     rightTapBinding = normalizeTapBinding(obj.optString("rightTapBinding", "NONE")),
                     sprintBinding = normalizeSprintBinding(
                         obj.optString(KEY_SPRINT_BINDING, SPRINT_BINDING_SHIFT),

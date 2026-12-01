@@ -97,7 +97,7 @@ public class ControlElement {
     private String text = "";
     private NotebookTouchpad notebook;
     private NotebookTouchpad notebook() {
-        if (notebook == null) notebook = new NotebookTouchpad(inputControlsView);
+        if (notebook == null) notebook = new NotebookTouchpad(inputControlsView, this);
         return notebook;
     }
 
@@ -106,6 +106,21 @@ public class ControlElement {
     private float touchpadSensitivity = 1.0f;
     private float stickSensitivityX = 1.0f, stickSensitivityY = 1.0f;
 
+    // A missing override preserves the old 1% analog and 15% digital thresholds independently.
+    private float stickDeadzoneX = -1f, stickDeadzoneY = -1f;
+    public float getStickDeadzoneX() { return stickDeadzoneX; }
+    public float getStickDeadzoneY() { return stickDeadzoneY; }
+    public void setStickDeadzones(float horizontal, float vertical) {
+        stickDeadzoneX = normalizeDeadzone(horizontal);
+        stickDeadzoneY = normalizeDeadzone(vertical);
+    }
+    private static float normalizeDeadzone(float value) {
+        return Float.isFinite(value) && value >= 0f ? Math.min(value, .75f) : -1f;
+    }
+    public float defaultStickDeadzone(boolean horizontal) {
+        BindingCombo combo = getBindingComboAt(horizontal ? 1 : 0);
+        return !combo.isSequence() && findGamepadAxisBinding(combo) != Binding.NONE ? .01f : STICK_DEAD_ZONE;
+    }
     public float getStickSensitivityX() { return stickSensitivityX; }
     public float getStickSensitivityY() { return stickSensitivityY; }
 
@@ -1276,6 +1291,8 @@ public class ControlElement {
             if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
             if (showIconLabel) elementJSONObject.put("showIconLabel", true);
             if (type == Type.STICK) {
+                if (stickDeadzoneX >= 0f) elementJSONObject.put("stickDeadzoneX", (double) stickDeadzoneX);
+                if (stickDeadzoneY >= 0f) elementJSONObject.put("stickDeadzoneY", (double) stickDeadzoneY);
                 elementJSONObject.put("stickSensitivityX", (double) stickSensitivityX);
                 elementJSONObject.put("stickSensitivityY", (double) stickSensitivityY);
             }
@@ -1477,7 +1494,9 @@ public class ControlElement {
                 if (currentPosition == null) currentPosition = new PointF();
                 currentPosition.x = boundingBox.left + deltaX * radius + radius;
                 currentPosition.y = boundingBox.top + deltaY * radius + radius;
-                final boolean[] states = {deltaY <= -STICK_DEAD_ZONE, deltaX >= STICK_DEAD_ZONE, deltaY >= STICK_DEAD_ZONE, deltaX <= -STICK_DEAD_ZONE};
+                float thresholdX = stickDeadzoneX < 0f ? STICK_DEAD_ZONE : Math.max(Float.MIN_VALUE, stickDeadzoneX);
+                float thresholdY = stickDeadzoneY < 0f ? STICK_DEAD_ZONE : Math.max(Float.MIN_VALUE, stickDeadzoneY);
+                final boolean[] states = {deltaY <= -thresholdY, deltaX >= thresholdX, deltaY >= thresholdY, deltaX <= -thresholdX};
                 if (handleRadialMenuDirectionalMove(pointerId, states, x, y)) return true;
                 BindingCombo forward = getBindingComboAt(0);
                 if (forward.contains(Binding.GAMEPAD_LEFT_THUMB_UP) || forward.contains(Binding.KEY_W) || forward.contains(Binding.KEY_UP)) {
@@ -1492,7 +1511,11 @@ public class ControlElement {
                     Binding binding = bindingCombo.getPrimaryBinding();
                     Binding gamepadAxisBinding = findGamepadAxisBinding(bindingCombo);
                     if (gamepadAxisBinding != Binding.NONE && !bindingCombo.isSequence()) {
-                        value = Mathf.clamp(Math.max(0, Math.abs(value) - 0.01f) * Mathf.sign(value) * STICK_SENSITIVITY, -1, 1);
+                        float deadzone = horizontal ? stickDeadzoneX : stickDeadzoneY;
+                        if (deadzone < 0f) deadzone = .01f;
+                        float outside = Math.max(0f, Math.abs(value) - deadzone);
+                        // Keep the existing 1% response curve and full travel even with a large deadzone.
+                        value = Mathf.clamp(outside * (.99f / (1f - deadzone)) * Mathf.sign(value) * STICK_SENSITIVITY, -1, 1);
                         value = Mathf.clamp(value * sensitivity, -1, 1);
                         inputControlsView.handleInputEvent(gamepadAxisBinding, true, value);
                         gamepadAxisActive[i] = value != 0;

@@ -11,6 +11,7 @@ final class NotebookTouchpad {
     private static final int MOVE = 0, LEFT = 1, RIGHT = 2, WHEEL = 3;
     private final int[] fingers = {-1, -1, -1, -1};
     private final InputControlsView view;
+    private final ControlElement element;
     private final float scrollStep;
     private final int tapSlop;
     private float lastX, lastY, wheelY, wheelStartX, wheelStartY, wheelRemainder;
@@ -22,16 +23,18 @@ final class NotebookTouchpad {
     private long downTime;
     private boolean wheelDragged;
 
-    NotebookTouchpad(InputControlsView view) {
+    NotebookTouchpad(InputControlsView view, ControlElement element) {
+        this.element = element;
         this.view = view;
         scrollStep = Math.max(1f, view.getResources().getDisplayMetrics().density * 14f);
         doubleTapSlop = ViewConfiguration.get(view.getContext()).getScaledDoubleTapSlop();
         tapSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
     }
 
-    private static float wheelLeft(Rect r) { return r.right - r.width() * 0.20f; }
-    private static float buttonTop(Rect r) { return r.bottom - r.height() * 0.27f; }
-    private static float buttonCenter(Rect r) { return (r.left + wheelLeft(r)) * 0.5f; }
+    private boolean compact() { return element.getScale() <= 0.8f; }
+    private float wheelLeft(Rect r) { return r.right - r.width() * (compact() ? 0.30f : 0.20f); }
+    private float buttonTop(Rect r) { return r.bottom - r.height() * (compact() ? 0.40f : 0.27f); }
+    private float buttonCenter(Rect r) { return (r.left + wheelLeft(r)) * 0.5f; }
 
     void draw(Canvas canvas, Rect r, Paint paint) {
         float side = wheelLeft(r), top = buttonTop(r), mid = buttonCenter(r);

@@ -1,0 +1,50 @@
+package com.winlator.widget
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.gamenative.data.QuadrantDrag
+import app.gamenative.data.ShooterModeConfig
+import app.gamenative.data.ShooterQuadrant
+import com.winlator.xserver.Pointer
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.kotlin.*
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ShooterQuadrantInputTest {
+    @Test fun assignsCartesianQuadrantsAndSavesEachBinding() {
+        assertEquals(listOf(0,1,2,3), listOf(75f to 25f,25f to 25f,25f to 75f,75f to 75f).map {
+            ShooterQuadrantInput.index(it.first, it.second, 100, 100)
+        })
+        val config = ShooterModeConfig(quadrantsEnabled = true, quadrantGuides = false,
+            quadrants = ShooterQuadrant.defaults.mapIndexed { i,q -> if (i == 2) q.copy(drag = QuadrantDrag.HOLD_KEY, held = "KEY_SPACE") else q })
+        assertEquals(config, ShooterModeConfig.fromJson(config.toJson()))
+        assertFalse(ShooterModeConfig.fromJson("{}").quadrantsEnabled)
+    }
+
+    @Test fun dragAcrossBoundaryDoesNotClickAndCancellationReleasesOnlyItsButton() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val view = mock<InputControlsView>()
+        val pad = mock<TouchpadView>()
+        whenever(view.context).thenReturn(context)
+        whenever(view.resources).thenReturn(context.resources)
+        whenever(view.touchpadView).thenReturn(pad)
+        val router = ShooterQuadrantInput(view)
+        router.down(0, 90f, 10f, 0, ShooterQuadrant("MOUSE_RIGHT_BUTTON", QuadrantDrag.LEFT_DRAG))
+        router.move(0, 35f, 80f)
+        router.cancel()
+        inOrder(pad) {
+            verify(pad).sendMouseButton(Pointer.Button.BUTTON_LEFT, true)
+            verify(pad).movePointerFromLookThrough(-55f, 70f)
+            verify(pad).sendMouseButton(Pointer.Button.BUTTON_LEFT, false)
+        }
+        verify(pad, never()).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
+        router.down(1, 85f, 12f, 300, ShooterQuadrant.defaults[0])
+        router.finish(1, 85f, 12f, 390, false)
+        verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
+        verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, false)
+        assertFalse(router.active())
+    }
+}

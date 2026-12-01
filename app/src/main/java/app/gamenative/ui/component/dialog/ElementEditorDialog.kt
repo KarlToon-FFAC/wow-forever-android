@@ -90,6 +90,8 @@ fun ElementEditorDialog(
     var wowIconKey by remember(element) { mutableStateOf(element.wowIconKey) }
     var showIconLabel by remember(element) { mutableStateOf(element.showIconLabel) }
     var sensitivity by remember(element) { mutableFloatStateOf(element.touchpadSensitivity) }
+    var deadzoneX by remember(element) { mutableFloatStateOf(element.stickDeadzoneX) }
+    var deadzoneY by remember(element) { mutableFloatStateOf(element.stickDeadzoneY) }
     var stickX by remember(element) { mutableFloatStateOf(element.stickSensitivityX) }
     var stickY by remember(element) { mutableFloatStateOf(element.stickSensitivityY) }
     var choosingWowIcon by remember(element) { mutableStateOf(false) }
@@ -276,6 +278,7 @@ fun ElementEditorDialog(
         element.wowIconKey = wowIconKey
         element.showIconLabel = showIconLabel
         element.touchpadSensitivity = sensitivity
+        element.setStickDeadzones(deadzoneX, deadzoneY)
         element.setStickSensitivity(stickX, stickY)
 
         val selectedType = types[currentTypeIndex]
@@ -597,6 +600,14 @@ fun ElementEditorDialog(
                 // Bindings Section
                 // Use key() with bindingsRefreshKey to force recomposition when bindings change
                 if (types[currentTypeIndex] == ControlElement.Type.STICK) {
+                    StickDeadzoneSlider(R.string.look_deadzone_x, deadzoneX, element.defaultStickDeadzone(true)) {
+                        deadzoneX = it
+                        hasUnsavedChanges = true
+                    }
+                    StickDeadzoneSlider(R.string.look_deadzone_y, deadzoneY, element.defaultStickDeadzone(false)) {
+                        deadzoneY = it
+                        hasUnsavedChanges = true
+                    }
                     StickAxisSlider(stringResource(R.string.look_sensitivity_x), stickX) {
                         stickX = it
                         hasUnsavedChanges = true
@@ -1726,5 +1737,15 @@ private fun StickAxisSlider(label: String, value: Float, onChange: (Float) -> Un
         Text("$label  ${String.format(Locale.getDefault(), "%.1f×", value)}")
         Slider(value = value, onValueChange = { onChange((it * 10).roundToInt() / 10f) },
             valueRange = .1f..5f, steps = 48)
+    }
+}
+
+@Composable
+private fun StickDeadzoneSlider(label: Int, setting: Float, fallback: Float, onChange: (Float) -> Unit) {
+    val value = if (setting < 0f) fallback else setting
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text("${stringResource(label)}  ${(value * 100).roundToInt()}%")
+        Slider(value = value, onValueChange = { onChange((it * 100).roundToInt() / 100f) },
+            valueRange = 0f..0.75f, steps = 74)
     }
 }

@@ -36,6 +36,7 @@ private fun ControlElement.copyForView(view: InputControlsView) = ControlElement
     newElement.wowIconKey = wowIconKey
     newElement.showIconLabel = showIconLabel
     newElement.touchpadSensitivity = touchpadSensitivity
+    newElement.setStickDeadzones(stickDeadzoneX, stickDeadzoneY)
     newElement.setStickSensitivity(stickSensitivityX, stickSensitivityY)
     newElement.setToggleSwitch(isToggleSwitch)
     newElement.copyButtonAppearanceFrom(this)

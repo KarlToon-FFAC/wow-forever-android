@@ -22,7 +22,8 @@ class NotebookTouchpadTest {
         whenever(view.context).thenReturn(context)
         whenever(view.resources).thenReturn(context.resources)
         whenever(view.touchpadView).thenReturn(surface)
-        val panel = NotebookTouchpad(view)
+        val element = ControlElement(view)
+        val panel = NotebookTouchpad(view, element)
         val rect = Rect(0, 0, 1000, 500)
         assertTrue(panel.down(rect, 3, 670f, 470f))
         assertTrue(panel.down(rect, 5, 350f, 200f))
@@ -68,5 +69,17 @@ class NotebookTouchpadTest {
         panel.up(8)
         verify(surface).sendMouseButton(Pointer.Button.BUTTON_MIDDLE, true)
         verify(surface).sendMouseButton(Pointer.Button.BUTTON_MIDDLE, false)
+
+        element.scale = .8f
+        clearInvocations(surface)
+        panel.down(rect, 10, 710f, 250f)
+        panel.up(10)
+        panel.down(rect, 11, 320f, 310f)
+        panel.up(11)
+        panel.down(rect, 12, 360f, 310f)
+        panel.up(12)
+        verify(surface).sendMouseButton(Pointer.Button.BUTTON_MIDDLE, true)
+        verify(surface).sendMouseButton(Pointer.Button.BUTTON_LEFT, true)
+        verify(surface).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
     }
 }
