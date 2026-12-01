@@ -1960,6 +1960,15 @@ fun XServerScreen(
                 }
                 getxServer().renderer = renderer
                 PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
+                PluviaApp.touchpadView?.apply {
+                    setPortraitHoldDragEnabled(isPortrait && container.id == CONTAINER_ID)
+                    if (container.isDisableMouseInput()) {
+                        setTouchscreenMouseDisabled(true)
+                    } else if (isPortrait || container.isTouchscreenMode()) {
+                        setTouchscreenMode(true)
+                        setGestureConfig(currentGestureConfig)
+                    }
+                }
                 PluviaApp.touchpadView?.setSwipeWheelReversed(container.isSwipeWheelReversed)
                 PluviaApp.touchpadView?.setMoveCursorToTouchpoint(PrefManager.getBoolean("move_cursor_to_touchpoint", false))
 
@@ -2180,14 +2189,6 @@ fun XServerScreen(
                             }
                             handler.setPreferredInputApi(PreferredInputApi.values()[container.inputType])
                             handler.setDInputMapperType(container.dinputMapperType)
-                            if (container.isDisableMouseInput()) {
-                                PluviaApp.touchpadView?.setTouchscreenMouseDisabled(true)
-                            } else if (container.isPortraitMode || container.isTouchscreenMode()) {
-                                PluviaApp.touchpadView?.setTouchscreenMode(true)
-                                // Apply per-game gesture configuration
-                                val gestureConfig = app.gamenative.data.TouchGestureConfig.fromJson(container.getGestureConfig())
-                                PluviaApp.touchpadView?.setGestureConfig(gestureConfig)
-                            }
                             Timber.d("WinHandler configured: preferredInputApi=%s, dinputMapperType=0x%02x", PreferredInputApi.values()[container.inputType], container.dinputMapperType)
                             // Timber.d("1 Container drives: ${container.drives}")
                             containerManager.activateContainer(container)

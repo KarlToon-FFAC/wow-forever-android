@@ -28,6 +28,49 @@ class PortraitVolumeTouchTest {
         try { view.onTouchEvent(event) } finally { event.recycle() }
     }
 
+    private fun portraitTouch(action: Int, time: Long, y: Float) {
+        val event = MotionEvent.obtain(0, time, action, 100f, y, 0)
+        try { view.onTouchEvent(event) } finally { event.recycle() }
+    }
+
+    @Test fun portraitEarlySwipeRemainsPointerOnlyEvenWhenItsFirstMoveIsBatched() {
+        view.setTouchscreenMode(true)
+        view.setPortraitHoldDragEnabled(true)
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
+        portraitTouch(MotionEvent.ACTION_DOWN, 0, 50f)
+        val move = MotionEvent.obtain(0, hold - 1, MotionEvent.ACTION_MOVE, 100f, 120f, 0)
+        move.addBatch(hold + 100, 100f, 170f, 1f, 1f, 0)
+        try { view.onTouchEvent(move) } finally { move.recycle() }
+        portraitTouch(MotionEvent.ACTION_UP, hold + 200, 180f)
+        verify { server.injectPointerMove(100, 180) }
+        verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
+    }
+
+    @Test fun portraitHoldDragsFromTouchDownAndReleasesOnLiftOrPinchCancel() {
+        view.setTouchscreenMode(true)
+        view.setPortraitHoldDragEnabled(true)
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
+        for (end in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+            portraitTouch(MotionEvent.ACTION_DOWN, 0, 50f)
+            portraitTouch(MotionEvent.ACTION_MOVE, hold, 120f)
+            portraitTouch(end, hold + 10, 125f)
+        }
+        verify(exactly = 2) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
+        verify(exactly = 2) { server.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT) }
+    }
+
+    @Test fun portraitQuickTapClicksButAStationaryHoldDoesNot() {
+        view.setTouchscreenMode(true)
+        view.setPortraitHoldDragEnabled(true)
+        portraitTouch(MotionEvent.ACTION_DOWN, 0, 50f)
+        portraitTouch(MotionEvent.ACTION_UP, 100, 50f)
+        view.cancelTouchInput()
+        portraitTouch(MotionEvent.ACTION_DOWN, 200, 50f)
+        portraitTouch(MotionEvent.ACTION_UP, 200 + ShooterQuadrantInput.portraitMouseHoldMillis(), 50f)
+        verify(exactly = 1) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
+        verify(exactly = 1) { server.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT) }
+    }
+
     @Test
     fun volumeUpTapsUseTheHitPointAndReleasingTheKeyCancelsAnUnfinishedTap() {
         view.setVolumeTouchLayer(ControlLayer.A)

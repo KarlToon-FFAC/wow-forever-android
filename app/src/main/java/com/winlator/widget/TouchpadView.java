@@ -72,6 +72,12 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private final int volumeTapSlop;
     private final float volumeWheelStep;
     private boolean isTouchscreenMode = false;
+    private boolean portraitHoldDragEnabled;
+    private long portraitFingerDownAt = -1;
+
+    public void setPortraitHoldDragEnabled(boolean enabled) {
+        portraitHoldDragEnabled = enabled;
+    }
     private boolean hudDirectTouch, hudTouchStream;
     public void setHudDirectTouch(boolean enabled) {
         if (hudDirectTouch == enabled) return;
@@ -305,7 +311,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         super.onWindowFocusChanged(hasFocus);
         // allow re-capture after app returns from background
         if (hasFocus) pointerCaptureRequested = false;
-        else if (volumeTouchLayer != ControlLayer.BASE && fingerStreamActive) cancelTouchInput();
+        else if ((volumeTouchLayer != ControlLayer.BASE || portraitFingerDownAt >= 0) && fingerStreamActive) cancelTouchInput();
     }
 
     private static StateListDrawable createTransparentBackground() {
@@ -944,6 +950,10 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     // ── Primary finger down ──────────────────────────────────────────
     private void handleTsDown(MotionEvent event, int actionIndex) {
+        if (portraitFingerDownAt >= 0) {
+            cancelDrag();
+            portraitFingerDownAt = -1;
+        }
         flushPendingTapRelease();
         flushPendingHoldClickRelease();
         finishHoldMouseButtonTouch();
@@ -982,6 +992,12 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
         // Move cursor to touch point
         moveCursorTo(x, y);
+
+        if (portraitHoldDragEnabled && gestureConfig.getDragEnabled()
+                && TouchGestureConfig.PAN_LEFT_CLICK_DRAG.equals(gestureConfig.getDragAction())) {
+            portraitFingerDownAt = event.getEventTime();
+            return;
+        }
 
         if (gestureConfig.getHoldMouseButtonWhileTouchingEnabled()) {
             startHoldMouseButtonTouch(event.getX(actionIndex), event.getY(actionIndex));
@@ -1028,6 +1044,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     // ── Second+ finger down ──────────────────────────────────────────
     private void handleTsPointerDown(MotionEvent event) {
+        portraitFingerDownAt = -1;
         flushPendingHoldClickRelease();
         // Cancel any single-finger long-press.  cancelLongPressTimer only
         // clears the pending runnable; if the long-press has already fired
@@ -1087,10 +1104,43 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         }
     }
 
+    private void movePortraitFinger(float x, float y, long time) {
+        if (!isDragging) {
+            if (Math.hypot(x - touchDownRawX, y - touchDownRawY) <= volumeTapSlop) return;
+            isDragging = true;
+            movedBeyondTapThreshold = true;
+            if (time - portraitFingerDownAt >= ShooterQuadrantInput.portraitMouseHoldMillis()) {
+                pressClickDragButton(Pointer.Button.BUTTON_LEFT);
+                dragButtonPressed = true;
+            }
+        }
+        if (x == singleFingerLastRawX && y == singleFingerLastRawY) return;
+        if (useRelativeMouseDragMovement() || xServer.isRelativeMouseMovement()) {
+            moveCursorByRelativeDelta(x - singleFingerLastRawX, y - singleFingerLastRawY);
+        } else {
+            float[] point = XForm.transformPoint(xform, x, y);
+            moveCursorTo((int) point[0], (int) point[1]);
+        }
+        singleFingerLastRawX = x;
+        singleFingerLastRawY = y;
+    }
+
+    private void movePortraitFinger(MotionEvent event, int index) {
+        for (int h = 0; h < event.getHistorySize(); h++) {
+            movePortraitFinger(event.getHistoricalX(index, h), event.getHistoricalY(index, h), event.getHistoricalEventTime(h));
+        }
+        movePortraitFinger(event.getX(index), event.getY(index), event.getEventTime());
+    }
+
     // ── Single-finger move ───────────────────────────────────────────
     private void handleTsMove(MotionEvent event, int pointerIndex) {
         // After a multi-finger gesture, ignore single-finger movement until all fingers lift
         if (multiFingerGestureUsed) return;
+
+        if (portraitFingerDownAt >= 0) {
+            movePortraitFinger(event, pointerIndex);
+            return;
+        }
 
         setRadialMenuGesturePoint(event.getX(pointerIndex), event.getY(pointerIndex));
         float[] pt = XForm.transformPoint(xform, event.getX(pointerIndex), event.getY(pointerIndex));
@@ -1356,6 +1406,21 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         cancelLongPressTimer();
         stopGestureRefresh();
 
+        if (portraitFingerDownAt >= 0) {
+            boolean canceled = (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
+            if (!canceled) movePortraitFinger(event, actionIndex);
+            if (!canceled && !isDragging && event.getEventTime() - portraitFingerDownAt <= ShooterQuadrantInput.TAP_TIMEOUT_MS
+                    && gestureConfig.getTapEnabled()) {
+                float x = event.getX(actionIndex), y = event.getY(actionIndex);
+                float[] point = XForm.transformPoint(xform, x, y);
+                moveCursorTo((int) point[0], (int) point[1]);
+                sendTap(gestureConfig.getTapAction(), x, y);
+            }
+            portraitFingerDownAt = -1;
+            cancelDrag();
+            return;
+        }
+
         if (holdMouseButtonTouchActive) {
             finishHoldMouseButtonTouch();
             return;
@@ -1423,6 +1488,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     // ── Cancel ───────────────────────────────────────────────────────
     private void handleTsCancel() {
+        portraitFingerDownAt = -1;
         cancelLongPressTimer();
         cancelTwoFingerHoldTimer();
         cancelThreeFingerHoldTimer();
@@ -2466,6 +2532,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     public void setTouchscreenMode(boolean isTouchscreenMode) {
         Log.d("TouchpadView", "Setting touchscreen mode to " + isTouchscreenMode);
+        if (!isTouchscreenMode && portraitFingerDownAt >= 0) cancelTouchInput();
         this.isTouchscreenMode = isTouchscreenMode;
     }
 
@@ -2494,6 +2561,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     public void setTouchscreenMouseDisabled(boolean disabled) {
+        if (disabled && portraitFingerDownAt >= 0) cancelTouchInput();
         this.touchscreenMouseDisabled = disabled;
     }
 }

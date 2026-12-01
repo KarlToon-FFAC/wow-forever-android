@@ -15,7 +15,7 @@ import java.util.EnumMap;
 /** Each finger keeps its initial quadrant and gesture until lift or cancellation. */
 final class ShooterQuadrantInput {
     private final InputControlsView view;
-    private static final long TAP_TIMEOUT_MS = 250;
+    static final long TAP_TIMEOUT_MS = 250;
     private final int slop;
     private final float stickTapSlop;
     private final Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -48,6 +48,10 @@ final class ShooterQuadrantInput {
         grid.setColor(0xa6a9c4c7);
         grid.setStrokeWidth(Math.max(1f, density));
         grid.setPathEffect(new DashPathEffect(new float[]{6f * density, 5f * density}, 0));
+    }
+
+    static long portraitMouseHoldMillis() {
+        return Math.max(700L, ViewConfiguration.getLongPressTimeout());
     }
 
     static int index(float x, float y, int width, int height) {
@@ -94,8 +98,8 @@ final class ShooterQuadrantInput {
                         // Decide once, on the first movement beyond touch slop. A pause
                         // during a normal pointer drag must never grab the target.
                         boolean upper = c.index < 2;
-                        long systemDelay = ViewConfiguration.getLongPressTimeout();
-                        boolean heldBeforeMoving = eventTime - c.time >= (upper ? Math.max(700L, systemDelay) : systemDelay);
+                        long holdMillis = upper ? portraitMouseHoldMillis() : ViewConfiguration.getLongPressTimeout();
+                        boolean heldBeforeMoving = eventTime - c.time >= holdMillis;
                         if (drag == QuadrantDrag.POINTER && c.allowTap && heldBeforeMoving) {
                             switch (c.config.getMouseHold()) {
                                 case LEFT: press(c, Binding.MOUSE_LEFT_BUTTON); break;
