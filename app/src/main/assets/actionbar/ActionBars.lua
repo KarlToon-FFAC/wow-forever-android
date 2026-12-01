@@ -141,7 +141,8 @@ end
 -- 4x2 physical pixels per cell. Each RGB channel carries four bits. Calibration
 -- swatches compensate for gamma; the checksum rejects partially presented frames.
 local cols, count = 64, 23 + 7*#slots + 2
-local capacity = count + 5 + 48 + 128 + 96
+local maxNameBytes = 128 -- Full UTF-8 first name, separator and surname.
+local capacity = count + 5 + maxNameBytes + 128 + 96
 local rows = math.ceil(capacity/cols)
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
@@ -254,6 +255,28 @@ local lastName, lastRealm, lastID, nextIdentity, inWorld = nil, nil, nil, 0, fal
 local function plain(v, limit)
     return public(v) and type(v)=="string" and #v<=limit and v or ""
 end
+-- Forever returns first name and surname separately from UnitName. GetUnitName
+-- supplies the complete display string, including the client's separator.
+local nameConstants = Constants and Constants.CharacterNameSeparatorConsts
+local foreverNames = nameConstants ~= nil or
+    (GetBuildInfo and select(4, GetBuildInfo()) == 16001)
+local function playerName()
+    local full = plain(GetUnitName and GetUnitName("player", false), maxNameBytes)
+    if not UnitName then return full end
+    local first, second = UnitName("player")
+    first = plain(first, maxNameBytes)
+    if full ~= "" and full ~= first then return full end
+    if first == "" then return full end
+    if foreverNames then
+        local surname = plain(second, maxNameBytes)
+        if surname ~= "" and not first:find("%s") then
+            local separator = nameConstants and nameConstants.CHARACTERNAME_SURNAME_SEPARATOR
+            if type(separator) ~= "string" or separator == "" then separator = " " end
+            return plain(first .. separator .. surname, maxNameBytes)
+        end
+    end
+    return first
+end
 local function characterID()
     local saved = plain(WFP_LayoutCharacterID, 96)
     if saved:sub(1,6)=="local-" then return saved end
@@ -271,10 +294,10 @@ end
 local function publishIdentity(now)
     if now < nextIdentity then return end
     nextIdentity = now + 1
-    if not UnitName then return end
+    if not GetUnitName and not UnitName then return end
     local name, realm, id = "", "", ""
     if inWorld then
-        name=plain(UnitName("player"),48)
+        name=playerName()
         if name=="" then return end
         realm=plain(GetRealmName and GetRealmName(),128)
         id=characterID()

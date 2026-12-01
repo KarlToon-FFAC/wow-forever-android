@@ -100,7 +100,7 @@ internal object ActionBarWire {
                 val realmSize = word(start + 2)
                 val idSize = if (modern) word(start + 3) else 0
                 val data = start + if (modern) 4 else 3
-                if ((modern || magic == 0xBA7) && nameSize <= 48 && realmSize <= 128 &&
+                if ((modern || magic == 0xBA7) && nameSize <= 128 && realmSize <= 128 &&
                     idSize <= 96 && fits(data + nameSize + realmSize + idSize)) {
                     decodeCharacter(nameSize, realmSize, idSize, start, data, ::word)
                 } else null

@@ -44,8 +44,9 @@ function IsUsableAction(slot) if slot==61 then return false,true end; return tru
 local stanceMode = arg and arg[2]=="stance"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
+local surnameMode = arg and arg[2]=="surnames"
 local emptyRealm = arg and arg[2]=="emptyrealm"
-local characterMode = emptyRealm or (arg and arg[2]=="character")
+local characterMode = surnameMode or emptyRealm or (arg and arg[2]=="character")
 local liveName, liveRealm = "鬼头大王", "艾尔文森林"
 local liveId="Player-123-0000ABCD"
 if emptyRealm then liveRealm="" end
@@ -55,6 +56,13 @@ if characterMode then
     function time() return 1700000000 end
     function UnitName(unit) assert(unit=="player"); return liveName end
     function GetRealmName() return liveRealm end
+end
+local firstPart, secondPart = "鬼头", "圣盾"
+if surnameMode then
+    liveRealm=""
+    Constants={CharacterNameSeparatorConsts={CHARACTERNAME_SURNAME_SEPARATOR=" "}}
+    function UnitName() return firstPart, secondPart end
+    function GetUnitName() return firstPart.." "..secondPart end
 end
 local forms=2
 function GetNumShapeshiftForms() return forms end
@@ -66,6 +74,31 @@ function GetShapeshiftFormCooldown(i) return 999,i==1 and 3 or 0,1,1 end
 assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars',{slots=selected})
 local function step() hooks.OnUpdate(nil,.11) end
 local function event(name) hooks.OnEvent(nil,name) end
+if surnameMode then
+    local function login(expected)
+        event("PLAYER_ENTERING_WORLD")
+        hooks.OnUpdate(nil,1)
+        assert(cells[26]==0xBA8 and cells[27]==#expected and cells[28]==0, expected)
+        for i=1,#expected do assert(cells[29+i]==expected:byte(i), expected) end
+    end
+    local file=assert(io.open(arg[1],"w"))
+    login("鬼头 圣盾")
+    file:write(table.concat(cells,","),"\n")
+    event("PLAYER_LEAVING_WORLD")
+    liveId="Player-123-0000ABCE"; secondPart="圣光"
+    login("鬼头 圣光")
+    file:write(table.concat(cells,","),"\n")
+    event("PLAYER_LEAVING_WORLD"); GetUnitName=nil
+    login("鬼头 圣光")
+    event("PLAYER_LEAVING_WORLD"); GetUnitName=function() return firstPart end
+    login("鬼头 圣光")
+    event("PLAYER_LEAVING_WORLD")
+    firstPart,secondPart="十方清风明月长安城","晨星暮雪山河万里春"
+    login(firstPart.." "..secondPart)
+    file:write(table.concat(cells,","),"\n"); file:close()
+    print("Full-name relay passed for shared first names, tuple fallback and UTF-8 over 48 bytes.")
+    return
+end
 if characterMode then
     event("PLAYER_ENTERING_WORLD")
     hooks.OnUpdate(nil,1)
