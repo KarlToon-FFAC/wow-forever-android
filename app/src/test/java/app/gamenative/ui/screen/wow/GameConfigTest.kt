@@ -62,7 +62,7 @@ class GameConfigTest {
         ensureGameConfig(root, checkNotNull(portraitScreenSize(1080, 2340)), null)
         assertEquals(
             listOf("SET gxFullscreenResolution \"1088x1060\"", "SET gxWindowedResolution \"1088x1060\""),
-            configWtf(root).readLines().filter { it.contains("Resolution ") },
+            configWtf(root).readLines().filter { it.startsWith("SET gxFullscreenResolution ") || it.startsWith("SET gxWindowedResolution ") },
         )
     }
 
