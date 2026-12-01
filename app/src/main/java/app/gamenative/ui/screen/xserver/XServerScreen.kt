@@ -1563,7 +1563,7 @@ fun XServerScreen(
                 isKeyboard &&
                 it.event.keyCode == KeyEvent.KEYCODE_ESCAPE
             if (escPressed) {
-                keyboardEscMenuHandler.handleOverlayEsc(it.event, keyboard)
+                keyboardEscMenuHandler.handleOverlayEsc(it.event)
                 if (it.event.action == KeyEvent.ACTION_DOWN && it.event.repeatCount == 0) {
                     if (BuildConfig.MODERN_ANDROID) {
                         (context as? ComponentActivity)?.onBackPressedDispatcher?.onBackPressed()

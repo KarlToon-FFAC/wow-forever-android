@@ -15,6 +15,7 @@ internal class KeyboardEscMenuHandler(
 ) {
     private var menuJob: Job? = null
     private var menuTriggered = false
+    private var releasePending: (() -> Unit)? = null
 
     fun isEsc(event: KeyEvent): Boolean =
         event.keyCode == KeyEvent.KEYCODE_ESCAPE
@@ -22,14 +23,13 @@ internal class KeyboardEscMenuHandler(
     fun cancel() {
         menuJob?.cancel()
         menuJob = null
+        releasePending?.invoke()
+        releasePending = null
+        menuTriggered = false
     }
 
-    fun handleOverlayEsc(event: KeyEvent, keyboard: Keyboard?) {
-        if (event.action == KeyEvent.ACTION_UP && menuJob != null && !menuTriggered) {
-            dispatchEscToGame(event, keyboard)
-        }
-        cancel()
-        menuTriggered = false
+    fun handleOverlayEsc(event: KeyEvent) {
+        if (event.action == KeyEvent.ACTION_UP) cancel()
     }
 
     fun handleGameEsc(
@@ -40,34 +40,27 @@ internal class KeyboardEscMenuHandler(
     ): Boolean {
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> {
-                if (event.repeatCount == 0) {
-                    menuTriggered = false
-                    cancel()
-                    menuJob = scope.launch {
-                        delay(KEYBOARD_ESC_MENU_HOLD_MS)
-                        if (canOpenMenu()) {
-                            menuTriggered = true
-                            menuJob = null
-                            dispatchEscToGame(event.asEscEvent(action = KeyEvent.ACTION_UP), keyboard)
-                            openMenu()
-                        }
+                if (event.repeatCount != 0) return releasePending != null || menuTriggered
+                cancel()
+                if (!dispatchEscToGame(event, keyboard)) return false
+                releasePending = { dispatchEscToGame(event.asEscEvent(KeyEvent.ACTION_UP), keyboard) }
+                menuJob = scope.launch {
+                    delay(KEYBOARD_ESC_MENU_HOLD_MS)
+                    if (canOpenMenu()) {
+                        releasePending?.invoke()
+                        releasePending = null
+                        menuTriggered = true
+                        openMenu()
                     }
                 }
-                dispatchEscToGame(event, keyboard)
+                true
             }
             KeyEvent.ACTION_UP -> {
-                val shouldReleaseGameEsc = menuJob != null && !menuTriggered
-                val shouldConsume = menuJob != null || menuTriggered
-
+                val handled = releasePending != null || menuTriggered
                 cancel()
-                if (shouldReleaseGameEsc) {
-                    dispatchEscToGame(event, keyboard)
-                } else {
-                    menuTriggered = false
-                    shouldConsume
-                }
+                handled
             }
-            else -> dispatchEscToGame(event, keyboard)
+            else -> false
         }
     }
 

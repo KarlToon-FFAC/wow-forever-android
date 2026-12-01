@@ -101,11 +101,16 @@ public class Keyboard {
 
             XKeycode xKeycode = keycodeMap[keyCode];
             if (xKeycode == null) return false;
+            if (xKeycode == XKeycode.KEY_ESC) {
+                if (action == KeyEvent.ACTION_UP) xServer.injectKeyRelease(xKeycode);
+                else if (event.getRepeatCount() == 0) xServer.injectKeyPress(xKeycode, 0, false);
+                return true;
+            }
 
             if (action == KeyEvent.ACTION_DOWN) {
                 boolean shiftPressed = event.isShiftPressed() || keyCode == KeyEvent.KEYCODE_AT || keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND || keyCode == KeyEvent.KEYCODE_PLUS;
                 if (shiftPressed) xServer.injectKeyPress(XKeycode.KEY_SHIFT_L);
-                xServer.injectKeyPress(xKeycode, printableKeysym(event), xKeycode != XKeycode.KEY_ESC);
+                xServer.injectKeyPress(xKeycode, printableKeysym(event));
             }
             else if (action == KeyEvent.ACTION_UP) {
                 xServer.injectKeyRelease(XKeycode.KEY_SHIFT_L);

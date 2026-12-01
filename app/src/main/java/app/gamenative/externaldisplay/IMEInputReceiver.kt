@@ -74,7 +74,7 @@ class IMEInputReceiver internal constructor(
             incompleteText = false
         } else {
             incompleteText = true
-            android.widget.Toast.makeText(context, app.gamenative.R.string.game_ime_failed, android.widget.Toast.LENGTH_SHORT).show()
+            app.gamenative.ui.util.SnackbarManager.show(context.getString(app.gamenative.R.string.game_ime_failed))
         }
     }
 
