@@ -14,7 +14,7 @@ object ActionBarSlot {
 }
 
 internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0, val previewKey: Int = 0)
-internal data class WowCharacter(val name: String, val realm: String)
+internal data class WowCharacter(val name: String, val realm: String, val playerId: String = "")
 internal data class CharacterSample(val character: WowCharacter?)
 internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>, val dismissKey: Int = 0, val identity: CharacterSample? = null)
 
@@ -31,14 +31,22 @@ internal object ActionBarWire {
         // Keep one pixel of slack for fractional UI scale and viewport rounding.
         var ox = -1
         var oy = 0
+        var swapped = false
         search@ for (y in 0..3) for (x in 0..7) {
-            if (signature(sample(x + 1, y)) == 5 && signature(sample(x + 5, y)) == 2 &&
-                signature(sample(x + 9, y)) == 1 && signature(sample(x + 13, y)) == 6) {
-                ox = x; oy = y; break@search
+            if (signature(sample(x + 1, y)) == 5 && signature(sample(x + 5, y)) == 2) {
+                val blue = signature(sample(x + 9, y))
+                val yellow = signature(sample(x + 13, y))
+                if ((blue == 1 && yellow == 6) || (blue == 4 && yellow == 3)) {
+                    swapped = blue == 4
+                    ox = x; oy = y; break@search
+                }
             }
         }
         if (ox < 0) return null
-        fun pixel(cell: Int): Int = sample(ox + cell % 64 * 4 + 1, oy + cell / 64 * 2)
+        fun pixel(cell: Int): Int {
+            val c = sample(ox + cell % 64 * 4 + 1, oy + cell / 64 * 2)
+            return if (swapped) ((c and 255) shl 16) or (c and 0xff00) or (c ushr 16 and 255) else c
+        }
         val ramp = IntArray(16) { pixel(it + 4) }
         val levels = Array(3) { channel -> IntArray(16) { (ramp[it] ushr (channel * 8)) and 255 } }
         if (levels.any { lane -> (1..15).any { lane[it] <= lane[it - 1] } }) return null
@@ -85,33 +93,40 @@ internal object ActionBarWire {
                 height >= oy + (last / 64 + 1) * 2 &&
                 (oy + last / 64 * 2).toLong() * stride + ox + (last % 64) * 4 + 1 < pixels.limit()
             val start = tail + 1
-            if (fits(start + 2) && word(start) == 0xBA7) {
-                val nameLength = word(start + 1)
-                val realmLength = word(start + 2)
-                val last = start + 3 + nameLength + realmLength
-                if (nameLength <= 48 && realmLength <= 128 && fits(last))
-                    decodeCharacter(nameLength, realmLength, start, ::word)
-                else null
+            if (fits(start + 3)) {
+                val magic = word(start)
+                val modern = magic == 0xBA8
+                val nameSize = word(start + 1)
+                val realmSize = word(start + 2)
+                val idSize = if (modern) word(start + 3) else 0
+                val data = start + if (modern) 4 else 3
+                if ((modern || magic == 0xBA7) && nameSize <= 48 && realmSize <= 128 &&
+                    idSize <= 96 && fits(data + nameSize + realmSize + idSize)) {
+                    decodeCharacter(nameSize, realmSize, idSize, start, data, ::word)
+                } else null
             } else null
         } else null
         return BarFrame(beat, readings, dismissKey, identity)
     }
 
-    private fun decodeCharacter(nameSize: Int, realmSize: Int, start: Int, word: (Int) -> Int): CharacterSample? {
-        if ((nameSize == 0) != (realmSize == 0)) return null
-        var sum = ((0xBA7 * 31 + nameSize) * 31 + realmSize) % 4093
-        val bytes = ByteArray(nameSize + realmSize)
+    private fun decodeCharacter(nameSize: Int, realmSize: Int, idSize: Int, start: Int, data: Int,
+                                word: (Int) -> Int): CharacterSample? {
+        if (nameSize == 0 && (realmSize != 0 || idSize != 0)) return null
+        var sum = 0
+        for (pos in start until data) sum = (sum * 31 + word(pos)) % 4093
+        val bytes = ByteArray(nameSize + realmSize + idSize)
         for (i in bytes.indices) {
-            val value = word(start + 3 + i)
+            val value = word(data + i)
             if (value !in 1..255) return null
             bytes[i] = value.toByte()
             sum = (sum * 31 + value) % 4093
         }
-        if (sum != word(start + 3 + bytes.size)) return null
+        if (sum != word(data + bytes.size)) return null
         if (bytes.isEmpty()) return CharacterSample(null)
         return try {
+            val endRealm = nameSize + realmSize
             CharacterSample(WowCharacter(bytes.decodeToString(0, nameSize, true),
-                bytes.decodeToString(nameSize, bytes.size, true)))
+                bytes.decodeToString(nameSize, endRealm, true), bytes.decodeToString(endRealm, bytes.size, true)))
         } catch (_: java.nio.charset.CharacterCodingException) { null }
     }
 }

@@ -44,10 +44,15 @@ function IsUsableAction(slot) if slot==61 then return false,true end; return tru
 local stanceMode = arg and arg[2]=="stance"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
-local characterMode = arg and arg[2]=="character"
+local emptyRealm = arg and arg[2]=="emptyrealm"
+local characterMode = emptyRealm or (arg and arg[2]=="character")
 local liveName, liveRealm = "鬼头大王", "艾尔文森林"
+local liveId="Player-123-0000ABCD"
+if emptyRealm then liveRealm="" end
 if characterMode then
     selected={}
+    function UnitGUID() return liveId end
+    function time() return 1700000000 end
     function UnitName(unit) assert(unit=="player"); return liveName end
     function GetRealmName() return liveRealm end
 end
@@ -65,15 +70,23 @@ if characterMode then
     event("PLAYER_ENTERING_WORLD")
     hooks.OnUpdate(nil,1)
     assert(cells[22]==128 and cells[23]==0 and next(aliases)==nil)
-    assert(cells[26]==0xBA7 and cells[27]==#liveName and cells[28]==#liveRealm)
+    assert(cells[26]==0xBA8 and cells[27]==#liveName and cells[28]==#liveRealm and cells[29]==#liveId)
     if arg[1] then local file=assert(io.open(arg[1],"w")); file:write(table.concat(cells,",")); file:close() end
     event("PLAYER_LEAVING_WORLD")
-    assert(cells[27]==0 and cells[28]==0)
+    assert(cells[27]==0 and cells[28]==0 and cells[29]==0)
     liveName,liveRealm="小号","新服"
     event("PLAYER_ENTERING_WORLD")
     hooks.OnUpdate(nil,1)
-    assert(cells[27]==#liveName and cells[28]==#liveRealm and cells[29]==liveName:byte(1))
-    print("Character changes relayed without dynamic slots or keyboard overrides.")
+    assert(cells[27]==#liveName and cells[28]==#liveRealm and cells[30]==liveName:byte(1))
+    -- A client with an unreadable GUID and no realm API still reports the role.
+    event("PLAYER_LEAVING_WORLD")
+    liveId=secret; GetRealmName=nil; WFP_LayoutCharacterID=nil
+    event("PLAYER_ENTERING_WORLD"); hooks.OnUpdate(nil,1)
+    local localId=WFP_LayoutCharacterID
+    assert(localId:match("^local%-") and cells[27]==#liveName and cells[28]==0 and cells[29]==#localId)
+    event("PLAYER_LEAVING_WORLD"); event("PLAYER_ENTERING_WORLD"); hooks.OnUpdate(nil,1)
+    assert(WFP_LayoutCharacterID==localId)
+    print("Character changes relayed with empty realm, restricted GUID and zero dynamic slots.")
     return
 end
 step(); assert(events.ACTIONBAR_PAGE_CHANGED and events.UPDATE_BINDINGS)

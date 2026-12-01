@@ -3,9 +3,16 @@ package app.gamenative.actionbar
 import android.os.SystemClock
 import com.winlator.inputcontrols.Binding
 import com.winlator.inputcontrols.BindingCombo
-import com.winlator.renderer.GPUImage
+import com.winlator.renderer.NativeTexture
 import com.winlator.xserver.Drawable
 import java.nio.ByteOrder
+
+internal enum class CharacterRelayState(val message: String) {
+    WAITING("等待游戏提交画面"), UNREADABLE("已收到画面，暂时无法读取像素"),
+    NO_PACKET("已读到画面，尚未识别「竖屏动作条」插件数据"),
+    NO_IDENTITY("已识别插件数据，尚未收到有效角色信息"), OUTSIDE("插件报告角色尚未进入世界"),
+    READY("已自动识别当前角色")
+}
 
 object ActionBarSync {
     private data class Snapshot(val frame: BarFrame, val observed: Long)
@@ -15,8 +22,10 @@ object ActionBarSync {
     private val currentCharacter = kotlinx.coroutines.flow.MutableStateFlow<WowCharacter?>(null)
     internal val character: kotlinx.coroutines.flow.StateFlow<WowCharacter?> get() = currentCharacter
     private var nextIdentityRead = 0L
-    private var nextRead = 0L
-    @JvmStatic @Synchronized fun reset() { snapshot = null; nextRead = 0; nextIdentityRead = 0; currentCharacter.value = null }
+    private val state = kotlinx.coroutines.flow.MutableStateFlow(CharacterRelayState.WAITING)
+    internal val characterState: kotlinx.coroutines.flow.StateFlow<CharacterRelayState> get() = state
+    private val nextRead = LongArray(2)
+    @JvmStatic @Synchronized fun reset() { snapshot = null; nextRead.fill(0); nextIdentityRead = 0; currentCharacter.value = null; state.value = CharacterRelayState.WAITING }
 
     internal fun reading(slot: Int): SlotReading? {
         val now = SystemClock.uptimeMillis()
@@ -53,23 +62,38 @@ object ActionBarSync {
         return TooltipKeys(show, dismiss)
     }
 
-    @JvmStatic @Synchronized fun onPresent(pixmap: Drawable, width: Int, height: Int, screenWidth: Int, screenHeight: Int) {
+    @JvmStatic @Synchronized fun onPresent(pixmap: Drawable, width: Int, height: Int, screenWidth: Int, screenHeight: Int, sharedMemory: Boolean) {
         val now = SystemClock.uptimeMillis()
-        if (!enabled || now < nextRead || width < screenWidth * .6 || height < screenHeight * .6) return
+        val path = if (sharedMemory) 1 else 0
+        if (!enabled || now < nextRead[path] || width < screenWidth * .6 || height < screenHeight * .6) return
         val readIdentity = now >= nextIdentityRead
-        nextRead = now + if (hasActionSlots) 40 else 500
+        nextRead[path] = now + if (hasActionSlots) 40 else 500
         synchronized(pixmap.renderLock) {
-            val gpu = pixmap.texture as? GPUImage
-            val buffer = (if (gpu != null) gpu.virtualData else pixmap.data) ?: return
-            val h = pixmap.height.toInt()
-            if (h <= 0) return
-            val stride = gpu?.stride?.toInt()?.takeIf { it > 0 } ?: (buffer.capacity() / h / 4)
+            val native = pixmap.texture as? NativeTexture
+            val buffer = if (native != null) native.virtualData else pixmap.data
+            if (buffer == null) {
+                if (currentCharacter.value == null && state.value == CharacterRelayState.WAITING)
+                    state.value = CharacterRelayState.UNREADABLE
+                return
+            }
+            val h = minOf(height, pixmap.height.toInt())
+            val stride = pixmap.stride.toInt()
+            if (h <= 0 || stride <= 0) return
             val bytes = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
             bytes.clear()
-            val decoded = ActionBarWire.decode(bytes.asIntBuffer(), minOf(width, stride), minOf(height, h), stride, readIdentity) ?: return
+            val decoded = ActionBarWire.decode(bytes.asIntBuffer(), minOf(width, pixmap.width.toInt(), stride), h, stride, readIdentity)
+            if (decoded == null) {
+                if (currentCharacter.value == null && (state.value == CharacterRelayState.WAITING || state.value == CharacterRelayState.UNREADABLE))
+                    state.value = CharacterRelayState.NO_PACKET
+                return
+            }
             if (readIdentity) {
-                nextIdentityRead = now + 750
-                decoded.identity?.let { currentCharacter.value = it.character }
+                val sample = decoded.identity
+                if (sample != null) {
+                    nextIdentityRead = now + 750
+                    currentCharacter.value = sample.character
+                    state.value = if (sample.character == null) CharacterRelayState.OUTSIDE else CharacterRelayState.READY
+                } else if (currentCharacter.value == null) state.value = CharacterRelayState.NO_IDENTITY
             }
             if (snapshot?.frame?.heartbeat != decoded.heartbeat) snapshot = Snapshot(decoded, now)
         }

@@ -1,5 +1,6 @@
 ## Interface: 16001, 120105
 ## Title: 竖屏动作条
 ## Notes: 将所选动作条格子的图标和冷却显示在手机控件上。
+## SavedVariablesPerCharacter: WFP_LayoutCharacterID
 Slots.lua
 ActionBars.lua

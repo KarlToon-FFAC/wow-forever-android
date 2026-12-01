@@ -141,13 +141,14 @@ end
 -- 4x2 physical pixels per cell. Each RGB channel carries four bits. Calibration
 -- swatches compensate for gamma; the checksum rejects partially presented frames.
 local cols, count = 64, 23 + 7*#slots + 2
-local capacity = count + 4 + 48 + 128
+local capacity = count + 5 + 48 + 128 + 96
 local rows = math.ceil(capacity/cols)
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
 local function scale()
     local _, h = GetPhysicalScreenSize()
-    if h and h > 0 then f:SetScale(768/h) end
+    local parentScale = not f.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
+    if h and h > 0 and parentScale>0 then f:SetScale(768/h/parentScale) end
     f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
     f:SetSize(cols*4, rows*2)
 end
@@ -249,25 +250,44 @@ local function availability(slot)
 end
 -- Optional trailer following the action-bar footer. The two fields are UTF-8
 -- byte strings. Their separate checksum lets older action frames remain usable.
-local lastName, lastRealm, nextIdentity, leaving = nil, nil, 0, false
+local lastName, lastRealm, lastID, nextIdentity, inWorld = nil, nil, nil, 0, false
+local function plain(v, limit)
+    return public(v) and type(v)=="string" and #v<=limit and v or ""
+end
+local function characterID()
+    local saved = plain(WFP_LayoutCharacterID, 96)
+    if saved:sub(1,6)=="local-" then return saved end
+    local id = plain(UnitGUID and UnitGUID("player"), 96)
+    if id == "" and saved ~= "" then return saved end
+    if id == "" then
+        -- Per-character SavedVariables give us a stable local identity even when
+        -- the client does not expose a player GUID. Never derive a realm from it.
+        id = string.format("local-%x-%04x%04x%04x%04x", time(), math.random(0,65535),
+            math.random(0,65535), math.random(0,65535), math.random(0,65535))
+    end
+    if saved~=id then WFP_LayoutCharacterID=id end
+    return id
+end
 local function publishIdentity(now)
     if now < nextIdentity then return end
     nextIdentity = now + 1
-    if not UnitName or not GetRealmName then return end
-    local name, realm = "", ""
-    if not leaving then
-        name, realm = UnitName("player"), GetRealmName()
-        if not public(name) or not public(realm) or type(name)~="string" or type(realm)~="string"
-                or #name==0 or #realm==0 or #name>48 or #realm>128 then return end
+    if not UnitName then return end
+    local name, realm, id = "", "", ""
+    if inWorld then
+        name=plain(UnitName("player"),48)
+        if name=="" then return end
+        realm=plain(GetRealmName and GetRealmName(),128)
+        id=characterID()
     end
-    if lastName==name and lastRealm==realm then return end
-    local oldEnd = lastName and count+3+#lastName+#lastRealm
-    lastName, lastRealm = name, realm
+    if lastName==name and lastRealm==realm and lastID==id then return end
+    local oldEnd = lastName and count+4+#lastName+#lastRealm+#lastID
+    lastName, lastRealm, lastID = name, realm, id
     local pos,sum=count,0
     local function write(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
-    write(0xBA7); write(#name); write(#realm)
-    for i=1,#name do write(name:byte(i)) end
-    for i=1,#realm do write(realm:byte(i)) end
+    write(0xBA8); write(#name); write(#realm); write(#id)
+    for _,field in ipairs({name,realm,id}) do
+        for i=1,#field do write(field:byte(i)) end
+    end
     put(pos,sum)
     if oldEnd then
         for i=pos+1,oldEnd do cells[i]:Hide(); previous[i]=nil end
@@ -296,12 +316,11 @@ local function publish()
         emit(id + flags*128); emit(valid and tokens[id] or 0); emit(math.floor(icon/4096)); emit(icon%4096); emit(time); emit(frac); emit(previewTokens[id] or 0)
     end
     put(pos,sum); put(pos+1,0x0FF)
-    publishIdentity(now)
 end
 f:SetScript("OnEvent", function(_, event)
     if applying then return end
-    if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LOGIN" then leaving=false; nextIdentity=0 end
-    if event=="PLAYER_LEAVING_WORLD" then leaving=true; nextIdentity=0; publishIdentity(GetTime()) end
+    if event=="PLAYER_ENTERING_WORLD" then inWorld=true; nextIdentity=0 end
+    if event=="PLAYER_LEAVING_WORLD" then inWorld=false; nextIdentity=0; publishIdentity(GetTime()) end
     if event=="PLAYER_LOGIN" or event=="UPDATE_BINDINGS" or event=="PLAYER_REGEN_ENABLED" then bindingDirty=true end
     if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then scale() end
     dirty=true
@@ -311,7 +330,12 @@ f:SetScript("OnUpdate",function(_,dt)
     elapsed=elapsed+dt
     if #slots==0 and elapsed<.75 then return end
     if elapsed<.10 and not (dirty and elapsed>=.033) then return end
-    if bindingDirty and not InCombatLockdown() then bind() end
-    elapsed,dirty=0,false; publish()
+    elapsed,dirty=0,false
+    if bindingDirty and not InCombatLockdown() then
+        local ok=pcall(bind)
+        if not ok then applying,bindingDirty=false,false end
+    end
+    publish()
+    publishIdentity(GetTime())
 end)
 scale()

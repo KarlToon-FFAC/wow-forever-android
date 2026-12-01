@@ -606,7 +606,12 @@ fun XServerScreen(
         if (container.id == CONTAINER_ID) app.gamenative.ui.screen.wow.auth.WowLoginProfiles.current(context) else null
     }
     val layoutBindings = remember(context) { CharacterLayoutBindings(context) }
-    val wowCharacter by app.gamenative.actionbar.ActionBarSync.character.collectAsState()
+    val liveCharacter by app.gamenative.actionbar.ActionBarSync.character.collectAsState()
+    var manualCharacter by remember(container, wowLayoutAccount) { mutableStateOf<app.gamenative.actionbar.WowCharacter?>(null) }
+    val wowCharacter = liveCharacter ?: manualCharacter
+    LaunchedEffect(liveCharacter) {
+        if (liveCharacter != null) manualCharacter = null
+    }
     var bindingRevision by remember { mutableIntStateOf(0) }
     var lastResolvedLayout by remember(container) { mutableStateOf<Pair<app.gamenative.actionbar.WowCharacter?, Int?>?>(null) }
     DisposableEffect(container) { onDispose { container.sessionLayoutId = null } }
@@ -2775,7 +2780,8 @@ fun XServerScreen(
                 characterBindings = {
                     if (wowLayoutAccount != null) {
                         val profiles = PluviaApp.inputControlsManager?.getProfiles(false).orEmpty()
-                        CharacterLayoutActions(wowLayoutAccount, wowCharacter, profiles, layoutBindings, bindingRevision) { bindingRevision++ }
+                        CharacterLayoutActions(wowLayoutAccount, liveCharacter, manualCharacter, { manualCharacter = it },
+                            profiles, layoutBindings, bindingRevision) { bindingRevision++ }
                     }
                 },
                 onAdd = {

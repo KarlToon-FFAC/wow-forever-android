@@ -122,6 +122,10 @@ public class MITSHMExtension implements Extension {
         if (clippedW > 0 && clippedH > 0
                 && clippedW * clippedH * 5 >= drawable.width * drawable.height * 4
                 && client.connectorClient != null) {
+            if (depth == 24 || depth == 32) {
+                app.gamenative.actionbar.ActionBarSync.onPresent(drawable, drawable.width, drawable.height,
+                        client.xServer.screenInfo.width, client.xServer.screenInfo.height, true);
+            }
             long delayNs = com.winlator.xserver.ShmFramePacer.framePresented(drawableId);
             if (delayNs > 0) {
                 client.connectorClient.getConnector().pauseClientReads(client.connectorClient, delayNs);

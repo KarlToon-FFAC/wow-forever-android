@@ -67,6 +67,23 @@ class ActionBarWireTest {
         assertEquals(CharacterSample(null), read(leftWorld).identity)
     }
 
+    @Test fun readsActualForeverEmptyRealmFrameInBothChannelOrders() {
+        val values = javaClass.getResourceAsStream("/actionbar/relay-empty-realm-frame.csv")!!.bufferedReader().use {
+            it.readText().trim().split(',').map(String::toInt)
+        }
+        val pixels = buffer(values)
+        val expected = WowCharacter("鬼头大王", "", "Player-123-0000ABCD")
+        fun read() = ActionBarWire.decode(pixels, 256, 4, 320, true)!!.identity?.character
+        assertEquals(expected, read())
+        for (i in 0 until pixels.limit()) {
+            val c = pixels.get(i)
+            pixels.put(i, ((c and 255) shl 16) or (c and 0xff00) or (c ushr 16 and 255))
+        }
+        assertEquals(expected, read())
+        val damaged = values.toMutableList().apply { this[lastIndex] = this[lastIndex] xor 1 }
+        assertNull(ActionBarWire.decode(buffer(damaged), 256, 4, 320, true)!!.identity)
+    }
+
     @Test fun rejectsMixedFramesClippedFramesAndMissingHeader() {
         val bad = words.toMutableList(); bad[25] = bad[25] xor 1
         assertNull(ActionBarWire.decode(buffer(bad), 256,4,320))
