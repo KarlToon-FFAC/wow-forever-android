@@ -710,7 +710,7 @@
     <string name="gyro_milliseconds_value">%1$d 毫秒</string>
     <string name="reset_gyro_settings">重置陀螺仪设置</string>
     <string name="volume_mode_shift_toggle">实体音量键切层</string>
-    <string name="volume_mode_shift_description">按住音量加切到 A 层，轻点上半屏发右键，滑动可按住右键转视角；按住音量减切到 B 层，在上半屏上下滑动滚轮。松开恢复，关闭此项可调系统音量。</string>
+    <string name="volume_mode_shift_description">音量加进入 A 层，音量减进入 B 层。竖屏上半屏在 A 层可右键点击或拖动，在 B 层可上下滑动滚轮。关闭后可调系统音量。</string>
     <string name="icon_with_label">图标旁显示文字</string>
     <string name="menu_display_size">菜单大小 · %1$d%%</string>
     <string name="notebook_pointer_speed">触摸板指针灵敏度 · %1$.1f×</string>

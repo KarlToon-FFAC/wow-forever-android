@@ -267,12 +267,12 @@ public class InputControlsView extends View {
     }
 
     public boolean isModeShiftHeld(ControlElement element) {
-        return modePointers.indexOfValue(element) >= 0;
+        return modePointers.indexOfValue(element) >= 0 || modeLayers.isLatched(element.getModeShiftTarget());
     }
 
     private void onLayerChanged(ControlLayer previous) {
         if (separateGameSurface && touchpadView != null) {
-            touchpadView.setVolumeTouchLayer(modeLayers.physicalLayer());
+            touchpadView.setVolumeTouchLayer(modeLayers.active());
         }
         ControlLayer current = modeLayers.active();
         if (profile == null || current == previous) return;
@@ -290,6 +290,13 @@ public class InputControlsView extends View {
             if (pointer == rightJoystickPointerId) releaseRightJoystick();
         }
         commitGamepadState();
+        invalidate();
+    }
+
+    public void setModeShiftToggle(boolean enabled) {
+        ControlLayer previous = modeLayers.active();
+        modeLayers.setToggle(enabled);
+        onLayerChanged(previous);
         invalidate();
     }
 

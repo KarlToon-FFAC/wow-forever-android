@@ -171,4 +171,14 @@ class CurseForgeSourceTest {
         assertEquals(withoutFile, CurseForgeSource.decodeCached(CurseForgeSource.encodeCached(withoutFile)))
         assertNull(CurseForgeSource.decodeCached("not json"))
     }
+    @Test
+    fun compatibleFileCanBeOutsideMirrorDefault() {
+        val raw = org.json.JSONObject(projectJson(listOf("12.1.5")))
+        val other = org.json.JSONObject(raw.getJSONObject("download").toString())
+            .put("id", 9000000L).put("versions", org.json.JSONArray().put("1.60.1"))
+        raw.put("files", org.json.JSONArray().put(other))
+        assertEquals(9000000L, CurseForgeSource.parseProject(raw.toString(), "1.60.1")?.file?.id)
+        assertEquals(9777319L, CurseForgeSource.fileIdFromUrl("https://www.curseforge.com/wow/addons/restedxp-guide/files/9777319?tab=x"))
+        assertNull(CurseForgeSource.fileIdFromUrl("https://other.example/files/9777319"))
+    }
 }

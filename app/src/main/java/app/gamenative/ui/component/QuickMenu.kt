@@ -2005,6 +2005,19 @@ private fun MovementHapticsToggle(container: Container) {
 
 @Composable
 private fun VolumeModeShiftToggle(container: Container) {
+    var toggle by remember(container) { mutableStateOf(container.isModeShiftToggle) }
+    QuickMenuToggleRow(
+        title = stringResource(R.string.mode_shift_behavior),
+        subtitle = stringResource(if (toggle) R.string.mode_shift_toggle else R.string.mode_shift_hold),
+        enabled = toggle,
+        accentColor = PluviaTheme.colors.accentPurple,
+        onToggle = {
+            toggle = !toggle
+            container.isModeShiftToggle = toggle
+            PluviaApp.inputControlsView?.setModeShiftToggle(toggle)
+            container.saveData()
+        },
+    )
     var enabled by remember(container) { mutableStateOf(container.isVolumeModeShiftEnabled) }
     QuickMenuToggleRow(
         title = stringResource(R.string.volume_mode_shift_toggle),

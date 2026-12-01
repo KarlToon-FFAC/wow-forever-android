@@ -46,18 +46,14 @@ import app.gamenative.ui.theme.WowMuted
 import app.gamenative.ui.theme.WowSubtle
 import app.gamenative.ui.util.SnackbarManager
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -112,10 +108,12 @@ internal fun AddonManagerDialog(
 
     var cfQuery by remember { mutableStateOf("") }
     var cfIndex by remember { mutableStateOf<List<CurseForgeSource.IndexEntry>>(emptyList()) }
-    var cfIndexLoaded by remember { mutableStateOf(false) }
     var cfRows by remember { mutableStateOf<List<CfRow>>(emptyList()) }
     var cfSearching by remember { mutableStateOf(false) }
     var cfSearched by remember { mutableStateOf(false) }
+    var cfPage by remember { mutableStateOf(1) }
+    var cfPages by remember { mutableStateOf(1) }
+    var pickingFiles by remember { mutableStateOf<CfRow?>(null) }
     var cfError by remember { mutableStateOf<String?>(null) }
 
     suspend fun loadInstalled(check: Boolean, force: Boolean = false) {
@@ -153,16 +151,15 @@ internal fun AddonManagerDialog(
 
     LaunchedEffect(Unit) {
         cfIndex = withContext(Dispatchers.IO) { CurseForgeSource.index(context) }
-        cfIndexLoaded = true
     }
 
-    fun install(slug: String, key: String, source: String, checkAfter: Boolean) {
+    fun install(slug: String, key: String, source: String, checkAfter: Boolean, chosen: CurseForgeSource.Project? = null) {
         if (profilesBusy || busy.containsKey(key)) return
         actionError = null
         busy = busy + (key to 0f)
         scope.launch {
             try {
-                val result = AddonManager.install(context, addonsDir, slug, gameVersion, source) { progress ->
+                val result = AddonManager.install(context, addonsDir, slug, gameVersion, source, chosen) { progress ->
                     busy = busy + (key to progress)
                 }
                 failedUpdates = failedUpdates - slug
@@ -277,92 +274,46 @@ internal fun AddonManagerDialog(
         }
     }
 
-    suspend fun mappedRow(slug: String): CfRow? = try {
-        val addon = WagoAddonSource.addon(slug)
-        val ref = CurseForgeSource.parseInput(addon.website)
-        if (ref != null && ref.path.startsWith("wow/addons/")) {
-            CfRow(0L, ref.path.removePrefix("wow/addons/"), addon.name, addon.summary, "Wago 匹配")
-        } else {
-            null
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Timber.w(e, "Couldn't map Wago add-on $slug to CurseForge")
-        null
-    }
-
-    fun projectRow(project: CurseForgeSource.Project): CfRow {
-        val suffix = if (project.file == null) " · 没有 Forever 版本" else " · ${project.file.display}"
-        return CfRow(project.id, project.slug, project.title, project.summary + suffix, "链接")
-    }
-
-    fun searchCurseForge() {
+    fun searchCurseForge(page: Int = 1) {
         if (cfSearching) return
         val text = cfQuery.trim()
-        if (text.isEmpty()) return
-        val ref = CurseForgeSource.parseInput(text)
-        cfError = null
-        cfSearched = true
         cfSearching = true
-        cfRows = emptyList()
+        cfSearched = true
+        cfError = null
+        val fallback = if (page == 1 && text.isNotEmpty()) cfIndex.filter {
+            it.title.contains(text, true) || it.slug.contains(text, true) || it.summary.contains(text, true)
+        }.map { it.toRow("内置目录") } else emptyList()
+        if (page == 1) {
+            cfPage = 1
+            cfRows = fallback
+            cfPages = 1
+        }
         scope.launch {
             try {
-                if (ref != null && CurseForgeSource.isDirectQuery(text)) {
-                    val project = withContext(Dispatchers.IO) {
-                        CurseForgeSource.project(context, text, gameVersion, maxAgeMs = 0)
-                    }
-                    cfRows = listOf(projectRow(project))
+                if (CurseForgeSource.isDirectQuery(text)) {
+                    val project = CurseForgeSource.project(context, text, gameVersion)
+                    val row = CfRow(project.id, project.slug, project.title, project.summary, project.author)
+                    cfRows = listOf(row)
+                    pickingFiles = row.copy(fileId = CurseForgeSource.fileIdFromUrl(text))
                 } else {
-                    val q = text.lowercase(Locale.ROOT)
-                    val local = cfIndex
-                        .filter { entry ->
-                            entry.title.lowercase(Locale.ROOT).contains(q) ||
-                                entry.slug.contains(q) ||
-                                entry.summary.lowercase(Locale.ROOT).contains(q)
-                        }
-                        .map { CfRow(it.id, it.slug, it.title, it.summary, "CurseForge 目录") }
-                    // Wago detail pages often link a CurseForge project; those projects need no index entry.
-                    val mapped = try {
-                        val results = withContext(Dispatchers.IO) { WagoAddonSource.search(text, 1) }.results
-                        coroutineScope {
-                            val semaphore = Semaphore(4)
-                            results.map { result ->
-                                async { semaphore.withPermit { mappedRow(result.slug) } }
-                            }.awaitAll().filterNotNull()
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Timber.e(e, "Wago to CurseForge mapping failed")
-                        cfError = "Wago 匹配失败：${e.message}"
-                        emptyList()
-                    }
-                    val seen = local.map { it.slug }.toSet()
-                    val rows = local + mapped.filter { it.slug !in seen }.distinctBy { it.slug }
-                    // A bare slug the index doesn't know still resolves through cfwidget. Misses stay "no match".
-                    val fallback = if (rows.isEmpty() && ref != null) {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                CurseForgeSource.project(context, text, gameVersion, maxAgeMs = 0)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Timber.w(e, "No CurseForge project for $text")
-                            null
-                        }
-                    } else {
-                        null
-                    }
-                    cfRows = if (rows.isEmpty() && fallback != null) listOf(projectRow(fallback)) else rows
+                    val result = CurseForgeWeb.search(text, page)
+                    val batch = result.entries.map { it.toRow(it.author) }
+                    cfRows = (if (page == 1) batch + fallback else cfRows + batch).distinctBy { it.id }
+                    cfPages = result.pages
+
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.e(e, "CurseForge lookup failed")
-                cfError = "查找失败：${e.message}"
-                cfRows = emptyList()
+                cfPage = page
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (page == 1 && cfRows.isEmpty() && CurseForgeSource.parseInput(text) != null && !CurseForgeSource.isDirectQuery(text)) {
+                    try {
+                        val project = CurseForgeSource.project(context, text, gameVersion)
+                        cfRows = listOf(CfRow(project.id, project.slug, project.title, project.summary, project.author))
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (_: IOException) { }
+                }
+                cfError = "在线查询未完成：${error.message}"
             } finally {
                 cfSearching = false
             }
@@ -375,7 +326,7 @@ internal fun AddonManagerDialog(
     val forgeBySlug = installed
         .filter { it.slug != null && it.source == AddonManager.SOURCE_CURSEFORGE }
         .associateBy { it.slug!! }
-    val indexRows = cfIndex.map { CfRow(it.id, it.slug, it.title, it.summary, "CurseForge 目录") }
+    val indexRows = cfIndex.map { it.toRow("内置目录") }
     val updateCount = installed.count { it.slug?.let { slug -> updates.containsKey(slug) } == true }
     val filter = installedFilter.trim().lowercase(Locale.ROOT)
     val visibleInstalled = installed
@@ -626,104 +577,31 @@ internal fun AddonManagerDialog(
                     }
                 }
                     2 -> {
-                        if (gameVersion.isBlank()) {
-                            Text(
-                                "无法读取游戏版本，CurseForge 暂不可用。",
-                                color = WowSubtle,
-                                fontSize = 12.sp,
-                            )
-                        } else {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                OutlinedTextField(
-                                    value = cfQuery,
-                                    onValueChange = { cfQuery = it },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    placeholder = { Text("插件名或 CurseForge 链接", fontSize = 12.sp) },
-                                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 13.sp),
-                                )
-                                Button(
-                                    onClick = { searchCurseForge() },
-                                    enabled = !cfSearching && cfQuery.isNotBlank(),
-                                ) {
-                                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("查找")
-                                }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(value = cfQuery, onValueChange = {
+                                cfQuery = it; cfSearched = false; cfRows = emptyList(); cfError = null
+                            }, enabled = !cfSearching, singleLine = true, modifier = Modifier.weight(1f),
+                                placeholder = { Text("插件名、项目 ID 或文件链接", fontSize = 12.sp) })
+                            TextButton(enabled = !cfSearching, onClick = { searchCurseForge() }) {
+                                Text(if (cfQuery.isBlank()) "浏览全部" else "查找")
                             }
-
-                            if (cfSearching) {
-                                LinearProgressIndicator(
-                                    color = WowGold,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                )
+                        }
+                        if (cfSearching) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        cfError?.let { Text(it, color = WowError, fontSize = 12.sp) }
+                        actionError?.let { Text(it, color = WowError, fontSize = 12.sp) }
+                        val rows = if (cfSearched) cfRows else if (cfQuery.isBlank()) indexRows else emptyList()
+                        if (cfSearched && !cfSearching && cfError == null && rows.isEmpty())
+                            Text("没有匹配的魔兽插件。", color = WowSubtle, fontSize = 12.sp)
+                        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+                            items(rows, key = { it.ref }) { row ->
+                                CurseForgeRow(row, forgeBySlug[row.ref] ?: forgeBySlug[row.slug],
+                                    updates.containsKey(row.ref) || updates.containsKey(row.slug),
+                                    busy[row.ref], { pickingFiles = row })
+                                HorizontalDivider(color = Color(0xFF1E2D44))
                             }
-                            Text(
-                                "通过社区镜像读取项目信息；只安装标记了 Forever $gameVersion 的文件。",
-                                color = WowSubtle,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                            cfError?.let {
-                                Text(it, color = WowError, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
-                            }
-                            actionError?.let {
-                                Text(it, color = WowError, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
-                            }
-
-                            when {
-                                cfQuery.isBlank() && cfIndexLoaded -> LazyColumn(
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
-                                ) {
-                                    items(indexRows, key = { it.ref }) { row ->
-                                        CurseForgeRow(
-                                            row = row,
-                                            installed = forgeBySlug[row.ref] ?: forgeBySlug[row.slug],
-                                            updateAvailable = updates.containsKey(row.ref) ||
-                                                updates.containsKey(row.slug),
-                                            progress = busy[row.ref],
-                                            onInstall = {
-                                                install(
-                                                    row.ref,
-                                                    row.ref,
-                                                    AddonManager.SOURCE_CURSEFORGE,
-                                                    checkAfter = true,
-                                                )
-                                            },
-                                        )
-                                        HorizontalDivider(color = Color(0xFF1E2D44))
-                                    }
-                                }
-                                cfQuery.isBlank() -> BoxProgress("正在读取插件目录…")
-                                cfSearched && cfRows.isEmpty() && !cfSearching -> Text(
-                                    "没有匹配的 CurseForge 插件。",
-                                    color = WowSubtle,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(top = 8.dp),
-                                )
-                                else -> LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
-                                    items(cfRows, key = { it.ref }) { row ->
-                                        CurseForgeRow(
-                                            row = row,
-                                            installed = forgeBySlug[row.ref] ?: forgeBySlug[row.slug],
-                                            updateAvailable = updates.containsKey(row.ref) ||
-                                                updates.containsKey(row.slug),
-                                            progress = busy[row.ref],
-                                            onInstall = {
-                                                install(
-                                                    row.ref,
-                                                    row.ref,
-                                                    AddonManager.SOURCE_CURSEFORGE,
-                                                    checkAfter = true,
-                                                )
-                                            },
-                                        )
-                                        HorizontalDivider(color = Color(0xFF1E2D44))
-                                    }
+                            if (cfSearched && cfPage < cfPages) item {
+                                TextButton(enabled = !cfSearching, onClick = { searchCurseForge(cfPage + 1) }) {
+                                    Text("加载更多项目")
                                 }
                             }
                         }
@@ -745,6 +623,13 @@ internal fun AddonManagerDialog(
             TextButton(onClick = onDismiss, enabled = !profilesBusy) { Text("关闭") }
         },
     )
+
+    pickingFiles?.let { row ->
+        CurseForgeFilePicker(row.slug, row.title, row.fileId, gameVersion, { pickingFiles = null }) { choice ->
+            pickingFiles = null
+            install(choice.id.toString(), choice.id.toString(), AddonManager.SOURCE_CURSEFORGE, true, choice)
+        }
+    }
 
     pendingUninstall?.let { addon ->
         AlertDialog(
@@ -855,6 +740,11 @@ private fun InstalledRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                var expanded by remember(addon.folders) { mutableStateOf(false) }
+                if (addon.details.isNotEmpty()) {
+                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起清单" else "查看清单与依赖") }
+                    if (expanded) addon.details.forEach { Text(it, color = WowMuted, fontSize = 11.sp) }
+                }
                 update?.let {
                     val patch = it.patch?.takeIf { value -> value.isNotBlank() }
                         ?.let { value -> "（支持补丁 $value）" }
@@ -957,10 +847,14 @@ private data class CfRow(
     val title: String,
     val summary: String,
     val origin: String,
+    val fileId: Long? = null,
 ) {
     /** What to install and how to match records: cfwidget ids survive stale CurseForge slugs. */
     val ref: String get() = if (id > 0L) id.toString() else slug
 }
+
+private fun CurseForgeSource.IndexEntry.toRow(origin: String) = CfRow(id, slug, title, summary,
+    listOf(origin, author, flavors.joinToString(" / "), updatedAt.take(10)).filter(String::isNotBlank).distinct().joinToString(" · "))
 
 @Composable
 private fun CurseForgeRow(
@@ -997,9 +891,9 @@ private fun CurseForgeRow(
                 else -> TextButton(onClick = onInstall) {
                     Text(
                         when {
-                            updateAvailable -> "更新"
-                            installed != null -> "重新安装"
-                            else -> "安装"
+                            updateAvailable -> "选择更新"
+                            installed != null -> "选择版本"
+                            else -> "选择文件"
                         },
                     )
                 }
@@ -1020,3 +914,103 @@ private fun CurseForgeRow(
 
 private fun installedDate(ms: Long): String =
     Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+
+@Composable
+private fun CurseForgeFilePicker(
+    slug: String, title: String, explicitFileId: Long?, gameVersion: String,
+    onClose: () -> Unit, onInstall: (CurseForgeSource.Project) -> Unit,
+) {
+    val context = LocalContext.current
+    var page by remember(slug) { mutableStateOf(1) }
+    var retry by remember(slug) { mutableStateOf(0) }
+    var listing by remember(slug) { mutableStateOf<CurseForgeWeb.Releases?>(null) }
+    var selection by remember(slug, explicitFileId) { mutableStateOf<CurseForgeSource.ProjectFile?>(null) }
+    var loading by remember(slug) { mutableStateOf(true) }
+    var error by remember(slug) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(slug, explicitFileId, page, retry) {
+        loading = true
+        error = null
+        selection = null
+        listing = null
+        try {
+            if (explicitFileId != null) {
+                val project = CurseForgeWeb.exactFile(slug, gameVersion, explicitFileId)
+                listing = CurseForgeWeb.Releases(project, listOfNotNull(project.file), 1)
+                selection = project.file
+            } else {
+                val result = CurseForgeWeb.releases(slug, gameVersion, page)
+                val pinned = if (page == 1) listOfNotNull(result.project.file) else emptyList()
+                val files = (pinned + result.files).distinctBy { it.id }.sortedByDescending { it.matchesForever(gameVersion) }
+                listing = result.copy(files = files)
+                selection = files.firstOrNull { it.matchesForever(gameVersion) }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            error = "在线文件列表加载失败：${failure.message}"
+            if (page == 1) {
+                try {
+                    val project = CurseForgeSource.project(context, slug, gameVersion)
+                    val candidate = project.file?.takeIf { explicitFileId == null || explicitFileId == it.id }
+                    if (candidate != null) {
+                        listing = CurseForgeWeb.Releases(project, listOf(candidate), 1)
+                        selection = candidate
+                        error = "完整文件列表暂不可用，下面显示可用的发布记录。"
+                    }
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { }
+            }
+        } finally {
+            loading = false
+        }
+    }
+
+    AlertDialog(onDismissRequest = onClose, title = { Text(title) }, text = {
+        Column {
+            listing?.project?.let { project ->
+                Text(listOf(project.author, "项目 #${project.id}").filter(String::isNotBlank).joinToString(" · "), fontSize = 12.sp)
+                Text(project.summary, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            error?.let {
+                Text(it, fontSize = 12.sp, color = WowGold)
+                TextButton(onClick = { retry++ }) { Text("重试") }
+            }
+            listing?.let { result ->
+                if (result.files.isEmpty()) Text("此页没有可下载的公开 ZIP 文件。")
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                    items(result.files, key = { it.id }) { file ->
+                        val matches = file.matchesForever(gameVersion)
+                        TextButton(onClick = { selection = file }, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text((if (selection?.id == file.id) "✓ " else "") + file.display, fontWeight = FontWeight.SemiBold)
+                                Text(if (matches) "标注支持无限服" else "未标注无限服，可自行试装", fontSize = 12.sp,
+                                    color = if (matches) SUCCESS else WowGold)
+                                val kind = when (file.type.lowercase(Locale.ROOT)) {
+                                    "release" -> "正式"; "beta" -> "Beta"; "alpha" -> "Alpha"; else -> "类型未知"
+                                }
+                                Text(listOf(kind, file.uploadedAt.take(10),
+                                    if (file.size > 0) android.text.format.Formatter.formatShortFileSize(context, file.size) else "",
+                                    "#${file.id}").filter(String::isNotBlank).joinToString(" · "), fontSize = 11.sp)
+                                Text((file.flavors + file.versions).distinct().joinToString(" / ").ifBlank { "未标注客户端版本" }, fontSize = 11.sp)
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+                if (result.pages > 1) Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { page-- }, enabled = page > 1) { Text("上一页") }
+                    Text("$page / ${result.pages}")
+                    TextButton(onClick = { page++ }, enabled = page < result.pages) { Text("下一页") }
+                }
+            }
+        }
+    }, confirmButton = {
+        TextButton(enabled = !loading && selection != null, onClick = {
+            val project = listing?.project
+            val file = selection
+            if (project != null && file != null) onInstall(project.copy(file = file))
+        }) { Text("安装所选文件") }
+    }, dismissButton = { TextButton(onClick = onClose) { Text("取消") } })
+}

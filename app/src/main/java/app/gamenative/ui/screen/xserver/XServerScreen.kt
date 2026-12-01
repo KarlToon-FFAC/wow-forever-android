@@ -2396,6 +2396,7 @@ fun XServerScreen(
                 setSeparateGameSurface(isPortrait)
                 setSplitHudMode(splitHud)
                 setVolumeModeShiftEnabled(container.isVolumeModeShiftEnabled)
+                setModeShiftToggle(container.isModeShiftToggle)
                 setStickHapticsEnabled(container.isStickHapticsEnabled)
                 setGyroSettings(GyroSettings.fromContainer(container))
                 setGyroOverlaySuppressed(gyroOverlaySuppressed)

@@ -10,18 +10,40 @@ public class MomentaryControlLayersTest {
     private final MomentaryControlLayers layers = new MomentaryControlLayers();
 
     @Test
-    public void newestHeldPhysicalKeyControlsTheUpperScreenIndependentlyOfVirtualKeys() {
-        layers.pressTouch(1, ControlLayer.B);
-        assertEquals(ControlLayer.BASE, layers.physicalLayer());
-        layers.volumeDown(7L, 100L, false, true, ControlLayer.A);
-        layers.volumeDown(8L, 110L, false, true, ControlLayer.B);
-        layers.pressTouch(2, ControlLayer.A);
-        assertEquals(ControlLayer.B, layers.physicalLayer());
-        layers.volumeUp(8L, 110L);
-        assertEquals(ControlLayer.A, layers.physicalLayer());
-        layers.releaseVolumeKeys();
-        assertEquals(ControlLayer.BASE, layers.physicalLayer());
+    public void toggleCanBeActivatedAndClearedByEitherInput() {
+        layers.setToggle(true);
+        layers.pressTouch(1, ControlLayer.A);
+        layers.releaseTouch(1);
         assertEquals(ControlLayer.A, layers.active());
+        layers.volumeDown(7L, 100L, false, true, ControlLayer.A);
+        assertEquals(ControlLayer.BASE, layers.active());
+        layers.volumeDown(7L, 100L, true, true, ControlLayer.A);
+        layers.volumeUp(7L, 100L);
+        assertEquals(ControlLayer.BASE, layers.active());
+        layers.volumeDown(8L, 110L, false, true, ControlLayer.B);
+        layers.volumeUp(8L, 110L);
+        assertEquals(ControlLayer.B, layers.active());
+        layers.pressTouch(2, ControlLayer.A);
+        layers.releaseVolumeKeys();
+        assertEquals(ControlLayer.A, layers.active());
+        layers.releaseTouch(2);
+        layers.pressTouch(2, ControlLayer.A);
+        assertEquals(ControlLayer.BASE, layers.active());
+    }
+
+    @Test
+    public void switchingBehaviorAndDisablingPhysicalInputClearTheRelevantLatch() {
+        layers.setToggle(true);
+        layers.volumeDown(8L, 110L, false, true, ControlLayer.B);
+        layers.volumeUp(8L, 110L);
+        layers.releaseVolumeKeys();
+        assertEquals(ControlLayer.BASE, layers.active());
+        layers.pressTouch(2, ControlLayer.A);
+        layers.setToggle(false);
+        assertEquals(ControlLayer.BASE, layers.active());
+        layers.pressTouch(3, ControlLayer.B);
+        layers.releaseTouch(3);
+        assertEquals(ControlLayer.BASE, layers.active());
     }
 
     @Test

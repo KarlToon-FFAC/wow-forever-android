@@ -6,9 +6,9 @@
     <string name="control_layer_base">Base</string>
     <string name="control_layer_a">Layer A</string>
     <string name="control_layer_b">Layer B</string>
-    <string name="mode_shift_button">Hold to change layer</string>
-    <string name="mode_shift_target">Layer while held</string>
-    <string name="mode_shift_target_hint">This button is available on every layer. Release it to return.</string>
+    <string name="mode_shift_button">Mode key</string>
+    <string name="mode_shift_target">Target layer</string>
+    <string name="mode_shift_target_hint">Configure the behavior for physical and virtual keys together in the quick menu.</string>
     <string name="radial_menu_use_button">Use as menu button</string>
     <string name="radial_menu_create">New menu</string>
     <string name="radial_menu_new_name">Menu %1$d</string>
@@ -35,4 +35,7 @@
     <string name="stick_haptics_description">A light tick when movement direction changes, with a stronger tick for forward.</string>
     <string name="portrait_hide_controls">Hide controls</string>
     <string name="portrait_show_controls">Show controls</string>
+    <string name="mode_shift_behavior">Mode keys: tap to toggle</string>
+    <string name="mode_shift_toggle">Toggle: tap to stay on a layer, then tap the same layer to return.</string>
+    <string name="mode_shift_hold">Hold: press to activate a layer and release to return.</string>
 </resources>

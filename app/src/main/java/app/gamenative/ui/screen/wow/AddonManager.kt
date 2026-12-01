@@ -36,6 +36,7 @@ internal object AddonManager {
         val installedAt: Long?,
         val enabled: Boolean = true,
         val source: String = SOURCE_WAGO,
+        val details: List<String> = emptyList(),
     )
 
     data class Record(
@@ -64,13 +65,13 @@ internal object AddonManager {
     // A download can contain several top-level add-ons (Details ships its core plus plugins); they share one slug and
     // must be fetched and updated as a unit.
 
-    data class Toc(val title: String?, val version: String?, val interfaceVersion: String?)
+    data class Toc(val title: String?, val version: String?, val interfaceVersion: String?, val required: List<String> = emptyList())
 
     /** Scans the game's AddOns folder and merges in what the manager remembers about each add-on. */
     fun installed(context: Context, addonsDir: File): List<InstalledAddon> =
         groupInstalled(addonsDir, loadRecords(context))
 
-    private data class FolderState(val toc: Toc?, val enabled: Boolean)
+    private data class FolderState(val toc: Toc?, val enabled: Boolean, val file: File)
 
     /**
      * Groups folders by Wago slug, and groups unrecorded ZIP installs by their shared folder prefix (Polestar,
@@ -84,9 +85,25 @@ internal object AddonManager {
             .filter { it.isDirectory && !it.name.startsWith(".") }
             .forEach { dir ->
                 val toc = findAnyToc(dir) ?: return@forEach
-                folders[dir.name] = FolderState(readToc(toc), findToc(dir) != null)
+                folders[dir.name] = FolderState(readToc(toc), findToc(dir) != null, toc)
             }
         if (folders.isEmpty()) return emptyList()
+
+        fun details(names: List<String>) = names.map { name ->
+            val state = folders.getValue(name)
+            val stem = tocBaseName(state.file.name)
+            val missing = state.toc?.required.orEmpty().filterNot { dep ->
+                dep.startsWith("Blizzard_", true) || folders.any { (id, status) -> id.equals(dep, true) && status.enabled }
+            }
+            listOfNotNull(
+                state.file.name,
+                state.toc?.interfaceVersion?.let { "Interface $it" },
+                if (!state.enabled) "已禁用" else null,
+                if (!stem.equals(name, true) && !stem.equals("${name}_Forever", true) && !stem.equals("${name}-Forever", true))
+                    "缺少同名或 Forever 清单" else null,
+                if (missing.isNotEmpty()) "缺少或未启用依赖：${missing.joinToString()}" else null,
+            ).joinToString(" · ")
+        }
 
         val covered = HashSet<String>()
         val recordFolders = LinkedHashMap<String, MutableList<String>>()
@@ -121,6 +138,7 @@ internal object AddonManager {
                 version = clean(record.version).ifBlank { clean(toc?.version) },
                 slug = record.slug,
                 folders = present,
+                details = details(present),
                 installedAt = record.installedAt,
                 enabled = present.any { folders[it]?.enabled == true },
                 source = record.source,
@@ -135,6 +153,7 @@ internal object AddonManager {
                 version = clean(meta?.version),
                 slug = null,
                 folders = present,
+                details = details(present),
                 installedAt = null,
                 enabled = present.any { folders[it]?.enabled == true },
             )
@@ -159,10 +178,11 @@ internal object AddonManager {
         slug: String,
         gameVersion: String,
         source: String = SOURCE_WAGO,
+        chosen: CurseForgeSource.Project? = null,
         onProgress: (Float) -> Unit = {},
     ): InstallResult = withContext(Dispatchers.IO) {
         // Read before the download so an interrupted update never loses the folders it still has to clean up.
-        val previousRecord = loadRecords(context)[slug]
+        val previousRecord = loadRecords(context)[chosen?.id?.toString() ?: slug]
         val effectiveSource = previousRecord?.source ?: source
         val previous = previousRecord?.folders.orEmpty()
         // The disk, not the record, decides whether the add-on was disabled: a configuration profile switches
@@ -171,7 +191,7 @@ internal object AddonManager {
             val dir = File(addonsDir, name)
             dir.isDirectory && findToc(dir) != null
         }
-        val zip = File(context.cacheDir, "addon-${slug.replace(NON_FILE_CHARS, "_")}.zip")
+        val zip = File.createTempFile("addon-", ".zip", context.cacheDir)
         try {
             val name: String
             val version: String
@@ -179,7 +199,7 @@ internal object AddonManager {
             val recordSlug: String
             when (effectiveSource) {
                 SOURCE_CURSEFORGE -> {
-                    val project = CurseForgeSource.fetchZip(context, slug, gameVersion, zip) { onProgress(it) }
+                    val project = CurseForgeSource.fetchZip(context, slug, gameVersion, zip, chosen) { onProgress(it) }
                     val file = project.file ?: throw IOException("${project.title} 没有 Forever 版本")
                     name = project.title
                     version = file.display
@@ -323,7 +343,7 @@ internal object AddonManager {
 
     /** A CurseForge record is stale when it points at another file, or at no file from before file ids were stored. */
     internal fun isCurseForgeUpdate(record: Record?, fileId: Long, version: String): Boolean =
-        record == null || record.fileId != fileId || (record.fileId == 0L && record.version != version)
+        record == null || (record.fileId > 0 && fileId > record.fileId) || (record.fileId == 0L && (fileId > 0L || record.version != version))
 
     /** Deletes every folder named in [names] that is a direct child of [base], refusing path traversal. */
     internal fun deleteFolders(base: File, names: Iterable<String>): List<String> {
@@ -436,23 +456,20 @@ internal object AddonManager {
         val tocs = dir.listFiles()
             ?.filter { it.isFile && it.extension.equals("toc", ignoreCase = true) }
             .orEmpty()
-        return tocs.firstOrNull { it.nameWithoutExtension.equals(dir.name, ignoreCase = true) }
-            ?: tocs.firstOrNull { it.nameWithoutExtension.substringBefore('_').equals(dir.name, ignoreCase = true) }
-            ?: tocs.minByOrNull { it.name.length }
+        return preferredToc(dir, tocs)
     }
 
-    /** Finds a .toc that this manager disabled by renaming it to .toc.disabled. */
-    internal fun findAnyToc(dir: File): File? {
-        findToc(dir)?.let { return it }
-        val tocs = dir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".toc.disabled", ignoreCase = true) }
-            .orEmpty()
-        return tocs.firstOrNull { tocBaseName(it.name).equals(dir.name, ignoreCase = true) }
-            ?: tocs.firstOrNull {
-                tocBaseName(it.name).substringBefore('_').equals(dir.name, ignoreCase = true)
-            }
-            ?: tocs.minByOrNull { it.name.length }
-    }
+    internal fun findAnyToc(dir: File): File? = findToc(dir) ?: preferredToc(dir, dir.listFiles().orEmpty()
+        .filter { it.isFile && it.name.endsWith(".toc.disabled", true) })
+
+    private fun preferredToc(dir: File, files: List<File>): File? = files.minWithOrNull(compareBy<File> {
+        val stem = tocBaseName(it.name)
+        when {
+            stem.equals("${dir.name}_Forever", true) || stem.equals("${dir.name}-Forever", true) -> 0
+            stem.equals(dir.name, true) -> 1
+            else -> 2
+        }
+    }.thenBy { it.name })
 
     private fun tocBaseName(name: String): String {
         var base = name
@@ -480,7 +497,10 @@ internal object AddonManager {
         return Toc(
             title = fields["Title"]?.takeIf { it.isNotBlank() },
             version = fields["Version"]?.removePrefix("#")?.trim()?.takeIf { it.isNotBlank() },
-            interfaceVersion = fields["Interface"]?.takeIf { it.isNotBlank() },
+            interfaceVersion = (fields["Interface-Forever"] ?: fields["Interface"])?.takeIf { it.isNotBlank() },
+            required = listOf("RequiredDeps", "Dependencies", "Dependency", "Dep").flatMap { key ->
+                fields[key].orEmpty().split(",").map(String::trim).filter(String::isNotEmpty)
+            }.distinct(),
         )
     }
 
@@ -568,5 +588,4 @@ internal object AddonManager {
         return root.toString()
     }
 
-    private val NON_FILE_CHARS = Regex("[^a-zA-Z0-9._-]")
 }

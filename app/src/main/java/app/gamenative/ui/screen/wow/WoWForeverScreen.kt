@@ -343,7 +343,7 @@ fun WoWForeverScreen(
         scope.launch {
             try {
                 val installed = withContext(Dispatchers.IO) {
-                    val zip = File(context.cacheDir, "addon-import.zip")
+                    val zip = File.createTempFile("addon-import-", ".zip", context.cacheDir)
                     try {
                         context.contentResolver.openInputStream(uri)?.use { input -> zip.outputStream().use { input.copyTo(it) } }
                             ?: throw IOException("Couldn't open the selected file")
@@ -353,11 +353,11 @@ fun WoWForeverScreen(
                     }
                 }
                 addonRefreshKey++
-                SnackbarManager.show("Installed ${installed.joinToString()}")
+                SnackbarManager.show("已装入 $FLAVOR_DIR/Interface/AddOns：${installed.joinToString()}。请重新启动游戏。")
             } catch (e: Exception) {
                 Timber.e(e, "Add-on import failed")
                 if (e.isPermissionDenied()) denyStorageAccess()
-                errorMessage = "Add-on import failed: ${e.message}"
+                errorMessage = "插件导入失败：${e.message}"
             }
         }
     }

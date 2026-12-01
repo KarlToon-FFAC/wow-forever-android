@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -13,11 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 
-/**
- * Reads CurseForge project metadata through the public cfwidget mirror, which needs no API key, and downloads files
- * from the Forge CDN. cfwidget filters files by the `version` query, so only builds tagged with the current WoW
- * Forever patch are offered; the parsed file is validated again before it is used.
- */
+/** Public WoW add-on catalogue with per-file compatibility and explicit selection. */
 internal object CurseForgeSource {
     const val CACHE_TTL_MS = 6 * 60 * 60 * 1000L
 
@@ -44,7 +41,11 @@ internal object CurseForgeSource {
         val size: Long,
         val versions: List<String>,
         val uploadedAt: String,
-    )
+        val flavors: List<String> = emptyList(),
+    ) {
+        fun matchesForever(version: String): Boolean = (version.isNotBlank() && version in versions) ||
+            flavors.any { it.equals("Forever", true) || it.equals("WoW Forever", true) }
+    }
 
     data class Project(
         val id: Long,
@@ -55,7 +56,8 @@ internal object CurseForgeSource {
         val file: ProjectFile?,
     )
 
-    data class IndexEntry(val id: Long, val slug: String, val title: String, val summary: String)
+    data class IndexEntry(val id: Long, val slug: String, val title: String, val summary: String,
+        val author: String = "", val flavors: List<String> = emptyList(), val updatedAt: String = "")
 
     /** Accepts a CurseForge project URL, a bare slug or a numeric project id (optionally prefixed with `#`). */
     fun parseInput(raw: String): Ref? {
@@ -71,10 +73,9 @@ internal object CurseForgeSource {
         return null
     }
 
-    /**
-     * True for inputs that name one project outright: a CurseForge URL or a numeric project id. Anything else is
-     * searched in the shipped index and through Wago first, so partial names still find projects.
-     */
+    internal fun fileIdFromUrl(raw: String): Long? = if (PROJECT_URL.matches(raw.trim()))
+        Regex("""/files/(\d+)(?:[/?#]|$)""", RegexOption.IGNORE_CASE).find(raw.trim())?.groupValues?.get(1)?.toLongOrNull() else null
+
     internal fun isDirectQuery(raw: String): Boolean {
         val text = raw.trim()
         return text.contains("curseforge.com", ignoreCase = true) || PROJECT_ID.matches(text.removePrefix("#").trim())
@@ -99,7 +100,14 @@ internal object CurseForgeSource {
         // cfwidget occasionally reports `"title": null`; a raw optString would render the literal "null".
         val title = root.text("title").ifBlank { urlSlug ?: "CurseForge #$id" }
         val download = root.optJSONObject("download")
-        val file = download?.let(::fileOf)?.takeIf { gameVersion in it.versions }
+        val candidates = buildList {
+            download?.let(::fileOf)?.let { add(it) }
+            root.optJSONArray("files")?.let { files ->
+                for (i in 0 until files.length()) files.optJSONObject(i)?.let(::fileOf)?.let { add(it) }
+            }
+        }
+        val file = candidates.filter { it.matchesForever(gameVersion) }
+            .sortedWith(compareBy<ProjectFile> { it.type != "release" }.thenByDescending { it.id }).firstOrNull()
         return Project(
             id = id,
             slug = urlSlug ?: id.toString(),
@@ -129,9 +137,17 @@ internal object CurseForgeSource {
         return entries.values.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
-    fun index(context: Context): List<IndexEntry> = runCatching {
-        context.assets.open(INDEX_ASSET).bufferedReader().use { it.readText() }
-    }.mapCatching(::parseIndex).getOrDefault(emptyList())
+    private fun featured(context: Context): List<Project> = context.assets.open("curseforge-featured.json").bufferedReader().use {
+        val items = JSONArray(it.readText())
+        (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.toString()?.let(::decodeCached) }
+    }
+
+    fun index(context: Context): List<IndexEntry> {
+        val local = context.assets.open(INDEX_ASSET).bufferedReader().use { parseIndex(it.readText()) }
+        val snapshots = featured(context).map { p -> IndexEntry(p.id, p.slug, p.title, p.summary, p.author,
+            p.file?.flavors.orEmpty(), p.file?.uploadedAt.orEmpty()) }
+        return (snapshots + local).distinctBy { it.id }
+    }
 
     suspend fun project(
         context: Context,
@@ -140,15 +156,38 @@ internal object CurseForgeSource {
         maxAgeMs: Long = CACHE_TTL_MS,
     ): Project = withContext(Dispatchers.IO) {
         val ref = parseInput(input) ?: throw IOException("无法识别的 CurseForge 项目：$input")
-        if (gameVersion.isBlank()) throw IOException("无法读取游戏版本，CurseForge 不可用")
+
         val cache = File(
             File(context.filesDir, CACHE_DIR),
-            ref.path.replace(NON_CACHE_CHARS, "_") + "_" + gameVersion.replace(NON_CACHE_CHARS, "_") + ".json",
+            "catalog2_" + ref.path.replace(NON_CACHE_CHARS, "_") + "_" + gameVersion.replace(NON_CACHE_CHARS, "_") + ".json",
         )
         if (maxAgeMs > 0 && cache.isFile && System.currentTimeMillis() - cache.lastModified() <= maxAgeMs) {
             runCatching { decodeCached(cache.readText()) }.getOrNull()?.let { return@withContext it }
         }
-        val url = "$WIDGET_BASE/${ref.path}?version=" + URLEncoder.encode(gameVersion, "UTF-8")
+        val project = try {
+            CurseForgeWeb.project(input, gameVersion)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: IOException) {
+            Timber.w(error, "CurseForge project page unavailable for $input")
+            try {
+                mirrorProject(ref, input, gameVersion)
+            } catch (failure: IOException) {
+                val key = ref.path.substringAfterLast('/')
+                return@withContext featured(context).firstOrNull { it.slug == key || it.id.toString() == key } ?: throw failure
+            }
+        }
+        runCatching {
+            cache.parentFile?.mkdirs()
+            cache.writeText(encodeCached(project))
+        }.onFailure { Timber.w(it, "Couldn't cache CurseForge project ${project.slug}") }
+        project
+    }
+
+    private fun mirrorProject(ref: Ref, input: String, gameVersion: String): Project {
+        val idOrSlug = ref.path.substringAfterLast('/')
+        val path = if (PROJECT_ID.matches(idOrSlug)) idOrSlug else ref.path
+        val url = "$WIDGET_BASE/$path"
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
@@ -166,13 +205,8 @@ internal object CurseForgeSource {
             response.body?.string()?.takeIf { it.isNotBlank() }
                 ?: throw IOException("CurseForge 返回了空内容")
         }
-        val project = parseProject(body, gameVersion)
+        return parseProject(body, gameVersion)
             ?: throw IOException("CurseForge 返回了无法解析的数据")
-        runCatching {
-            cache.parentFile?.mkdirs()
-            cache.writeText(encodeCached(project))
-        }.onFailure { Timber.w(it, "Couldn't cache CurseForge project ${project.slug}") }
-        project
     }
 
     suspend fun fetchZip(
@@ -180,11 +214,13 @@ internal object CurseForgeSource {
         input: String,
         gameVersion: String,
         dest: File,
+        chosen: Project? = null,
         onProgress: (Float) -> Unit,
     ): Project {
-        val project = project(context, input, gameVersion, maxAgeMs = 0)
+        val project = chosen ?: project(context, input, gameVersion, maxAgeMs = 0)
         val file = project.file ?: throw IOException("${project.title} 没有 Forever 版本")
         Net.fetchFile(downloadUrl(file), dest) { progress -> onProgress(progress * 0.9f) }
+        if (file.size > 0 && dest.length() != file.size) throw IOException("下载大小与所选文件不符，请重试")
         return project
     }
 
@@ -207,7 +243,7 @@ internal object CurseForgeSource {
                     .put("type", file.type)
                     .put("size", file.size)
                     .put("versions", versions)
-                    .put("uploadedAt", file.uploadedAt),
+                    .put("uploadedAt", file.uploadedAt).put("flavors", JSONArray(file.flavors)),
             )
         }
         return root.toString()
@@ -258,6 +294,7 @@ internal object CurseForgeSource {
             size = json.optLong("filesize", -1L).takeIf { it >= 0L } ?: json.optLong("size", -1L),
             versions = versions,
             uploadedAt = json.text("uploaded_at").ifBlank { json.text("uploadedAt") },
+            flavors = json.optJSONArray("flavors")?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String } }.orEmpty(),
         )
     }
 }

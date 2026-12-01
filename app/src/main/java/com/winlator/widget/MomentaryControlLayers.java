@@ -6,30 +6,46 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** The most recently pressed modifier wins until its own pointer or key lifts. */
+/** Shares mode transitions between an on-screen key and either volume key. */
 final class MomentaryControlLayers {
     // An Integer is a touch pointer ID; a Long is a device ID paired with a volume key code.
     private final Map<Number, ControlLayer> held = new LinkedHashMap<>();
     // A focus change or disabling the setting can reset the layer before Android sends KEY_UP.
     private final Map<Long, Long> capturedKeys = new HashMap<>();
 
+    private boolean toggle;
+    private ControlLayer latched = ControlLayer.BASE;
+    private boolean latchedByVolume;
+
+    void setToggle(boolean enabled) {
+        if (enabled == toggle) return;
+        clear();
+        toggle = enabled;
+    }
+
+    boolean isLatched(ControlLayer target) {
+        return toggle && latched == target;
+    }
+
     ControlLayer active() {
+        if (toggle) return latched;
         if (held.isEmpty()) return ControlLayer.BASE;
         ControlLayer layer = ControlLayer.BASE;
         for (ControlLayer target : held.values()) layer = target;
         return layer;
     }
 
-    ControlLayer physicalLayer() {
-        ControlLayer layer = ControlLayer.BASE;
-        for (Map.Entry<Number, ControlLayer> entry : held.entrySet()) {
-            if (entry.getKey() instanceof Long) layer = entry.getValue();
+    private void press(Number id, ControlLayer target) {
+        if (toggle) {
+            latched = latched == target ? ControlLayer.BASE : target;
+            latchedByVolume = id instanceof Long;
+        } else {
+            held.putIfAbsent(id, target);
         }
-        return layer;
     }
 
     void pressTouch(int pointerId, ControlLayer target) {
-        held.putIfAbsent(pointerId, target);
+        press(pointerId, target);
     }
 
     void releaseTouch(int pointerId) {
@@ -45,7 +61,7 @@ final class MomentaryControlLayers {
         capturedKeys.remove(key);
         if (!enabled) return false;
         capturedKeys.put(key, downTime);
-        held.put(key, target);
+        press(key, target);
         return true;
     }
 
@@ -58,10 +74,13 @@ final class MomentaryControlLayers {
     }
 
     void releaseVolumeKeys() {
+        if (latchedByVolume) latched = ControlLayer.BASE;
         for (Long key : capturedKeys.keySet()) held.remove(key);
     }
 
     void clear() {
         held.clear();
+        latched = ControlLayer.BASE;
+        latchedByVolume = false;
     }
 }

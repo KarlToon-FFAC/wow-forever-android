@@ -6,9 +6,9 @@
     <string name="control_layer_base">基础层</string>
     <string name="control_layer_a">A 层</string>
     <string name="control_layer_b">B 层</string>
-    <string name="mode_shift_button">按住切层按钮</string>
-    <string name="mode_shift_target">按住时显示</string>
-    <string name="mode_shift_target_hint">所有操作层都显示这个按钮，松开即返回。</string>
+    <string name="mode_shift_button">模式切换键</string>
+    <string name="mode_shift_target">目标操作层</string>
+    <string name="mode_shift_target_hint">实体键和虚拟键的行为可在游戏快捷菜单中统一设置。</string>
     <string name="radial_menu_use_button">设为菜单按钮</string>
     <string name="radial_menu_create">新建菜单</string>
     <string name="radial_menu_new_name">菜单 %1$d</string>
@@ -35,4 +35,7 @@
     <string name="stick_haptics_description">切换方向时轻振，正前方稍强，持续推动时保持安静。</string>
     <string name="portrait_hide_controls">隐藏按键</string>
     <string name="portrait_show_controls">显示按键</string>
+    <string name="mode_shift_behavior">模式键：单击切换</string>
+    <string name="mode_shift_toggle">切换：按一下保持，再按同一层的键返回。</string>
+    <string name="mode_shift_hold">触发：按住生效，松手恢复。</string>
 </resources>

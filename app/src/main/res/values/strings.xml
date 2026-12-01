@@ -699,7 +699,7 @@
     <string name="gyro_milliseconds_value">%1$d ms</string>
     <string name="reset_gyro_settings">Reset gyro settings</string>
     <string name="volume_mode_shift_toggle">Use volume keys to switch layers</string>
-    <string name="volume_mode_shift_description">Hold Volume Up for layer A or Volume Down for B. In portrait, hold Up and tap to right-click or drag to turn the camera, or hold Down and swipe vertically to scroll. Release to restore normal touch.</string>
+    <string name="volume_mode_shift_description">Volume Up selects A and Volume Down selects B. In portrait, use A to right-click or drag and B to scroll. Turn this off for system volume.</string>
     <string name="icon_with_label">Show text beside the icon</string>
     <string name="menu_display_size">Menu size · %1$d%%</string>
     <string name="notebook_pointer_speed">Touchpad pointer sensitivity · %1$.1f×</string>

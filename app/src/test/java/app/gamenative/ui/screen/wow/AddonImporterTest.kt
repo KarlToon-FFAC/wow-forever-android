@@ -83,4 +83,24 @@ class AddonImporterTest {
         assertThrows(IOException::class.java) { AddonImporter.install(zip("Evil/Evil.toc", "Evil/../../escaped.lua"), addonsDir) }
         assertFalse(File(tempFolder.root, "escaped.lua").exists())
     }
+    @Test
+    fun windowsPathsAndMultipleFlavorManifestsKeepIndependentModules() {
+        val installed = AddonImporter.install(zip(
+            "archive\\Interface\\AddOns\\RangeDisplay\\RangeDisplay_Mainline.toc",
+            "archive\\Interface\\AddOns\\RangeDisplay\\RangeDisplay.toc",
+            "archive\\Interface\\AddOns\\RangeDisplay_Options\\RangeDisplay_Options_Forever.toc",
+        ), addonsDir)
+        assertEquals(listOf("RangeDisplay", "RangeDisplay_Options"), installed)
+        assertTrue(File(addonsDir, "RangeDisplay_Options/RangeDisplay_Options_Forever.toc").isFile)
+    }
+
+    @Test
+    fun failedImportKeepsEveryPreviouslyInstalledModule() {
+        val old = File(addonsDir, "First/old.lua").apply { parentFile?.mkdirs(); writeText("old") }
+        assertThrows(IOException::class.java) {
+            AddonImporter.install(zip("First/First.toc", "Second/Second.toc", "Second/./Second.toc"), addonsDir)
+        }
+        assertEquals("old", old.readText())
+        assertFalse(File(addonsDir, "Second").exists())
+    }
 }

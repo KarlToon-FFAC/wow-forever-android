@@ -1,0 +1,85 @@
+[
+  {
+    "id": 486246,
+    "slug": "restedxp-guide",
+    "title": "RestedXP Guide",
+    "summary": "In-game Leveling Guides",
+    "author": "RestedXP",
+    "file": {
+      "id": 9777319,
+      "name": "RXPGuides-v4.11.40.zip",
+      "display": "v4.11.40",
+      "type": "release",
+      "size": 24187691,
+      "versions": [
+        "12.1.5",
+        "12.0.7",
+        "5.5.4",
+        "3.80.2",
+        "2.5.6",
+        "1.60.1",
+        "1.15.9"
+      ],
+      "flavors": [
+        "MoP Classic",
+        "Retail",
+        "Classic TBC",
+        "Classic",
+        "Titan Reforged Classic",
+        "Forever"
+      ],
+      "uploadedAt": "2026-11-23T17:52:15.237Z"
+    }
+  },
+  {
+    "id": 14570,
+    "slug": "range-display",
+    "title": "RangeDisplay",
+    "summary": "Estimated range display. Type /rangedisplay for config",
+    "author": "mitchnull",
+    "file": {
+      "id": 9045366,
+      "name": "RangeDisplay-v6.3.7.zip",
+      "display": "v6.3.7",
+      "type": "release",
+      "size": 256749,
+      "versions": [
+        "12.1.5",
+        "12.1.0",
+        "5.5.4",
+        "2.5.6",
+        "1.60.1",
+        "1.15.9"
+      ],
+      "flavors": [
+        "MoP Classic",
+        "Retail",
+        "Classic TBC",
+        "Classic",
+        "Forever"
+      ],
+      "uploadedAt": "2026-10-03T08:43:46.07Z"
+    }
+  },
+  {
+    "id": 1717727,
+    "slug": "target-arrow-forever",
+    "title": "Target Arrow Forever",
+    "summary": "Shows a configurable arrow above your current target's nameplate, red for hostile and green for friendly targets.",
+    "author": "ForeverAddons",
+    "file": {
+      "id": 9027841,
+      "name": "TargetArrowForever_2.0.2.zip",
+      "display": "TargetArrowForever_2.0.2.zip",
+      "type": "release",
+      "size": 91330,
+      "versions": [
+        "1.60.1"
+      ],
+      "flavors": [
+        "Forever"
+      ],
+      "uploadedAt": "2026-10-01T13:26:30.167Z"
+    }
+  }
+]
