@@ -33,7 +33,9 @@ class WowButtonIconsTest {
     fun allPlayableRacesAndBothSkyborneFactionsHaveTheirFourTraits() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val icons = WowButtonIcons.entries(context).values.toList()
-        val traits = searchWowIcons(icons, "种族特长", 2)
+        // The priest skill named 牧师种族特长 is also a legitimate free-text search result.
+        val traits = searchWowIcons(icons, "种族特长 种族天赋", 2)
+        assertTrue(searchWowIcons(icons, "种族特长", 2).any { it.chinese == "牧师种族特长" })
         assertEquals(37, traits.size)
         val examples = mapOf(
             "人类" to "感知", "矮人" to "石像形态", "暗夜精灵" to "影遁", "侏儒" to "逃命专家",
