@@ -13,8 +13,15 @@ import android.widget.FrameLayout
 import kotlin.math.hypot
 
 /** The rendered surface and its input sibling share one transform. Android maps child touch coordinates back into game space. */
-internal class PortraitZoomHost(context: Context, val widePan: Boolean = false) : FrameLayout(context) {
+internal class PortraitZoomHost(context: Context, val widePan: Boolean = false, private val zoomEnabled: Boolean = true) : FrameLayout(context) {
     val content = FrameLayout(context).apply { pivotX = 0f; pivotY = 0f }
+    var onWheel: ((Float, Float, Int) -> Unit)? = null
+    var useThreeFingerWheel: () -> Boolean = { true }
+    private val wheelStep = 14f * resources.displayMetrics.density
+    private var threeY = Float.NaN
+    private var threeX = 0f
+    private var wheelCaptured = false
+    private var wheelAnchorY = 0f
     private var captured = false
     private var lastSpan = 0f
     private var lastFocusX = 0f
@@ -63,8 +70,50 @@ internal class PortraitZoomHost(context: Context, val widePan: Boolean = false) 
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
             captured = false
+            wheelCaptured = false
+            threeY = Float.NaN
             lastSpan = 0f
         }
+        if (event.pointerCount == 3 && onWheel != null && useThreeFingerWheel() &&
+            (0..2).all { event.getToolType(it) == MotionEvent.TOOL_TYPE_FINGER }) {
+            val x = (event.getX(0) + event.getX(1) + event.getX(2)) / 3f
+            val y = (event.getY(0) + event.getY(1) + event.getY(2)) / 3f
+            if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                threeX = x
+                threeY = y
+                wheelAnchorY = y
+            } else if (action == MotionEvent.ACTION_MOVE && !threeY.isNaN()) {
+                val dy = y - threeY
+                if (!wheelCaptured && abs(dy) >= wheelStep && abs(dy) > abs(x - threeX)) {
+                    if (!captured) {
+                        val cancel = MotionEvent.obtain(event)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                    }
+                    wheelCaptured = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (wheelCaptured) {
+                    val ticks = ((threeY - y) / wheelStep).toInt()
+                    if (ticks != 0) {
+                        threeY -= ticks * wheelStep
+                        onWheel?.invoke((threeX - content.translationX) / content.scaleX,
+                            (wheelAnchorY - content.translationY) / content.scaleY, ticks)
+                    }
+                }
+            }
+        }
+        if (wheelCaptured) {
+            if (action == MotionEvent.ACTION_POINTER_UP || event.pointerCount != 3) threeY = Float.NaN
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                wheelCaptured = false
+                captured = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            return true
+        }
+        if (!zoomEnabled) return super.dispatchTouchEvent(event)
         if (!captured && action == MotionEvent.ACTION_POINTER_DOWN && event.pointerCount == 2 &&
             event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER && event.getToolType(1) == MotionEvent.TOOL_TYPE_FINGER) {
             val cancel = MotionEvent.obtain(event)

@@ -88,6 +88,8 @@ public class InputControlsView extends View {
     private final PointF mouseMoveOffset = new PointF();
     private boolean showTouchscreenControls = true;
     private boolean separateGameSurface;
+    private boolean splitHudMode;
+    public void setSplitHudMode(boolean enabled) { splitHudMode = enabled; }
 
     public void setStickHapticsEnabled(boolean value) { stickHaptics.setEnabled(value); }
     public void movementStickMoved(int pointer, float x, float y) { stickHaptics.move(pointer, x, y); }
@@ -280,8 +282,9 @@ public class InputControlsView extends View {
         if (event.getAction() == KeyEvent.ACTION_UP) {
             handled = modeLayers.volumeUp(key, event.getDownTime());
         } else if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            boolean enabled = gameplay && !editMode && profile != null && showTouchscreenControls
-                    && isShown() && hasWindowFocus() && isVolumeModeShiftEnabled();
+            boolean enabled = gameplay && !editMode && isVolumeModeShiftEnabled() &&
+                    ((profile != null && showTouchscreenControls && isShown() && hasWindowFocus()) ||
+                     (splitHudMode && touchpadView != null && touchpadView.isShown() && touchpadView.hasWindowFocus()));
             ControlLayer target = code == KeyEvent.KEYCODE_VOLUME_UP ? ControlLayer.A : ControlLayer.B;
             handled = modeLayers.volumeDown(key, event.getDownTime(), event.getRepeatCount() > 0, enabled, target);
         } else {
@@ -932,7 +935,7 @@ public class InputControlsView extends View {
     }
 
     private boolean isRuntimeToggleVisible() {
-        return shooterModeConfig == null || shooterModeConfig.getShowRuntimeToggle();
+        return !splitHudMode && (shooterModeConfig == null || shooterModeConfig.getShowRuntimeToggle());
     }
 
     private float getJoystickOpacity() {

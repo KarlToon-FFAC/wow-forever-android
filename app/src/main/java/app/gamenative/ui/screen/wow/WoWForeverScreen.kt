@@ -121,6 +121,7 @@ fun WoWForeverScreen(
     var canvas by remember {
         mutableStateOf(PortraitCanvas.entries.firstOrNull { it.name == prefs(context).getString("portrait_canvas", null) } ?: PortraitCanvas.FIT)
     }
+    var hudButton by remember { mutableStateOf(showHudLayoutButton(context)) }
     var zoomSurface by remember { mutableStateOf(isPortraitZoomEnabled(context)) }
     var portrait by remember { mutableStateOf(prefs(context).getBoolean("portrait_controls", true)) }
     var resolution by remember { mutableStateOf(RenderResolution.current(context, gpu.screenSize)) }
@@ -608,10 +609,17 @@ fun WoWForeverScreen(
                             canvas = it
                             prefs(context).edit().putString("portrait_canvas", it.name).apply()
                         }
+                        if (canvas == PortraitCanvas.HUD_SPLIT) {
+                            OptionMenu("布局切换按钮：" + if (hudButton) "显示" else "隐藏", Icons.Default.AspectRatio,
+                                listOf(true, false), hudButton, { if (it) "显示" else "隐藏" }, !isLaunching) {
+                                hudButton = it
+                                prefs(context).edit().putBoolean("hud_layout_button", it).apply()
+                            }
+                        }
                         OptionMenu(
-                            if (canvas == PortraitCanvas.WIDE_PAN || zoomSurface) "画面：双指缩放" else "画面：首版直显",
+                            if (canvas == PortraitCanvas.HUD_SPLIT) "画面：上下分屏直显" else if (canvas == PortraitCanvas.WIDE_PAN || zoomSurface) "画面：双指缩放" else "画面：首版直显",
                             Icons.Default.AspectRatio, listOf(false, true), zoomSurface,
-                            { if (it) "双指缩放" else "首版直显" }, !isLaunching && canvas != PortraitCanvas.WIDE_PAN,
+                            { if (it) "双指缩放" else "首版直显" }, !isLaunching && canvas != PortraitCanvas.WIDE_PAN && canvas != PortraitCanvas.HUD_SPLIT,
                         ) {
                             zoomSurface = it
                             prefs(context).edit().putBoolean("portrait_zoom_surface", it).apply()
@@ -1165,6 +1173,10 @@ fun WoWForeverScreen(
     }
 }
 
+internal fun showHudLayoutButton(context: Context) = prefs(context).getBoolean("hud_layout_button", true)
+
+internal fun isHudSplitEnabled(context: Context) = prefs(context).getString("portrait_canvas", null) == PortraitCanvas.HUD_SPLIT.name
+
 internal fun isWidePanEnabled(context: Context) = prefs(context).getString("portrait_canvas", null) == PortraitCanvas.WIDE_PAN.name
 
 internal fun isPortraitZoomEnabled(context: Context) = prefs(context).getBoolean("portrait_zoom_surface", false)
@@ -1441,7 +1453,7 @@ private data class GpuProfile(val screenSize: String, val label: String, val fam
  * The pixel count stays the same as [baseSize], so GPU cost matches the 16:9 default.
  */
 internal enum class PortraitCanvas(val label: String) {
-    FIT("适配上半屏"), NATIVE("上半屏原生像素"), WIDE("标准宽屏 16:9"), WIDE_PAN("宽屏铺满（双指平移）"), CLASSIC("标准 5:4（1280×1024）"), SQUARE("方形 1152×1152")
+    FIT("适配上半屏"), NATIVE("上半屏原生像素"), WIDE("标准宽屏 16:9"), WIDE_PAN("宽屏铺满（双指平移）"), CLASSIC("标准 5:4（1280×1024）"), SQUARE("方形 1152×1152"), HUD_SPLIT("上下分屏 HUD（实验）")
 }
 
 private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean, canvas: PortraitCanvas): String {
@@ -1461,6 +1473,10 @@ internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int
     val (baseWidth, baseHeight) = baseSize.split("x").map { it.toInt() }
     val longSide = maxOf(windowWidth, windowHeight).toFloat()
     val shortSide = minOf(windowWidth, windowHeight).toFloat()
+    if (portrait && canvas == PortraitCanvas.HUD_SPLIT) {
+        val height = ((baseHeight * longSide / shortSide) / 2).roundToInt() * 2
+        return "${baseHeight}x${height.coerceAtLeast(2)}"
+    }
     if (portrait && canvas == PortraitCanvas.NATIVE) {
         val width = (shortSide / 2).roundToInt() * 2
         val height = (longSide * 0.45f / 2).roundToInt() * 2
@@ -1481,6 +1497,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
         // the profile's Config.wtf is moved in first, then the resolution/region overrides land in that file, and
         // only then are the sync cvars forced so the local bindings/macros win at login.
         ConfigProfileStore.recover(gameRoot, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+        prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && isHudSplitEnabled(context))
         ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
         ConfigProfileStore.applyLaunchPolicy(gameRoot)
     } catch (e: Exception) {

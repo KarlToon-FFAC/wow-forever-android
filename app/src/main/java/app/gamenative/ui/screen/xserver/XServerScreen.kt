@@ -270,6 +270,8 @@ private data class XServerViewReleaseBinding(
     var gameHost: FrameLayout? = null,
     var gameHostLayoutListener: OnLayoutChangeListener? = null,
     val screenWidth: Int,
+    var hudPanel: FrameLayout? = null,
+    var layoutToggle: android.widget.Button? = null,
 )
 
 private data class ControllerSlotUiState(
@@ -1788,6 +1790,7 @@ fun XServerScreen(
     }
 
     val isPortrait = container.isPortraitMode
+    val splitHud = isPortrait && app.gamenative.ui.screen.wow.isHudSplitEnabled(context)
     // var launchedView by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
         key(isPortrait) {
@@ -1797,7 +1800,7 @@ fun XServerScreen(
             .pointerHoverIcon(PointerIcon.Default)
             .pointerInteropFilter { event ->
                 val hud = performanceHudView
-                if (hud != null) {
+                if (hud != null && (!splitHud || areControlsVisible)) {
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             if (hud.isShown && hud.width > 0 && hud.height > 0) {
@@ -1903,8 +1906,10 @@ fun XServerScreen(
                     setBackgroundColor(Color.TRANSPARENT)
                 }
             } else null
-            if (split != null) mainRoot.addView(split)
-            val frameLayout = if (split != null) {
+            if (split != null && !splitHud) mainRoot.addView(split)
+            val frameLayout = if (splitHud) {
+                FrameLayout(context).also { mainRoot.addView(it) }
+            } else if (split != null) {
                 val top = FrameLayout(context)
                 top.setBackgroundColor(Color.BLACK)
                 split.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 45f))
@@ -2326,8 +2331,11 @@ fun XServerScreen(
             PluviaApp.xServerView = xServerView
 
             val widePan = isPortrait && isWidePanEnabled(context)
-            val zoomEnabled = widePan || (isPortrait && isPortraitZoomEnabled(context))
-            val gameHost = (if (zoomEnabled) PortraitZoomHost(context, widePan) else FrameLayout(context)).apply {
+            val zoomEnabled = !splitHud && (widePan || (isPortrait && isPortraitZoomEnabled(context)))
+            val gameHost = (if (isPortrait) PortraitZoomHost(context, widePan, zoomEnabled).apply {
+                onWheel = { x, y, ticks -> PluviaApp.touchpadView?.sendWheelAt(x, y, ticks) }
+                useThreeFingerWheel = { !currentGestureConfig.threeFingerDragEnabled }
+            } else FrameLayout(context)).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     portraitGameHostHeight(
@@ -2339,7 +2347,7 @@ fun XServerScreen(
                 )
             }
             frameLayout.addView(gameHost)
-            (gameHost as? PortraitZoomHost)?.attachResetButton(frameLayout)
+            if (zoomEnabled) (gameHost as? PortraitZoomHost)?.attachResetButton(frameLayout)
             val gameContent = (gameHost as? PortraitZoomHost)?.content ?: gameHost
             gameContent.addView(xServerView as View)
             (mainRoot.tag as? XServerViewReleaseBinding)?.let { binding ->
@@ -2393,6 +2401,7 @@ fun XServerScreen(
                 setXServer(xServerView.getxServer())
                 setTouchpadView(PluviaApp.touchpadView)
                 setSeparateGameSurface(isPortrait)
+                setSplitHudMode(splitHud)
                 setVolumeModeShiftEnabled(container.isVolumeModeShiftEnabled)
                 setStickHapticsEnabled(container.isStickHapticsEnabled)
                 setGyroSettings(GyroSettings.fromContainer(container))
@@ -2480,11 +2489,28 @@ fun XServerScreen(
 
             // Add InputControlsView (portrait: inside fixed-height container at bottom; landscape: overlay)
             if (split != null) {
+                if (splitHud) {
+                    // The renderer spans the phone. Empty upper overlay passes input through to it.
+                    split.addView(View(context), LinearLayout.LayoutParams(-1, 0, 45f))
+                    mainRoot.addView(split)
+                }
                 val controlsContainer = FrameLayout(context).apply {
-                    setBackgroundColor(Color.BLACK)
+                    setBackgroundColor(if (splitHud) Color.TRANSPARENT else Color.BLACK)
                 }
                 split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 55f))
                 controlsContainer.addView(icView)
+                if (splitHud) {
+                    val binding = mainRoot.tag as XServerViewReleaseBinding
+                    binding.hudPanel = controlsContainer
+                    binding.layoutToggle = android.widget.Button(context).apply {
+                        isAllCaps = false
+                        textSize = 12f
+                        minHeight = 0
+                        minimumHeight = 0
+                        setOnClickListener { onQuickMenuItemSelected(QuickMenuAction.INPUT_CONTROLS) }
+                        controlsContainer.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+                    }
+                }
                 performanceHudHost = controlsContainer
             } else {
                 frameLayout.addView(icView)
@@ -2630,6 +2656,15 @@ fun XServerScreen(
         update = { view ->
             gameRoot = view
             val binding = view.tag as? XServerViewReleaseBinding
+            if (splitHud) {
+                binding?.hudPanel?.isClickable = areControlsVisible
+                performanceHudView?.visibility = if (areControlsVisible) View.VISIBLE else View.INVISIBLE
+                binding?.layoutToggle?.apply {
+                    visibility = if (app.gamenative.ui.screen.wow.showHudLayoutButton(context) && !isEditMode) View.VISIBLE else View.GONE
+                    setText(if (areControlsVisible) R.string.portrait_hide_controls else R.string.portrait_show_controls)
+                }
+                PluviaApp.touchpadView?.setHudDirectTouch(!areControlsVisible)
+            }
             val gameHost = binding?.gameHost
             if (binding != null && gameHost != null) {
                 updatePortraitGameHostHeight(

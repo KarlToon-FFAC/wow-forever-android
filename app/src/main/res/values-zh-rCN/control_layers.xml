@@ -33,4 +33,6 @@
     <string name="game_ime_failed">请先点开游戏聊天框，再试一次。</string>
     <string name="stick_haptics">移动摇杆方向振动</string>
     <string name="stick_haptics_description">切换方向时轻振，正前方稍强，持续推动时保持安静。</string>
+    <string name="portrait_hide_controls">隐藏按键</string>
+    <string name="portrait_show_controls">显示按键</string>
 </resources>

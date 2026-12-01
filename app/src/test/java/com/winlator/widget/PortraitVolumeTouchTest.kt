@@ -56,4 +56,16 @@ class PortraitVolumeTouchTest {
         verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
         verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT) }
     }
+
+    @Test fun hiddenLayoutCanTapHudAndOverrideItWithTheVolumeKey() {
+        view.setHudDirectTouch(true)
+        touch(MotionEvent.ACTION_DOWN, 320f)
+        touch(MotionEvent.ACTION_UP, 320f)
+        view.cancelTouchInput()
+        verify(exactly = 1) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
+        view.setVolumeTouchLayer(ControlLayer.A)
+        touch(MotionEvent.ACTION_DOWN, 320f)
+        touch(MotionEvent.ACTION_UP, 320f)
+        verify(exactly = 1) { server.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT) }
+    }
 }

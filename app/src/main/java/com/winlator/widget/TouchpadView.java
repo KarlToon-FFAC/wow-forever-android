@@ -70,6 +70,21 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private final int volumeTapSlop;
     private final float volumeWheelStep;
     private boolean isTouchscreenMode = false;
+    private boolean hudDirectTouch, hudTouchStream;
+    public void setHudDirectTouch(boolean enabled) {
+        if (hudDirectTouch == enabled) return;
+        cancelTouchInput();
+        hudDirectTouch = enabled;
+        hudTouchStream = false;
+    }
+
+    public void sendWheelAt(float x, float y, int ticks) {
+        if (!xServer.isRelativeMouseMovement()) {
+            float[] point = XForm.transformPoint(xform, x, y);
+            xServer.injectPointerMove((int)point[0], (int)point[1]);
+        }
+        sendWheelTicks(ticks);
+    }
     private Runnable delayedPress;
     private String delayedPressAction;
     private Runnable pendingHoldClickRelease;
@@ -365,6 +380,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         if (!isStylus && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
+                hudTouchStream = hudDirectTouch && event.getY() >= getHeight() * .45f;
                 fingerStreamActive = true;
                 ignoreFingerUntilDown = false;
             } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
@@ -373,6 +389,18 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             if (ignoreFingerUntilDown) return true;
             if (volumeTouchLayer != ControlLayer.BASE) {
                 handleVolumeTouch(event);
+                return true;
+            }
+            if (hudTouchStream && !touchscreenMouseDisabled) {
+                if (action == MotionEvent.ACTION_DOWN) {
+                    volumeStartX = event.getRawX(); volumeStartY = event.getRawY(); volumeTapMoved = false;
+                }
+                if (event.getPointerCount() > 1 || action == MotionEvent.ACTION_CANCEL ||
+                        Math.hypot(event.getRawX() - volumeStartX, event.getRawY() - volumeStartY) > volumeTapSlop) volumeTapMoved = true;
+                if (action == MotionEvent.ACTION_UP && !volumeTapMoved) {
+                    moveVolumeCursor(event);
+                    sendTap(TouchGestureConfig.ACTION_LEFT_CLICK, event.getX(), event.getY());
+                }
                 return true;
             }
         }

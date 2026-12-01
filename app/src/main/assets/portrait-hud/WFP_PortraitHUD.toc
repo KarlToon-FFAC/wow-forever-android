@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: WoW Forever Portrait HUD
+## Notes: Optional vertical HUD for the Android portrait launcher
+## SavedVariablesPerCharacter: WFP_PortraitHUDOptions
+Mode.lua
+HUD.lua

@@ -106,4 +106,36 @@ class PortraitZoomHostTest {
         assertEquals(1f, host.content.scaleX, 0f)
         assertEquals(0f, host.content.translationX, .001f)
     }
+
+    @Test fun threeFingerWheelConsumesTheRestOfTheGestureInBothDisplayModes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        for (zoom in listOf(false, true)) {
+            val host = PortraitZoomHost(context, zoomEnabled = zoom)
+            val wheel = mutableListOf<Int>()
+            host.onWheel = { _, _, ticks -> wheel.add(ticks) }
+            val actions = mutableListOf<Int>()
+            host.content.setOnTouchListener { _, event -> actions.add(event.actionMasked); true }
+            val exact = View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)
+            host.measure(exact, exact)
+            host.layout(0, 0, 600, 600)
+            fun send(action: Int, count: Int, y: Float) {
+                val properties = Array(count) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+                val coords = Array(count) { i -> MotionEvent.PointerCoords().apply { x = 80f + i * 70; this.y = y; pressure = 1f } }
+                val e = MotionEvent.obtain(10, 20, action, count, properties, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+                try { host.dispatchTouchEvent(e) } finally { e.recycle() }
+            }
+            val step = 14f * context.resources.displayMetrics.density
+            send(MotionEvent.ACTION_DOWN, 1, 130f)
+            send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 2, 130f)
+            send(MotionEvent.ACTION_POINTER_DOWN or (2 shl 8), 3, 130f)
+            send(MotionEvent.ACTION_MOVE, 3, 130f + step * 2.2f)
+            send(MotionEvent.ACTION_MOVE, 3, 130f - step * 1.2f)
+            send(MotionEvent.ACTION_POINTER_UP or (2 shl 8), 3, 130f)
+            send(MotionEvent.ACTION_POINTER_UP or (1 shl 8), 2, 130f)
+            send(MotionEvent.ACTION_UP, 1, 130f)
+            assertEquals(listOf(-2, 3), wheel)
+            assertEquals(MotionEvent.ACTION_CANCEL, actions.last())
+            assertEquals(1f, host.content.scaleX, 0f)
+        }
+    }
 }

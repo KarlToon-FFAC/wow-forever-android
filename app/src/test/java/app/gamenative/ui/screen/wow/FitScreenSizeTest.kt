@@ -51,4 +51,10 @@ class FitScreenSizeTest {
     fun unknownWindow_keepsBaseSize() {
         assertEquals("1280x720", fitScreenSize("1280x720", 0, 0))
     }
+
+    @Test fun optionalSplitUsesTheWholeAspectAndSelectedPixelWidth() {
+        assertEquals("720x1600", fitScreenSize("1280x720", 1080, 2400, true, PortraitCanvas.HUD_SPLIT))
+        assertEquals("1080x2400", fitScreenSize("1920x1080", 2400, 1080, true, PortraitCanvas.HUD_SPLIT))
+        assertEquals("1152x1152", fitScreenSize("1920x1080", 1080, 2400, true, PortraitCanvas.SQUARE))
+    }
 }

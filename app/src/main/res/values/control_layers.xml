@@ -33,4 +33,6 @@
     <string name="game_ime_failed">Tap the game chat box, then try again.</string>
     <string name="stick_haptics">Movement stick haptics</string>
     <string name="stick_haptics_description">A light tick when movement direction changes, with a stronger tick for forward.</string>
+    <string name="portrait_hide_controls">Hide controls</string>
+    <string name="portrait_show_controls">Show controls</string>
 </resources>
