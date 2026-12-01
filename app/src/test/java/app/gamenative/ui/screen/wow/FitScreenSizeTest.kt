@@ -30,31 +30,24 @@ class FitScreenSizeTest {
         assertEquals("2146x966", fitScreenSize("1920x1080", 2400, 1080))
     }
 
-    @Test
-    fun portraitPanel_usesTop45PercentRegardlessOfLauncherOrientation() {
-        assertEquals("960x960", fitScreenSize("1280x720", 1080, 2400, portrait = true))
-        assertEquals("960x960", fitScreenSize("1280x720", 2400, 1080, portrait = true))
+    @Test fun portraitSizeFitsEachDevicesUpperPane() {
+        assertEquals("1152x1152", portraitScreenSize(1116, 2480))
+        assertEquals("1088x1088", portraitScreenSize(1080, 2400))
+        assertEquals("1088x1060", portraitScreenSize(1080, 2340))
+        assertEquals("1856x1106", portraitScreenSize(1848, 2448))
     }
 
-    @Test
-    fun portraitCompatibilityModes() {
-        assertEquals("1152x1152", fitScreenSize("1920x1080", 1116, 2480, true, PortraitCanvas.SQUARE))
-        assertEquals("1280x1024", fitScreenSize("1920x1080", 1080, 2400, true, PortraitCanvas.CLASSIC))
-        assertEquals("1920x1080", fitScreenSize("1920x1080", 1080, 2400, true, PortraitCanvas.WIDE))
-        assertEquals("1280x720", fitScreenSize("1280x720", 1080, 2400, true, PortraitCanvas.WIDE))
-        assertEquals("1080x1080", fitScreenSize("1920x1080", 1080, 2400, true, PortraitCanvas.NATIVE))
-        assertEquals("1080x1080", fitScreenSize("1280x720", 2400, 1080, true, PortraitCanvas.NATIVE))
-        assertEquals("2146x966", fitScreenSize("1920x1080", 1080, 2400, false, PortraitCanvas.WIDE))
+    @Test fun launcherOrientationDoesNotChangeTheFullscreenPortraitTarget() {
+        assertEquals(portraitScreenSize(1080, 2340), portraitScreenSize(2340, 1080))
     }
 
-    @Test
-    fun unknownWindow_keepsBaseSize() {
+    @Test fun resizableWindowUsesItsActualOrientation() {
+        assertEquals("1600x450", portraitScreenSize(1600, 1000, rotateToPortrait = false))
+    }
+
+    @Test fun unmeasuredWindowHasNoPortraitTarget() {
+        assertEquals(null, portraitScreenSize(0, 1080))
+        assertEquals(null, portraitScreenSize(1080, 0))
         assertEquals("1280x720", fitScreenSize("1280x720", 0, 0))
-    }
-
-    @Test fun optionalSplitUsesTheWholeAspectAndSelectedPixelWidth() {
-        assertEquals("720x1600", fitScreenSize("1280x720", 1080, 2400, true, PortraitCanvas.HUD_SPLIT))
-        assertEquals("1080x2400", fitScreenSize("1920x1080", 2400, 1080, true, PortraitCanvas.HUD_SPLIT))
-        assertEquals("1152x1152", fitScreenSize("1920x1080", 1080, 2400, true, PortraitCanvas.SQUARE))
     }
 }

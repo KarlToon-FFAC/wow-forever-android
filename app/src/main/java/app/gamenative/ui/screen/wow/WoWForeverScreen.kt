@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -77,8 +78,7 @@ import com.winlator.core.GPUInformation
 import com.winlator.core.TarCompressorUtils
 import com.winlator.xenvironment.ImageFs
 import com.winlator.xenvironment.ImageFsInstaller
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
+import app.gamenative.utils.BrightnessManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -120,12 +120,7 @@ fun WoWForeverScreen(
     var showAddonManager by remember { mutableStateOf(false) }
     var addonRefreshKey by remember { mutableStateOf(0) }
     var region by remember(gamePath, files) { mutableStateOf(GameRegion.current(context, gamePath)) }
-    var canvas by remember {
-        mutableStateOf(selectedPortraitCanvas(context))
-    }
-    var hudButton by remember { mutableStateOf(showHudLayoutButton(context)) }
     var mouseButton by remember { mutableStateOf(showWowMouseButton(context)) }
-    var zoomSurface by remember { mutableStateOf(isPortraitZoomEnabled(context)) }
     var portrait by remember { mutableStateOf(prefs(context).getBoolean("portrait_controls", true)) }
     var resolution by remember { mutableStateOf(RenderResolution.current(context, gpu.screenSize)) }
     var statusText by remember { mutableStateOf(READY_STATUS) }
@@ -240,7 +235,9 @@ fun WoWForeverScreen(
 
         launchJob = scope.launch {
             try {
-                val screenSize = fitScreenSizeToWindow(context, resolution.size, portrait, canvas)
+                val screenSize = checkNotNull(fitScreenSizeToWindow(context, resolution.size, portrait)) {
+                    "暂时无法读取游戏窗口尺寸，请稍后再试。"
+                }
                 val effective = withContext(Dispatchers.IO) {
                     DriverCatalog.resolveForLaunch(context, gpu.family)
                 }
@@ -522,7 +519,7 @@ fun WoWForeverScreen(
 
                     Text(text = "Target Path: $gamePath", fontSize = 11.sp, color = WowSubtle, maxLines = 2)
 
-                    Row {
+                    FlowRow(verticalArrangement = Arrangement.Center) {
                         OptionMenu("Region: ${region.label}", Icons.Default.Public, GameRegion.entries, region, { it.label }, !isLaunching && !isUpdating) {
                             GameRegion.save(context, it)
                             region = it
@@ -530,15 +527,21 @@ fun WoWForeverScreen(
                             versionStatus = null
                             checkVersionStatus()
                         }
-                        val fixedSize = if (portrait) when (canvas) {
-                            PortraitCanvas.CLASSIC -> "1280×1024"
-                            PortraitCanvas.SQUARE -> "1152×1152"
-                            PortraitCanvas.NATIVE -> "原生"
-                            else -> null
-                        } else null
-                        OptionMenu("Resolution: ${fixedSize ?: resolution.label}", Icons.Default.AspectRatio, RenderResolution.entries, resolution, { it.label }, !isLaunching && fixedSize == null) {
-                            RenderResolution.save(context, it)
-                            resolution = it
+                        if (portrait) {
+                            val configuration = LocalConfiguration.current
+                            val size = remember(context, configuration) {
+                                fitScreenSizeToWindow(context, resolution.size, true)?.replace('x', '×')
+                            }
+                            Text(
+                                text = size?.let { "上半屏 ${it}（自动）" } ?: "上半屏（自动）",
+                                color = WowMuted, fontSize = 12.sp,
+                                modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 8.dp),
+                            )
+                        } else {
+                            OptionMenu("Resolution: ${resolution.label}", Icons.Default.AspectRatio, RenderResolution.entries, resolution, { it.label }, !isLaunching) {
+                                RenderResolution.save(context, it)
+                                resolution = it
+                            }
                         }
                     }
 
@@ -558,31 +561,6 @@ fun WoWForeverScreen(
                     ) {
                         mouseButton = it
                         saveWowMouseButton(context, it)
-                    }
-
-                    if (portrait) {
-                        OptionMenu(
-                            "画布：${canvas.label}", Icons.Default.AspectRatio, availablePortraitCanvases,
-                            canvas, { it.label }, !isLaunching,
-                        ) {
-                            canvas = it
-                            prefs(context).edit().putString("portrait_canvas", it.name).apply()
-                        }
-                        if (canvas == PortraitCanvas.HUD_SPLIT) {
-                            OptionMenu("布局切换按钮：" + if (hudButton) "显示" else "隐藏", Icons.Default.AspectRatio,
-                                listOf(true, false), hudButton, { if (it) "显示" else "隐藏" }, !isLaunching) {
-                                hudButton = it
-                                prefs(context).edit().putBoolean("hud_layout_button", it).apply()
-                            }
-                        }
-                        OptionMenu(
-                            if (canvas == PortraitCanvas.HUD_SPLIT) "画面：上下分屏直显" else if (canvas == PortraitCanvas.WIDE_PAN || zoomSurface) "画面：双指缩放" else "画面：首版直显",
-                            Icons.Default.AspectRatio, listOf(false, true), zoomSurface,
-                            { if (it) "双指缩放" else "首版直显" }, !isLaunching && canvas != PortraitCanvas.WIDE_PAN && canvas != PortraitCanvas.HUD_SPLIT,
-                        ) {
-                            zoomSurface = it
-                            prefs(context).edit().putBoolean("portrait_zoom_surface", it).apply()
-                        }
                     }
 
                     errorMessage?.let {
@@ -1172,20 +1150,7 @@ fun WoWForeverScreen(
 internal fun showHudLayoutButton(context: Context) = prefs(context).getBoolean("hud_layout_button", true)
 
 // Keep the experimental renderer and addon together behind the same release switch.
-private const val OFFER_SPLIT_HUD = false
-internal val availablePortraitCanvases = PortraitCanvas.entries.filter { OFFER_SPLIT_HUD || it != PortraitCanvas.HUD_SPLIT }
-
-internal fun selectedPortraitCanvas(context: Context): PortraitCanvas {
-    val preferences = prefs(context)
-    val saved = preferences.getString("portrait_canvas", null)
-    if (!OFFER_SPLIT_HUD && saved == PortraitCanvas.HUD_SPLIT.name) {
-        preferences.edit().putString("portrait_canvas", PortraitCanvas.SQUARE.name).apply()
-        return PortraitCanvas.SQUARE
-    }
-    return availablePortraitCanvases.firstOrNull { it.name == saved } ?: PortraitCanvas.FIT
-}
-
-internal fun isHudSplitEnabled(context: Context) = selectedPortraitCanvas(context) == PortraitCanvas.HUD_SPLIT
+internal const val SPLIT_HUD_ENABLED = false
 
 internal fun showWowMouseButton(context: Context) = prefs(context).getBoolean("wow_mouse_toggle_visible", false)
 
@@ -1197,10 +1162,6 @@ internal fun effectiveShooterConfig(context: Context, container: Container): Sho
     val config = ShooterModeConfig.fromJson(container.shooterConfig)
     return if (container.id == CONTAINER_ID) config.copy(showRuntimeToggle = showWowMouseButton(context)) else config
 }
-
-internal fun isWidePanEnabled(context: Context) = selectedPortraitCanvas(context) == PortraitCanvas.WIDE_PAN
-
-internal fun isPortraitZoomEnabled(context: Context) = prefs(context).getBoolean("portrait_zoom_surface", false)
 
 private fun prefs(context: Context) = context.getSharedPreferences("wow_forever", Context.MODE_PRIVATE)
 
@@ -1465,45 +1426,19 @@ private data class GpuProfile(val screenSize: String, val label: String, val fam
     }
 }
 
-/**
- * Reshapes the GPU's 16:9 render budget to the current window's aspect ratio so the game fills
- * non-16:9 screens (e.g. a foldable's near-square inner display) instead of being letterboxed.
- * The pixel count stays the same as [baseSize], so GPU cost matches the 16:9 default.
- */
-internal enum class PortraitCanvas(val label: String) {
-    FIT("适配上半屏"), NATIVE("上半屏原生像素"), WIDE("标准宽屏 16:9"), WIDE_PAN("宽屏铺满（双指平移）"), CLASSIC("标准 5:4（1280×1024）"), SQUARE("方形 1152×1152"), HUD_SPLIT("上下分屏 HUD（实验）")
-}
-
-private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean, canvas: PortraitCanvas): String {
-    val (windowWidth, windowHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds.let { it.width() to it.height() }
-    } else {
-        context.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean): String? {
+    val activity = BrightnessManager.findActivity(context)
+    val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+    } else null
+    val (width, height) = when {
+        bounds != null && !bounds.isEmpty -> bounds.width() to bounds.height()
+        activity != null && activity.window.decorView.width > 0 && activity.window.decorView.height > 0 ->
+            activity.window.decorView.let { it.width to it.height }
+        else -> context.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
     }
-    return fitScreenSize(baseSize, windowWidth, windowHeight, portrait, canvas)
-}
-
-internal fun fitScreenSize(baseSize: String, windowWidth: Int, windowHeight: Int, portrait: Boolean = false, canvas: PortraitCanvas = PortraitCanvas.FIT): String {
-    if (portrait && canvas == PortraitCanvas.SQUARE) return "1152x1152"
-    if (portrait && canvas == PortraitCanvas.CLASSIC) return "1280x1024"
-    if (portrait && (canvas == PortraitCanvas.WIDE || canvas == PortraitCanvas.WIDE_PAN)) return baseSize
-    if (windowWidth <= 0 || windowHeight <= 0) return baseSize
-    val (baseWidth, baseHeight) = baseSize.split("x").map { it.toInt() }
-    val longSide = maxOf(windowWidth, windowHeight).toFloat()
-    val shortSide = minOf(windowWidth, windowHeight).toFloat()
-    if (portrait && canvas == PortraitCanvas.HUD_SPLIT) {
-        val height = ((baseHeight * longSide / shortSide) / 2).roundToInt() * 2
-        return "${baseHeight}x${height.coerceAtLeast(2)}"
-    }
-    if (portrait && canvas == PortraitCanvas.NATIVE) {
-        val width = (shortSide / 2).roundToInt() * 2
-        val height = (longSide * 0.45f / 2).roundToInt() * 2
-        return "${width.coerceAtLeast(2)}x${height.coerceAtLeast(2)}"
-    }
-    val aspect = if (portrait) shortSide / (longSide * 0.45f) else longSide / shortSide
-    val height = sqrt(baseWidth * baseHeight / aspect)
-    val width = height * aspect
-    return "${(width / 2).roundToInt() * 2}x${(height / 2).roundToInt() * 2}"
+    return if (portrait) portraitScreenSize(width, height, rotateToPortrait = activity?.isInMultiWindowMode != true)
+    else fitScreenSize(baseSize, width, height)
 }
 
 private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, screenSize: String, driver: DriverEntry, portrait: Boolean, onStatus: (String) -> Unit): String {
@@ -1516,7 +1451,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
         // only then are the sync cvars forced so the local bindings/macros win at login.
         ConfigProfileStore.recover(gameRoot, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
         app.gamenative.actionbar.ActionBarAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-        prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && isHudSplitEnabled(context))
+        prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && SPLIT_HUD_ENABLED)
         ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
         ConfigProfileStore.applyLaunchPolicy(gameRoot)
     } catch (e: Exception) {

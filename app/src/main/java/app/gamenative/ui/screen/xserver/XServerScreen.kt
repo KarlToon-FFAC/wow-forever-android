@@ -1,11 +1,12 @@
 package app.gamenative.ui.screen.xserver
 
 import androidx.core.view.doOnLayout
-import app.gamenative.ui.screen.wow.isWidePanEnabled
+import app.gamenative.ui.screen.wow.PORTRAIT_GAME_PERCENT
+import app.gamenative.ui.screen.wow.PORTRAIT_CONTROLS_PERCENT
 import app.gamenative.ui.screen.wow.CONTAINER_ID
 import app.gamenative.ui.screen.wow.effectiveShooterConfig
 import app.gamenative.ui.screen.wow.saveWowMouseButton
-import app.gamenative.ui.screen.wow.isPortraitZoomEnabled
+import app.gamenative.ui.screen.wow.SPLIT_HUD_ENABLED
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
@@ -370,9 +371,9 @@ private fun updatePortraitGameHostHeight(
     if (host != null && host.paddingTop != topInset) {
         host.setPadding(host.paddingLeft, topInset, host.paddingRight, host.paddingBottom)
     }
-    val height = if (gameHost is PortraitZoomHost && gameHost.widePan) ViewGroup.LayoutParams.MATCH_PARENT else portraitGameHostHeight(
+    val height = portraitGameHostHeight(
         isPortrait,
-        screenWidth,
+        host?.width?.takeIf { it > 0 } ?: screenWidth,
         ((host?.height ?: 0) - topInset).coerceAtLeast(0),
         screenSize,
     )
@@ -1145,7 +1146,7 @@ fun XServerScreen(
         val surface = xServerView as? XServerView ?: return@LaunchedEffect
         val renderer = surface.renderer as? VulkanRenderer ?: return@LaunchedEffect
         val screen = surface.getxServer().screenInfo
-        if (!container.isPortraitMode || screen.width != screen.height) return@LaunchedEffect
+        if (!container.isPortraitMode || (container.id != CONTAINER_ID && screen.width != screen.height)) return@LaunchedEffect
         val expected = (screen.width.toInt() shl 16) or screen.height.toInt()
         while (!surface.hasRecreatedSurface()) {
             if (renderer.lastPixmapDimensions == expected && surface.isShown && surface.hasWindowFocus() &&
@@ -1784,7 +1785,7 @@ fun XServerScreen(
     }
 
     val isPortrait = container.isPortraitMode
-    val splitHud = isPortrait && app.gamenative.ui.screen.wow.isHudSplitEnabled(context)
+    val splitHud = isPortrait && SPLIT_HUD_ENABLED
     // var launchedView by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
         key(isPortrait) {
@@ -1904,7 +1905,7 @@ fun XServerScreen(
             } else if (split != null) {
                 val top = FrameLayout(context)
                 top.setBackgroundColor(Color.BLACK)
-                split.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 45f))
+                split.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, PORTRAIT_GAME_PERCENT.toFloat()))
                 top
             } else {
                 mainRoot
@@ -2323,9 +2324,8 @@ fun XServerScreen(
             }
             PluviaApp.xServerView = xServerView
 
-            val widePan = isPortrait && isWidePanEnabled(context)
-            val zoomEnabled = !splitHud && (widePan || (isPortrait && isPortraitZoomEnabled(context)))
-            val gameHost = (if (isPortrait) PortraitZoomHost(context, widePan, zoomEnabled).apply {
+            val zoomEnabled = isPortrait && !splitHud
+            val gameHost = (if (isPortrait) PortraitZoomHost(context, zoomEnabled = zoomEnabled).apply {
                 onWheel = { x, y, ticks -> PluviaApp.touchpadView?.sendWheelAt(x, y, ticks) }
                 useThreeFingerWheel = { !currentGestureConfig.threeFingerDragEnabled }
             } else FrameLayout(context)).apply {
@@ -2483,13 +2483,13 @@ fun XServerScreen(
             if (split != null) {
                 if (splitHud) {
                     // The renderer spans the phone. Empty upper overlay passes input through to it.
-                    split.addView(View(context), LinearLayout.LayoutParams(-1, 0, 45f))
+                    split.addView(View(context), LinearLayout.LayoutParams(-1, 0, PORTRAIT_GAME_PERCENT.toFloat()))
                     mainRoot.addView(split)
                 }
                 val controlsContainer = FrameLayout(context).apply {
                     setBackgroundColor(if (splitHud) Color.TRANSPARENT else Color.BLACK)
                 }
-                split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 55f))
+                split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, PORTRAIT_CONTROLS_PERCENT.toFloat()))
                 controlsContainer.addView(icView)
                 if (zoomEnabled) (gameHost as? PortraitZoomHost)?.attachResetButton(controlsContainer)
                 if (splitHud) {

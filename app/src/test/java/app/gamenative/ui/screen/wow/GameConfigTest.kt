@@ -56,6 +56,17 @@ class GameConfigTest {
     }
 
     @Test
+    fun movingTheSameGameDirectoryToAnotherDisplayUpdatesBothResolutions() {
+        val root = install("us")
+        ensureGameConfig(root, checkNotNull(portraitScreenSize(1116, 2480)), null)
+        ensureGameConfig(root, checkNotNull(portraitScreenSize(1080, 2340)), null)
+        assertEquals(
+            listOf("SET gxFullscreenResolution \"1088x1060\"", "SET gxWindowedResolution \"1088x1060\""),
+            configWtf(root).readLines().filter { it.contains("Resolution ") },
+        )
+    }
+
+    @Test
     fun staleDuplicateResolutionIsRemovedAfterModeSwitch() {
         val root = install("us")
         ensureGameConfig(root, "1440x1440", null)
