@@ -100,6 +100,7 @@ class RadialMenuCoordinator(
     private var activeGrid: GridMenuLayout? = null
     private val touchOrigin = PointF()
     private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var awaitingControlDrag = false
     private var activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
     private val wheelCenter = PointF()
     private val activeDispatchedBindings = mutableListOf<Binding>()
@@ -396,6 +397,7 @@ class RadialMenuCoordinator(
         openMenu = menu
         opener = source
         touchOrigin.set(point)
+        awaitingControlDrag = source == Opener.CONTROL
         val width = host.width.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.widthPixels.toFloat()
         val height = host.height.takeIf { it > 0 }?.toFloat()
@@ -430,14 +432,17 @@ class RadialMenuCoordinator(
 
     private fun updateSelection(point: PointF) {
         val menu = openMenu ?: return
-        val touchControl = opener == Opener.CONTROL
-        val dx = point.x - touchOrigin.x
-        val dy = point.y - touchOrigin.y
-        val origin = if (touchControl && menu.style == RadialMenu.Style.DIRECTIONAL) touchOrigin else wheelCenter
-        // A tap on the opener is never a selection, even if the menu was shifted inward.
+        // A clamped wheel may place a sector over the opener. Ignore initial jitter only.
+        if (awaitingControlDrag) {
+            val dx = point.x - touchOrigin.x
+            val dy = point.y - touchOrigin.y
+            if (dx * dx + dy * dy <= tapSlop * tapSlop) return
+            awaitingControlDrag = false
+        }
+        val origin = if (opener == Opener.CONTROL && menu.style == RadialMenu.Style.DIRECTIONAL) touchOrigin else wheelCenter
         val localX = point.x - origin.x
         val localY = point.y - origin.y
-        val index = if (touchControl && dx * dx + dy * dy <= tapSlop * tapSlop) -1 else when (menu.style) {
+        val index = when (menu.style) {
             RadialMenu.Style.GRID -> activeGrid?.slotAt(localX, localY) ?: -1
             RadialMenu.Style.WHEEL -> wheelSlotIndex(localX, localY, overlayView.deadZone(menu.style),
                 overlayView.radiusPx, overlayView.slots.size)

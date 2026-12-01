@@ -2,6 +2,7 @@ package app.gamenative.ui.screen.xserver
 
 import android.content.Context
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
 import com.winlator.inputcontrols.Binding
@@ -77,6 +78,44 @@ class RadialMenuCoordinatorTest {
         assertEquals(View.GONE, host.getChildAt(0).visibility)
         verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
     }
+
+    @Test
+    fun rightEdgeWheelSelectsTheSlotUnderTheOpenerAfterDragging() {
+        profile.defaultRadialMenu.apply {
+            addSlot(RadialMenu.Slot("Right", Binding.KEY_2))
+            addSlot(RadialMenu.Slot("Bottom", Binding.KEY_3))
+            addSlot(RadialMenu.Slot("Left", Binding.KEY_4))
+        }
+        val density = context.resources.displayMetrics.density
+        val downX = host.width - 54f * density // The right icon of the clamped wheel.
+        val y = host.height / 2f
+        val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        val overlay = host.getChildAt(0) as RadialMenuOverlayView
+        fun open() = assertTrue(menu.onRadialMenuTouchStart(3, downX, y, RadialMenu.DEFAULT_ID))
+        fun move(x: Float) = menu.onRadialMenuTouchMove(3, x, y)
+
+        open()
+        move(downX - slop * 1.5f)
+        assertEquals(1, overlay.selectedIndex())
+        move(downX)
+        assertEquals(1, overlay.selectedIndex())
+        verify(controls, never()).handleInputEvent(Binding.KEY_2, true, 0f)
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).handleInputEvent(Binding.KEY_2, true, 0f)
+
+        open()
+        move(downX + slop / 2f)
+        assertEquals(-1, overlay.selectedIndex())
+        menu.onRadialMenuTouchEnd(3, true)
+
+        open()
+        move(downX - slop * 1.5f)
+        move(host.width - 8f * density - overlay.radiusPx)
+        assertEquals(-1, overlay.selectedIndex())
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).handleInputEvent(Binding.KEY_2, true, 0f)
+    }
+
     @Test
     fun gridOpensImmediatelyAndOnlyReleaseInsideAnEnabledCellCommits() {
         val density = context.resources.displayMetrics.density
