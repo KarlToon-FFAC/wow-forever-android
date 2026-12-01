@@ -13,6 +13,14 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ActionBarFaceTest {
+    @Test fun hammerOfJusticeResolvesFromPackagedTexturesOffline() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val (name, tile) = ActionTextures.resolve(context, 135963)
+        assertEquals("spell_holy_sealofmight", name)
+        assertNotNull(tile)
+        assertNotNull(app.gamenative.input.WowButtonIcons.bitmap(context, tile!!))
+    }
+
     @Test fun cooldownRevealsClockwiseKeepsSecondsCenteredAndClearsOnReady() {
         fun face(seconds: Float, fraction: Float): Bitmap {
             val b = Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888)

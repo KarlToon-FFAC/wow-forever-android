@@ -31,8 +31,8 @@ internal object ActionTextures {
     private val client by lazy { Net.http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build() }
 
     private val indexLock = Any()
-    private fun resolve(context: Context, id: Int): Pair<String?, String?> = synchronized(indexLock) {
-        val byId = names ?: GZIPInputStream(context.assets.open("actionbar/icon-names.tsv.gz")).bufferedReader().useLines { lines ->
+    internal fun resolve(context: Context, id: Int): Pair<String?, String?> = synchronized(indexLock) {
+        val byId = names ?: GZIPInputStream(context.assets.open("actionbar/icon-names.bin")).bufferedReader().useLines { lines ->
             lines.associate { line -> line.substringBefore('\t').toInt() to line.substringAfter('\t') }
         }.also { names = it }
         val name = byId[id] ?: return@synchronized null to null
