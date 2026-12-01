@@ -136,6 +136,11 @@ public class ControlElement {
     }
 
     private String wowIconKey = "";
+    private int actionBarSlot;
+    private BindingCombo pressedActionBarKey = BindingCombo.none();
+    public int getActionBarSlot() { return actionBarSlot; }
+    public void setActionBarSlot(int slot) { actionBarSlot = app.gamenative.actionbar.ActionBarSlot.valid(slot); }
+    private boolean usesActionBar() { return type == Type.BUTTON && actionBarSlot > 0; }
     private final Rect wowIconBounds = new Rect();
 
     public String getWowIconKey() { return wowIconKey; }
@@ -335,6 +340,13 @@ public class ControlElement {
     }
 
     private void handleBindingInputEvent(int index, boolean isActionDown) {
+        if (usesActionBar()) {
+            if (index != 0) return;
+            if (isActionDown) pressedActionBarKey = app.gamenative.actionbar.ActionBarSync.binding(actionBarSlot);
+            inputControlsView.handleInputEvent(pressedActionBarKey, isActionDown, 0f, bindingSources[0]);
+            if (!isActionDown) pressedActionBarKey = BindingCombo.none();
+            return;
+        }
         BindingCombo bindingCombo = getBindingComboAt(index);
         if (bindingCombo.isSingleBinding()) {
             Binding binding = bindingCombo.getPrimaryBinding();
@@ -523,6 +535,7 @@ public class ControlElement {
         copy.setText(text);
         copy.setIconId(iconId);
         copy.setWowIconKey(wowIconKey);
+        copy.setActionBarSlot(actionBarSlot);
         copy.setShowIconLabel(showIconLabel);
         copy.setTouchpadSensitivity(touchpadSensitivity);
         copy.setStickDeadzones(stickDeadzoneX, stickDeadzoneY);
@@ -703,6 +716,7 @@ public class ControlElement {
         if (text != null && !text.isEmpty()) {
             return text;
         }
+        else if (usesActionBar()) return String.valueOf((actionBarSlot - 1) % 12 + 1);
         else if (type == Type.MODE_SHIFT) return modeShiftTarget.name();
         else if (isRadialMenuButton() && inputControlsView.getProfile() != null) {
             RadialMenu menu = inputControlsView.getProfile().getRadialMenu(radialMenuId);
@@ -997,6 +1011,21 @@ public class ControlElement {
                     }
                 }
 
+                if (usesActionBar()) {
+                    float side = Math.min(boundingBox.width(), boundingBox.height()) * (shape == Shape.CIRCLE ? .70f : .90f);
+                    float iconX = cx;
+                    if (showIconLabel && text != null && !text.isEmpty()) {
+                        side = Math.min(side, boundingBox.width() * .40f);
+                        iconX = boundingBox.left + side * .6f;
+                        paint.setStyle(Paint.Style.FILL);
+                        paint.setColor(contentColor);
+                        paint.setTextAlign(Paint.Align.LEFT);
+                        paint.setTextSize(Math.min(getTextSizeForWidth(paint, text, boundingBox.width() - side * 1.3f), snappingSize * 2 * scale));
+                        canvas.drawText(text, iconX + side * .58f, cy - (paint.ascent() + paint.descent()) / 2, paint);
+                    }
+                    app.gamenative.actionbar.ActionBarFace.draw(inputControlsView, canvas, actionBarSlot, iconX, cy, side, normalColor >>> 24, pressedFace);
+                    break;
+                }
                 Bitmap wowIcon = wowIconKey.isEmpty() ? null
                         : app.gamenative.input.WowButtonIcons.bitmap(inputControlsView.getContext(), wowIconKey);
                 if (showIconLabel && (wowIcon != null || iconId > 0) && !getDisplayText().isEmpty()) {
@@ -1322,6 +1351,7 @@ public class ControlElement {
             elementJSONObject.put("toggleSwitch", toggleSwitch);
             elementJSONObject.put("text", text);
             elementJSONObject.put("iconId", iconId);
+            if (usesActionBar()) elementJSONObject.put("actionBarSlot", actionBarSlot);
             if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
             if (showIconLabel) elementJSONObject.put("showIconLabel", true);
             if (type == Type.STICK) {
@@ -1366,7 +1396,7 @@ public class ControlElement {
 
     private boolean isKeepButtonPressedAfterMinTime() {
         BindingCombo bindingCombo = getBindingComboAt(0);
-        return !usesToggleSwitch() &&
+        return !usesActionBar() && !usesToggleSwitch() &&
                 (bindingCombo.contains(Binding.GAMEPAD_BUTTON_L3) || bindingCombo.contains(Binding.GAMEPAD_BUTTON_R3));
     }
 
@@ -1392,7 +1422,7 @@ public class ControlElement {
     }
 
     private boolean usesToggleSwitch() {
-        return toggleSwitch && !isGyroModifierControl();
+        return !usesActionBar() && toggleSwitch && !isGyroModifierControl();
     }
 
     public String getRadialMenuId() {
@@ -1404,7 +1434,7 @@ public class ControlElement {
     }
 
     public boolean isRadialMenuButton() {
-        return type == Type.BUTTON &&
+        return type == Type.BUTTON && !usesActionBar() &&
                 (getBindingComboAt(0).contains(Binding.OPEN_RADIAL_MENU) ||
                         getBindingComboAt(1).contains(Binding.OPEN_RADIAL_MENU));
     }

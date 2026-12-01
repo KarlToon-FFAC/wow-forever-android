@@ -1583,6 +1583,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
         // the profile's Config.wtf is moved in first, then the resolution/region overrides land in that file, and
         // only then are the sync cvars forced so the local bindings/macros win at login.
         ConfigProfileStore.recover(gameRoot, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+        app.gamenative.actionbar.ActionBarAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
         prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && isHudSplitEnabled(context))
         ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
         ConfigProfileStore.applyLaunchPolicy(gameRoot)

@@ -327,6 +327,8 @@ public class PresentExtension implements Extension {
             return;
         }
 
+        app.gamenative.actionbar.ActionBarSync.onPresent(pixmap.drawable, window.getWidth(), window.getHeight(),
+                client.xServer.screenInfo.width, client.xServer.screenInfo.height);
         synchronized (content.renderLock) {
             if (asr != null) {
                 content.setTexture(pixmap.drawable.getTexture());

@@ -159,6 +159,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
             stream = target.startWrite();
             stream.write(bytes);
             target.finishWrite(stream);
+            app.gamenative.actionbar.ActionBarAddon.layoutSaved(context);
             return true;
         } catch (IOException | JSONException e) {
             if (stream != null) target.failWrite(stream);
@@ -446,6 +447,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 element.setScale((float)elementJSONObject.getDouble("scale"));
                 element.setText(elementJSONObject.getString("text"));
                 element.setIconId(elementJSONObject.getInt("iconId"));
+                element.setActionBarSlot(elementJSONObject.optInt("actionBarSlot"));
                 element.setWowIconKey(elementJSONObject.optString("wowIconKey", ""));
                 element.setShowIconLabel(elementJSONObject.optBoolean("showIconLabel", false));
                 if (element.getType() == ControlElement.Type.STICK) {

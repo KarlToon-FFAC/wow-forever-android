@@ -1,0 +1,156 @@
+-- Adapted from dienstag0815/wow-forever-touch, TouchForeverCooldown.lua (GPL-3.0).
+-- The launcher supplies a sorted list of logical slots (1..96) in Slots.lua.
+local _, ns = ...
+local slots = ns.slots or {}
+if #slots == 0 then return end
+local f = CreateFrame("Frame", nil, UIParent)
+local owner = CreateFrame("Frame")
+local bases = {"ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button"}
+local offsets = {0, 60, 48, 24, 36, 144, 156, 168}
+-- Wire key IDs are shared with ActionBarSync.kt. Use the player's binding first.
+local baseKeys, keys, keyCode, spare = {}, {}, {}, {}
+for k in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-="):gmatch(".") do baseKeys[#baseKeys+1]=k end
+for i=1,12 do baseKeys[#baseKeys+1]="F"..i end
+for _,k in ipairs({"HOME","END","INSERT","DELETE","PAGEUP","PAGEDOWN","UP","DOWN","LEFT","RIGHT","SPACE","TAB","BUTTON3"}) do baseKeys[#baseKeys+1]=k end
+for i=0,9 do baseKeys[#baseKeys+1]="NUMPAD"..i end
+for _,mod in ipairs({"", "SHIFT-", "CTRL-", "ALT-", "CTRL-SHIFT-", "ALT-SHIFT-", "ALT-CTRL-"}) do
+    for i,k in ipairs(baseKeys) do
+        local key=mod..k
+        keys[#keys+1]=key; keyCode[key]=#keys
+        if #mod>6 and i<=38 then spare[#spare+1]=#keys end
+    end
+end
+local tokens, cells, previous = {}, {}, {}
+local function existing(cmd, key)
+    if not key or GetBindingAction(key,true)~=cmd then return end
+    local normalized=key:gsub("SHIFT%-CTRL%-","CTRL-SHIFT-"):gsub("CTRL%-ALT%-","ALT-CTRL-"):gsub("SHIFT%-ALT%-","ALT-SHIFT-")
+    return keyCode[normalized]
+end
+local function parts(id) return math.floor((id-1)/12)+1, (id-1)%12+1 end
+local function action(id)
+    local bar, n = parts(id)
+    local b = _G[bases[bar] .. n]
+    if b and type(b.action) == "number" and (not issecretvalue or not issecretvalue(b.action)) then return b.action end
+    if bar == 1 and GetActionBarPage then return (GetActionBarPage()-1)*12+n end
+    return offsets[bar]+n
+end
+local function command(id)
+    local bar, n = parts(id)
+    if bar == 1 then return "ACTIONBUTTON" .. n end
+    return "MULTIACTIONBAR" .. (bar-1) .. "BUTTON" .. n
+end
+local function public(v) return not issecretvalue or not issecretvalue(v) end
+local bindingDirty, applying = true, false
+local function bind()
+    if InCombatLockdown() then return end
+    applying = true
+    ClearOverrideBindings(owner)
+    tokens = {}
+    local cursor = 1
+    for _, id in ipairs(slots) do
+        local cmd = command(id)
+        local key1,key2=GetBindingKey(cmd)
+        tokens[id]=existing(cmd,key1) or existing(cmd,key2)
+        while not tokens[id] and cursor <= #spare do
+            local token = spare[cursor]
+            cursor = cursor+1
+            local key = keys[token]
+            local current = GetBindingAction(key, true)
+            if not current or current == "" or current == cmd then
+                if current ~= cmd then SetOverrideBinding(owner, false, key, cmd) end
+                if GetBindingAction(key, true) == cmd then tokens[id] = token; break end
+            end
+        end
+    end
+    applying, bindingDirty = false, false
+end
+-- 4x2 physical pixels per cell. Each RGB channel carries four bits. Calibration
+-- swatches compensate for gamma; the checksum rejects partially presented frames.
+local cols, count = 64, 22 + 6*#slots + 2
+local rows = math.ceil(count/cols)
+f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
+if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
+local function scale()
+    local _, h = GetPhysicalScreenSize()
+    if h and h > 0 then f:SetScale(768/h) end
+    f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
+    f:SetSize(math.min(count,cols)*4, rows*2)
+end
+for i=0,count-1 do
+    local t=f:CreateTexture(nil,"OVERLAY")
+    t:SetPoint("TOPLEFT",f,"TOPLEFT", (i%cols)*4,-math.floor(i/cols)*2); t:SetSize(4,2)
+    if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
+    if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+    cells[i]=t
+end
+local function put(i,v)
+    if previous[i] == v then return end
+    previous[i]=v
+    cells[i]:SetColorTexture(math.floor(v/256)/15, math.floor(v/16)%16/15, v%16/15, 1)
+end
+put(0,0xF0F); put(1,0x0F0); put(2,0x00F); put(3,0xFF0)
+for n=0,15 do put(4+n,n*273) end
+local lastEnd,lastDuration,lastIcon={},{},{}
+local function sample(id,now)
+    local slot = action(id)
+    local getTexture = (C_ActionBar and C_ActionBar.GetActionTexture) or GetActionTexture
+    local tex = getTexture and getTexture(slot)
+    if not public(tex) or type(tex) ~= "number" then tex=0 end
+    local start, duration, enabled, rate
+    if C_ActionBar and C_ActionBar.GetActionCooldown then
+        local cd=C_ActionBar.GetActionCooldown(slot)
+        if cd then start,duration,enabled,rate=cd.startTime,cd.duration,cd.isEnabled,cd.modRate end
+    elseif GetActionCooldown then start,duration,enabled,rate=GetActionCooldown(slot) end
+    local left,total=0,0
+    if not (public(start) and public(duration) and public(enabled) and public(rate)) then
+        if tex~=0 and tex==lastIcon[slot] and lastEnd[slot] then
+            total=lastDuration[slot]; left=math.max(0,lastEnd[slot]-now)
+        end
+    elseif type(start)=="number" and type(duration)=="number" and duration>0 and enabled~=false and enabled~=0 then
+        total=duration / (type(rate)=="number" and rate>0 and rate or 1)
+        left=math.max(0, start+total-now)
+        lastEnd[slot],lastDuration[slot],lastIcon[slot]=start+total,total,tex
+    else
+        lastEnd[slot],lastDuration[slot],lastIcon[slot]=nil,nil,nil
+    end
+    local charges, maximum
+    if C_ActionBar and C_ActionBar.GetActionCharges then
+        local info=C_ActionBar.GetActionCharges(slot)
+        if info then charges,maximum=info.currentCharges,info.maxCharges end
+    elseif GetActionCharges then charges,maximum=GetActionCharges(slot) end
+    if public(charges) and public(maximum) and type(charges)=="number" and type(maximum)=="number" and maximum>1 and charges>0 then left=0 end
+    local timeCode=0
+    if left>0 then
+        timeCode=left<360 and math.min(3599,math.max(1,math.floor(left*10+.5))) or math.min(4095,3600+math.floor((left-360)/30+.5))
+    end
+    local fraction=total>0 and math.min(4095,math.floor(left/total*4095+.5)) or 0
+    return tex%16777216,timeCode,fraction
+end
+local beat, elapsed, dirty=0,0,true
+local function publish()
+    beat=(beat+1)%4096
+    local pos,sum=20,0
+    local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
+    emit(beat); emit(#slots)
+    local now=GetTime()
+    for _,id in ipairs(slots) do
+        local ok,icon,time,frac=pcall(sample,id,now)
+        if not ok then icon,time,frac=0,0,0 end
+        emit(id); emit(tokens[id] or 0); emit(math.floor(icon/4096)); emit(icon%4096); emit(time); emit(frac)
+    end
+    put(pos,sum); put(pos+1,0x0FF)
+end
+f:SetScript("OnEvent", function(_, event)
+    if applying then return end
+    if event=="PLAYER_LOGIN" or event=="UPDATE_BINDINGS" or event=="PLAYER_REGEN_ENABLED" then bindingDirty=true end
+    if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then scale() end
+    dirty=true
+end)
+for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+f:SetScript("OnUpdate",function(_,dt)
+    elapsed=elapsed+dt
+    if elapsed<.10 and not (dirty and elapsed>=.033) then return end
+    if bindingDirty and not InCombatLockdown() then bind() end
+    elapsed,dirty=0,false; publish()
+end)
+scale()

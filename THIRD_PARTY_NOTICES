@@ -500,3 +500,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Portrait action bar synchronization
+- The calibrated pixel transport and cooldown display are adapted from TouchForever
+  (dienstag0815/wow-forever-touch, revision e136ea8, GPL-3.0).
+- actionbar/icon-names.tsv.gz maps Blizzard FileDataIDs to icon names using the public
+  wowdev/wow-listfile community list (https://github.com/wowdev/wow-listfile).
