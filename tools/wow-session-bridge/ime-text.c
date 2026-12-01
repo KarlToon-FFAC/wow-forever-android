@@ -13,9 +13,13 @@ static BOOL is_game_window(HWND window) {
     DWORD len = MAX_PATH;
     BOOL found = QueryFullProcessImageNameW(process, 0, name, &len);
     CloseHandle(process);
-    if (!found) return FALSE;
-    const WCHAR *base = wcsrchr(name, L'\\');
-    return _wcsicmp(base ? base + 1 : name, L"Wow-ARM64.exe") == 0;
+    if (found) {
+        const WCHAR *base = name;
+        for (const WCHAR *p = name; *p; ++p) if (*p == L'\\' || *p == L'/') base = p + 1;
+        if (!_wcsicmp(base, L"Wow-ARM64.exe")) return TRUE;
+    }
+    WCHAR cls[64];
+    return GetClassNameW(window, cls, 64) && !_wcsicmp(cls, L"GxWindowClass");
 }
 
 static BOOL CALLBACK find_game(HWND window, LPARAM result) {
@@ -26,9 +30,13 @@ static BOOL CALLBACK find_game(HWND window, LPARAM result) {
 
 int wmain(int argc, wchar_t **argv) {
     if (argc != 2) return 1;
+    // The launcher runs WoW under wine explorer /desktop=shell. A separate wine
+    // process otherwise enumerates the default desktop and can see no game at all.
+    HDESK game_desktop = OpenDesktopW(L"shell", 0, FALSE, DESKTOP_READOBJECTS | DESKTOP_WRITEOBJECTS);
+    if (game_desktop) SetThreadDesktop(game_desktop);
     HWND target = GetForegroundWindow();
     if (!is_game_window(target)) {
-        /* The Android input dialog can temporarily remove foreground focus. */
+        /* The game may have no foreground window while Android shows an IME. */
         target = NULL;
         EnumWindows(find_game, (LPARAM)&target);
     }
@@ -40,16 +48,20 @@ int wmain(int argc, wchar_t **argv) {
 
     HANDLE file = CreateFileW(argv[1], GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return 3;
-    WCHAR text[4096];
+    WCHAR text[2048];
     DWORD size = GetFileSize(file, NULL), bytes = 0;
-    BOOL valid = size > 0 && size <= sizeof(text) && size % sizeof(WCHAR) == 0 &&
-                 ReadFile(file, text, size, &bytes, NULL) && bytes == size;
-    CloseHandle(file);
-    if (!valid) return 3;
-    for (DWORD i = 0; i < size / sizeof(WCHAR); ++i) {
-        if (text[i] < L' ') continue;
-        if (!PostMessageW(target, WM_CHAR, text[i], 1)) return 4;
+    BOOL valid = size > 0 && size != INVALID_FILE_SIZE && size % sizeof(WCHAR) == 0;
+    DWORD remaining = size;
+    while (valid && remaining) {
+        DWORD count = remaining < sizeof(text) ? remaining : (DWORD)sizeof(text);
+        valid = ReadFile(file, text, count, &bytes, NULL) && bytes == count;
+        for (DWORD i = 0; valid && i < bytes / sizeof(WCHAR); ++i) {
+            if (text[i] >= L' ') valid = PostMessageW(target, WM_CHAR, text[i], 1);
+        }
+        remaining -= count;
     }
+    CloseHandle(file);
+    if (!valid) return 4;
     /* Acknowledge only once every character was queued. */
     return DeleteFileW(argv[1]) ? 0 : 5;
 }

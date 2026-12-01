@@ -2,6 +2,9 @@ package app.gamenative.ui.screen.xserver
 
 import androidx.core.view.doOnLayout
 import app.gamenative.ui.screen.wow.isWidePanEnabled
+import app.gamenative.ui.screen.wow.CONTAINER_ID
+import app.gamenative.ui.screen.wow.effectiveShooterConfig
+import app.gamenative.ui.screen.wow.saveWowMouseButton
 import app.gamenative.ui.screen.wow.isPortraitZoomEnabled
 import android.app.Activity
 import android.content.Context
@@ -93,7 +96,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.data.GyroSettings
-import app.gamenative.data.ShooterModeConfig
 import app.gamenative.events.AndroidEvent
 import app.gamenative.ui.enums.Orientation
 import java.util.EnumSet
@@ -555,7 +557,7 @@ fun XServerScreen(
         mutableStateOf(app.gamenative.data.TouchGestureConfig.fromJson(container.getGestureConfig()))
     }
     var currentShooterConfig by remember(container.id) {
-        mutableStateOf(ShooterModeConfig.fromJson(container.getShooterConfig()))
+        mutableStateOf(effectiveShooterConfig(context, container))
     }
     fun shouldShowMouseCursor(): Boolean {
         return !container.isDisableMouseInput &&
@@ -2014,18 +2016,18 @@ fun XServerScreen(
                 val imeReceiver = app.gamenative.externaldisplay.IMEInputReceiver(
                     context = context,
                     displayContext = imeDisplayContext,
-                    gameInput = if (container.executablePath.endsWith("Wow-ARM64.exe", ignoreCase = true)) {
-                        app.gamenative.externaldisplay.GameTextInput(context, container, scope) {
+                    unicodeInput = if (container.id == CONTAINER_ID) {
+                        app.gamenative.externaldisplay.GameTextInput(context, container) {
                             val env = PluviaApp.xEnvironment
                             env?.getComponent(BionicProgramLauncherComponent::class.java)
                                 ?: env?.getComponent(GlibcProgramLauncherComponent::class.java)
-                        }
+                        }::insert
                     } else null,
+                    inputScope = scope,
                     xServer = getxServer(),
                 ).apply {
                     layoutParams = android.widget.FrameLayout.LayoutParams(
-                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        1, 1,
                     )
                     alpha = 0f
                     isClickable = false
@@ -2934,6 +2936,7 @@ fun XServerScreen(
             ),
             onDismiss = { showShooterModeDialog = false },
             onSave = { newConfig ->
+                if (container.id == CONTAINER_ID) saveWowMouseButton(context, newConfig.showRuntimeToggle)
                 currentShooterConfig = newConfig
                 container.setShooterConfig(newConfig.toJson())
                 container.saveData()
@@ -3210,7 +3213,7 @@ private fun showInputControls(profile: ControlsProfile, winHandler: WinHandler, 
 
     PluviaApp.inputControlsView?.let { icView ->
         icView.setContainerShooterMode(container.isShooterMode)
-        icView.setShooterModeConfigJson(container.getShooterConfig())
+        icView.setShooterModeConfig(effectiveShooterConfig(icView.context, container))
         // Check if we need to load/reload elements with valid dimensions
         if (!profile.isElementsLoaded || icView.width == 0 || icView.height == 0) {
             if (icView.width == 0 || icView.height == 0) {

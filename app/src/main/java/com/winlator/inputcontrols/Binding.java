@@ -147,6 +147,10 @@ public enum Binding {
         else if (this == ALT_ENTER) {
             injectAltEnter(xServer, isActionDown);
         }
+        else if (this == KEY_ESC && isActionDown) {
+            // The game handles one Escape at a time. A held touch must not reopen or close its menu.
+            xServer.injectKeyPress(keycode, 0, false);
+        }
         else if (isActionDown) {
             xServer.injectKeyPress(keycode);
         }

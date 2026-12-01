@@ -193,7 +193,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
                 short y = xServer.pointer.getY();
                 short[] localPoint = eventWindow.rootPointToLocal(x, y);
 
-                Window child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
+                Window child = eventWindow != null && eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
                 ButtonRelease buttonRelease = new ButtonRelease(button.code(), xServer.windowManager.rootWindow, eventWindow, child, x, y, localPoint[0], localPoint[1], eventMask);
                 sendEvent(window, eventMask, buttonRelease);
             }
@@ -215,7 +215,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
             Window eventWindow = window != null ? window : grabWindow;
             short[] localPoint = eventWindow.rootPointToLocal(x, y);
 
-            Window child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
+            Window child = eventWindow != null && eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
             sendEvent(window, eventMask, new MotionNotify(false, xServer.windowManager.rootWindow, eventWindow, child, x, y, localPoint[0], localPoint[1], getKeyButMask()));
         }
     }
@@ -233,7 +233,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         Window child = null;
         if (focusedWindow.isAncestorOf(pointWindow)) {
             eventWindow = pointWindow.getAncestorWithEventId(Event.KEY_PRESS, focusedWindow);
-            child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
+            child = eventWindow != null && eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
         }
         if (eventWindow == null) {
             if (!focusedWindow.hasEventListenerFor(Event.KEY_PRESS)) return;
@@ -275,7 +275,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         Window child = null;
         if (focusedWindow.isAncestorOf(pointWindow)) {
             eventWindow = pointWindow.getAncestorWithEventId(Event.KEY_RELEASE, focusedWindow);
-            child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
+            child = eventWindow != null && eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
         }
         if (eventWindow == null) {
             if (!focusedWindow.hasEventListenerFor(Event.KEY_RELEASE)) return;

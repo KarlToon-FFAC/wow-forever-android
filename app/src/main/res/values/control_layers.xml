@@ -30,7 +30,7 @@
     <string name="portrait_restore_screen">Restore view</string>
     <string name="game_ime_hint">Type with your phone keyboard</string>
     <string name="game_ime_insert">Insert into game</string>
-    <string name="game_ime_failed">Tap the game chat box, then try again.</string>
+    <string name="game_ime_failed">Text could not reach the game window. Return to chat and try again.</string>
     <string name="stick_haptics">Movement stick haptics</string>
     <string name="stick_haptics_description">A light tick when movement direction changes, with a stronger tick for forward.</string>
     <string name="portrait_hide_controls">Hide controls</string>

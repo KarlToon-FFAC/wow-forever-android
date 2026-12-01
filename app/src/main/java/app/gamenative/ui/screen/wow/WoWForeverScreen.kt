@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -65,6 +66,7 @@ import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.utils.AppUpdater
 import app.gamenative.utils.StorageUtils
 import app.gamenative.utils.renderReleaseNotes
+import app.gamenative.data.ShooterModeConfig
 import com.winlator.container.Container
 import com.winlator.container.ContainerManager
 import com.winlator.contents.ContentProfile
@@ -92,7 +94,7 @@ object WoWLauncherState {
     var shouldAutoLaunch = true
 }
 
-private const val CONTAINER_ID = "wow_forever"
+internal const val CONTAINER_ID = "wow_forever"
 private const val READY_STATUS = "就绪，可启动"
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -119,9 +121,10 @@ fun WoWForeverScreen(
     var addonRefreshKey by remember { mutableStateOf(0) }
     var region by remember(gamePath, files) { mutableStateOf(GameRegion.current(context, gamePath)) }
     var canvas by remember {
-        mutableStateOf(PortraitCanvas.entries.firstOrNull { it.name == prefs(context).getString("portrait_canvas", null) } ?: PortraitCanvas.FIT)
+        mutableStateOf(selectedPortraitCanvas(context))
     }
     var hudButton by remember { mutableStateOf(showHudLayoutButton(context)) }
+    var mouseButton by remember { mutableStateOf(showWowMouseButton(context)) }
     var zoomSurface by remember { mutableStateOf(isPortraitZoomEnabled(context)) }
     var portrait by remember { mutableStateOf(prefs(context).getBoolean("portrait_controls", true)) }
     var resolution by remember { mutableStateOf(RenderResolution.current(context, gpu.screenSize)) }
@@ -280,6 +283,7 @@ fun WoWForeverScreen(
     }
 
     LifecycleResumeEffect(gamePath) {
+        mouseButton = showWowMouseButton(context)
         // Storage access may have just been granted, which can reveal an install that was invisible before.
         if (!isUpdating && !isLaunching) gamePath = GamePath.load(context)
         checkFiles()
@@ -601,9 +605,18 @@ fun WoWForeverScreen(
                         prefs(context).edit().putBoolean("portrait_controls", it).apply()
                     }
 
+                    OptionMenu(
+                        "启用鼠标按钮：" + if (mouseButton) "显示" else "隐藏",
+                        Icons.Default.Settings, listOf(false, true), mouseButton,
+                        { if (it) "显示" else "隐藏" }, !isLaunching,
+                    ) {
+                        mouseButton = it
+                        saveWowMouseButton(context, it)
+                    }
+
                     if (portrait) {
                         OptionMenu(
-                            "画布：${canvas.label}", Icons.Default.AspectRatio, PortraitCanvas.entries,
+                            "画布：${canvas.label}", Icons.Default.AspectRatio, availablePortraitCanvases,
                             canvas, { it.label }, !isLaunching,
                         ) {
                             canvas = it
@@ -1175,9 +1188,34 @@ fun WoWForeverScreen(
 
 internal fun showHudLayoutButton(context: Context) = prefs(context).getBoolean("hud_layout_button", true)
 
-internal fun isHudSplitEnabled(context: Context) = prefs(context).getString("portrait_canvas", null) == PortraitCanvas.HUD_SPLIT.name
+// Keep the experimental renderer and addon together behind the same release switch.
+private const val OFFER_SPLIT_HUD = false
+internal val availablePortraitCanvases = PortraitCanvas.entries.filter { OFFER_SPLIT_HUD || it != PortraitCanvas.HUD_SPLIT }
 
-internal fun isWidePanEnabled(context: Context) = prefs(context).getString("portrait_canvas", null) == PortraitCanvas.WIDE_PAN.name
+internal fun selectedPortraitCanvas(context: Context): PortraitCanvas {
+    val preferences = prefs(context)
+    val saved = preferences.getString("portrait_canvas", null)
+    if (!OFFER_SPLIT_HUD && saved == PortraitCanvas.HUD_SPLIT.name) {
+        preferences.edit().putString("portrait_canvas", PortraitCanvas.SQUARE.name).apply()
+        return PortraitCanvas.SQUARE
+    }
+    return availablePortraitCanvases.firstOrNull { it.name == saved } ?: PortraitCanvas.FIT
+}
+
+internal fun isHudSplitEnabled(context: Context) = selectedPortraitCanvas(context) == PortraitCanvas.HUD_SPLIT
+
+internal fun showWowMouseButton(context: Context) = prefs(context).getBoolean("wow_mouse_toggle_visible", false)
+
+internal fun saveWowMouseButton(context: Context, visible: Boolean) {
+    prefs(context).edit().putBoolean("wow_mouse_toggle_visible", visible).apply()
+}
+
+internal fun effectiveShooterConfig(context: Context, container: Container): ShooterModeConfig {
+    val config = ShooterModeConfig.fromJson(container.shooterConfig)
+    return if (container.id == CONTAINER_ID) config.copy(showRuntimeToggle = showWowMouseButton(context)) else config
+}
+
+internal fun isWidePanEnabled(context: Context) = selectedPortraitCanvas(context) == PortraitCanvas.WIDE_PAN
 
 internal fun isPortraitZoomEnabled(context: Context) = prefs(context).getBoolean("portrait_zoom_surface", false)
 

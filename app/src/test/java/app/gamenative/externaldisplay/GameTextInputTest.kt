@@ -1,45 +1,35 @@
 package app.gamenative.externaldisplay
 
-import android.app.Activity
-import android.content.DialogInterface
-import android.text.InputType
-import android.widget.EditText
-import com.winlator.container.Container
-import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import org.junit.Assert.*
+import android.content.Context
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.shadows.ShadowAlertDialog
 
 @RunWith(RobolectricTestRunner::class)
 class GameTextInputTest {
-    @Test fun phoneImeUsesNormalTextAndKeepsDraftIfTheGameIsUnavailable() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val input = GameTextInput(activity, mockk<Container>(), CoroutineScope(Dispatchers.Main)) { null }
-        input.show()
-        val dialog = ShadowAlertDialog.getLatestAlertDialog()
-        fun findEditor(view: android.view.View): EditText? {
-            if (view is EditText) return view
-            if (view is android.view.ViewGroup) {
-                for (index in 0 until view.childCount) findEditor(view.getChildAt(index))?.let { return it }
-            }
-            return null
-        }
-        val field = requireNotNull(findEditor(dialog.window!!.decorView))
-        assertEquals(InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, field.inputType and InputType.TYPE_MASK_VARIATION)
-        field.setText("集合，准备出发")
-        input.show()
-        assertSame(dialog, ShadowAlertDialog.getLatestAlertDialog())
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue(dialog.isShowing)
-        assertNotNull(field.error)
-        assertEquals("集合，准备出发", field.text.toString())
-        input.hide()
-        assertFalse(dialog.isShowing)
+    @Test fun pinyinIsCommittedOnceAndEditingKeysKeepTheirOrder() {
+        val events = mutableListOf<String>()
+        var active = true
+        val view = View(ApplicationProvider.getApplicationContext<Context>())
+        val ime = GameImeConnection(view, { active }, { events.add(it) }, { events.add("key:$it") })
+        ime.setComposingText("n", 1)
+        ime.setComposingText("ni", 1)
+        assertEquals(emptyList<String>(), events)
+        ime.commitText("你", 1)
+        ime.finishComposingText()
+        ime.setComposingText("好", 1)
+        ime.finishComposingText()
+        ime.deleteSurroundingText(1, 0)
+        ime.commitText("A", 1)
+        ime.performEditorAction(EditorInfo.IME_ACTION_SEND)
+        assertEquals(listOf("你", "好", "key:${KeyEvent.KEYCODE_DEL}", "A", "key:${KeyEvent.KEYCODE_ENTER}"), events)
+        active = false
+        assertFalse(ime.commitText("过期候选", 1))
     }
 }

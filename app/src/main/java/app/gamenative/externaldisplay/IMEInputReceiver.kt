@@ -6,10 +6,13 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import android.widget.FrameLayout
+import android.widget.EditText
 import com.winlator.xserver.Pointer
 import com.winlator.xserver.XServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -22,8 +25,9 @@ class IMEInputReceiver internal constructor(
     context: Context,
     private val xServer: XServer,
     private val displayContext: Context = context,
-    private val gameInput: GameTextInput? = null,
-) : FrameLayout(context) {
+    private val unicodeInput: (suspend (String) -> Boolean)? = null,
+    private val inputScope: CoroutineScope,
+) : EditText(context) {
 
     val screenWidth: Int get() = xServer.screenInfo.width.toInt()
     val screenHeight: Int get() = xServer.screenInfo.height.toInt()
@@ -49,8 +53,56 @@ class IMEInputReceiver internal constructor(
     }
 
     private var imeSessionActive = false
+    private var connectionGeneration = 0
+    private var showGeneration = 0
+    private var incompleteText = false
+    private val edits = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private var inputWorker: kotlinx.coroutines.Job? = null
+
+    private fun enqueue(edit: suspend () -> Unit) {
+        if (!isAttachedToWindow) return
+        if (inputWorker == null) inputWorker = inputScope.launch {
+            for (action in edits) action()
+        }
+        edits.trySend(edit)
+    }
+
+    private fun submitText(text: String) = enqueue {
+        if (text.all { charToKeyDispatch(it) != null } || unicodeInput == null) {
+            typeText(text)
+        } else if (unicodeInput.invoke(text)) {
+            incompleteText = false
+        } else {
+            incompleteText = true
+            android.widget.Toast.makeText(context, app.gamenative.R.string.game_ime_failed, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun sendEditingKey(code: Int) = enqueue {
+        // A failed commit must not turn the next Enter into a partially sent chat message.
+        if (code == KeyEvent.KEYCODE_ENTER && incompleteText) {
+            incompleteText = false
+        } else {
+            for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                xServer.keyboard.onKeyEvent(KeyEvent(action, code))
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        imeSessionActive = false
+        showGeneration++
+        connectionGeneration++
+        edits.close()
+        inputWorker?.cancel()
+        super.onDetachedFromWindow()
+    }
 
     init {
+        setSingleLine()
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
+        isCursorVisible = false
+        isLongClickable = false
         isFocusable = false
         isFocusableInTouchMode = false
     }
@@ -69,44 +121,12 @@ class IMEInputReceiver internal constructor(
             return BaseInputConnection(this, false)
         }
 
-        Timber.d("IMEInputReceiver: onCreateInputConnection called!")
-        // Disable autocomplete/suggestions so each key commits immediately
-        outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT or 
-                             EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-                             EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or 
-                              EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-                              EditorInfo.IME_ACTION_NONE
-        
-        return object : BaseInputConnection(this, false) {
-            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                Timber.d("IMEInputReceiver: commitText called with: '$text'")
-                text?.let(::typeText)
-                return true
-            }
-
-            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                Timber.d("IMEInputReceiver: deleteSurroundingText called")
-                if (beforeLength > 0) {
-                    repeat(beforeLength) {
-                        xServer.injectKeyPress(com.winlator.xserver.XKeycode.KEY_BKSP, 0)
-                        xServer.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_BKSP)
-                    }
-                    Timber.v("IMEInputReceiver: Sent backspace x$beforeLength")
-                }
-                return true
-            }
-
-            override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DEL) {
-                    xServer.injectKeyPress(com.winlator.xserver.XKeycode.KEY_BKSP, 0)
-                    xServer.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_BKSP)
-                    Timber.v("IMEInputReceiver: Sent backspace from sendKeyEvent")
-                    return true
-                }
-                return super.sendKeyEvent(event)
-            }
-        }
+        outAttrs.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_SEND
+        outAttrs.initialSelStart = 0
+        outAttrs.initialSelEnd = 0
+        val generation = ++connectionGeneration
+        return GameImeConnection(this, { imeSessionActive && generation == connectionGeneration }, ::submitText, ::sendEditingKey)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -150,11 +170,6 @@ class IMEInputReceiver internal constructor(
             )
             xServer.keyboard.onKeyEvent(upEvent)
 
-            Timber.v(
-                "IMEInputReceiver: Sent char '$char' as keyCode ${keyDispatch.keyCode} (shift=${keyDispatch.requiresShift})",
-            )
-        } else {
-            Timber.w("IMEInputReceiver: Could not map character '$char' to keyCode")
         }
     }
 
@@ -222,21 +237,26 @@ class IMEInputReceiver internal constructor(
     }
 
     fun showKeyboard() {
-        gameInput?.let { it.show(); return }
+        val generation = ++showGeneration
         post {
+            if (generation != showGeneration || !isAttachedToWindow) return@post
             imeSessionActive = true
             isFocusable = true
             isFocusableInTouchMode = true
             requestFocus()
             val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.restartInput(this)
             imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
             Timber.d("IMEInputReceiver: Requested to show keyboard")
         }
     }
 
     fun hideKeyboard() {
-        gameInput?.let { it.hide(); return }
+        val generation = ++showGeneration
         post {
+            if (generation != showGeneration) return@post
+            connectionGeneration++
+
             val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.hideSoftInputFromWindow(windowToken, 0)
             clearFocus()
