@@ -2447,6 +2447,10 @@ fun XServerScreen(
 
                 if (profiles.isNotEmpty()) {
                     // Check if container has a custom profile associated
+                    if (wowLayoutAccount != null && manager != null && container.sessionLayoutId == null) {
+                        container.sessionLayoutId = layoutBindings.resolve(wowLayoutAccount,
+                            app.gamenative.actionbar.ActionBarSync.character.value) { manager.getProfile(it) != null }
+                    }
                     val profileId = container.selectedLayoutId()
                     Timber.d("=== Profile Loading Start ===")
                     Timber.d("Container: ${container.name}, ProfileID from extra: $profileId")
@@ -2622,7 +2626,7 @@ fun XServerScreen(
             // Auto-show on-screen controls after the view has been laid out and has proper dimensions
             icView.doOnLayout {
                 Timber.d("Auto-show logic running - view dimensions: ${icView.width}x${icView.height}")
-                loadedProfile?.let { profile ->
+                (icView.profile ?: loadedProfile)?.let { profile ->
                     // Load elements if not already loaded (view has dimensions now)
                     if (!profile.isElementsLoaded) {
                         Timber.d("Loading profile elements for auto-show")
