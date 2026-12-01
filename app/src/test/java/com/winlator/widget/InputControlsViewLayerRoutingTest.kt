@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class InputControlsViewLayerRoutingTest {
@@ -63,6 +64,7 @@ class InputControlsViewLayerRoutingTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun duplicateControlKeepsItsLayerBindingsAndAppearanceAfterSaving() {
         val one = element(180, ControlLayer.B).apply {
             text = "感知"
