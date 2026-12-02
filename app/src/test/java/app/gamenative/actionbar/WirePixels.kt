@@ -1,0 +1,55 @@
+package app.gamenative.actionbar
+
+import java.nio.IntBuffer
+import kotlin.math.atan2
+
+/** Paints Lua relay words, and optionally the secret-driven progress strips and dials, like the GPU would. */
+internal class WirePixels(private val words: List<Int>, val slots: Int, extraRows: Int = 0) {
+    companion object {
+        const val STRIDE = 320
+        fun csv(name: String): List<List<Int>> =
+            WirePixels::class.java.getResourceAsStream("/actionbar/$name")!!.bufferedReader().readLines()
+                .filter { it.isNotBlank() }.map { line -> line.trim().split(',').map(String::toInt) }
+    }
+    private val tail = 24 + 7 * slots
+    private val barEnd = tail + 1 + ActionBarWire.IDENTITY_CELLS + EnemyWire.CELLS + 3 + slots
+    val stripRow = barEnd / 64 + 1
+    val dialRow = stripRow + (slots + 3) / 4
+    val height = maxOf((words.size + 63) / 64 * 2, (dialRow + (slots + 15) / 16 * 8) * 2) + extraRows
+    val pixels: IntBuffer = IntBuffer.allocate(STRIDE * height)
+
+    init {
+        for ((i, v) in words.withIndex()) {
+            fun channel(shift: Int): Int { val n = (v shr shift and 15); return n * n + 2 * n }
+            val rgb = channel(8) shl 16 or (channel(4) shl 8) or channel(0)
+            repeat(2) { y -> repeat(4) { x -> pixels.put((i / 64 * 2 + y) * STRIDE + i % 64 * 4 + x, rgb) } }
+        }
+    }
+
+    private fun grey(level: Float): Int { val c = (level.coerceIn(0f, 1f) * 255 + .5f).toInt(); return c shl 16 or (c shl 8) or c }
+
+    fun strip(i: Int, fill: Float) {
+        val x0 = i % 4 * 64
+        val y0 = (stripRow + i / 4) * 2
+        val lit = fill * 60
+        for (y in y0..y0 + 1) for (x in 0 until 64) {
+            val p = x - 2
+            val level = if (p < 0 || p >= 60) 0f else (lit - p).coerceIn(0f, 1f)
+            pixels.put(y * STRIDE + x0 + x, grey(level))
+        }
+    }
+
+    /** A clockwise Cooldown swipe whose covered sector is the remaining fraction. */
+    fun dial(i: Int, remaining: Float) {
+        val x0 = i % 16 * 16
+        val y0 = (dialRow + i / 16 * 8) * 2
+        for (y in 0 until 16) for (x in 0 until 16) {
+            var angle = atan2(x + .5 - 8, 8 - (y + .5))
+            if (angle < 0) angle += 2 * Math.PI
+            val lit = x in 2..13 && y in 2..13 && angle >= 2 * Math.PI * (1 - remaining)
+            pixels.put((y0 + y) * STRIDE + x0 + x, grey(if (lit) 1f else 0f))
+        }
+    }
+
+    fun decode(readIdentity: Boolean = false) = ActionBarWire.decode(pixels, 256, height, STRIDE, readIdentity)
+}

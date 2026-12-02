@@ -84,6 +84,64 @@ class ActionBarWireTest {
         assertNull(ActionBarWire.decode(buffer(damaged), 256, 4, 320, true)!!.identity)
     }
 
+    @Test fun decodesSecretCooldownStripsAndSwipeDialsFromLua() {
+        // Two frames from tools/tests/actionbar_relay.lua bars mode: StatusBar timers, then Cooldown dials.
+        val lines = WirePixels.csv("relay-cooldown-bar-frames.csv")
+        val ids = listOf(1, 2, 3, 97)
+        val timers = WirePixels(lines[0], 4).apply { lines[1].forEachIndexed { i, f -> strip(i, f / 4095f) } }
+        val frame = timers.decode()!!
+        assertEquals(.75f, frame.slots[1]!!.bar, 1 / 60f)
+        assertEquals(0f, frame.slots[2]!!.bar, .001f)
+        assertEquals(.8f, frame.slots[97]!!.bar, 1 / 60f)
+        for (id in ids) {
+            val slot = frame.slots[id]!!
+            assertEquals(1, slot.barMode)
+            assertTrue(slot.usesBar)
+            assertEquals("secret cooldowns never send stale numbers", 0f, slot.seconds)
+        }
+        val dials = WirePixels(lines[2], 4).apply { lines[3].forEachIndexed { i, f -> dial(i, f / 4095f) } }
+        val swiped = dials.decode()!!
+        assertEquals(3, swiped.slots[1]!!.barMode)
+        assertEquals(.5f, swiped.slots[1]!!.bar, .03f)
+        assertEquals(.667f, swiped.slots[3]!!.bar, .03f)
+        assertEquals(.6f, swiped.slots[97]!!.bar, .03f)
+        assertEquals(0f, swiped.slots[2]!!.bar, .001f)
+    }
+
+    @Test fun ignoresStripsFromAnotherBeatOrDamagedHeaderAndUnpaintedStrips() {
+        val lines = WirePixels.csv("relay-cooldown-bar-frames.csv")
+        val words = lines[0]
+        val barStart = 24 + 7 * 4 + 1 + ActionBarWire.IDENTITY_CELLS + EnemyWire.CELLS
+        val stale = words.toMutableList().apply {
+            this[barStart + 1] = (this[barStart + 1] + 1) % 4096
+            this[barStart + 7] = (barStart until barStart + 7).fold(0) { sum, i -> wireSum(sum, this[i]) }
+        }
+        val pixels = WirePixels(stale, 4).apply { strip(0, .5f) }
+        val frame = pixels.decode()!!
+        assertEquals(-1f, frame.slots[1]!!.bar)
+        assertFalse(frame.slots[1]!!.usesBar)
+        // Strips that were never drawn (game world showing through) are rejected individually.
+        val bright = WirePixels(words, 4)
+        for (y in 0 until bright.height) for (x in 0 until 256) {
+            if (y / 2 >= bright.stripRow) bright.pixels.put(y * WirePixels.STRIDE + x, 0xC0C0C0)
+        }
+        assertEquals(-1f, bright.decode()!!.slots[1]!!.bar)
+        // Legacy frames without the bar header keep their readings unchanged.
+        assertEquals(-1f, ActionBarWire.decode(buffer(words.take(24 + 7 * 4 + 1)), 256, 4, 320)!!.slots[1]!!.bar)
+    }
+
+    @Test fun swipeAreaInvertsToTheCoveredAngle() {
+        for (step in 0..40) {
+            val remaining = step / 40f
+            // Exact area of a clockwise sector of the unit square starting at 12 o'clock.
+            val angle = remaining * 2 * Math.PI
+            val octant = minOf(7, (angle / (Math.PI / 4)).toInt())
+            val part = angle - octant * Math.PI / 4
+            val area = (octant + if (octant % 2 == 0) Math.tan(part) else 1 - Math.tan(Math.PI / 4 - part)) / 8
+            assertEquals(remaining, ActionBarWire.swipeRemaining(area.toFloat()), .001f)
+        }
+    }
+
     @Test fun rejectsMixedFramesClippedFramesAndMissingHeader() {
         val bad = words.toMutableList(); bad[25] = bad[25] xor 1
         assertNull(ActionBarWire.decode(buffer(bad), 256,4,320))

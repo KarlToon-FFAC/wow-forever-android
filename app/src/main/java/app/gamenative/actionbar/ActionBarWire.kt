@@ -2,6 +2,7 @@ package app.gamenative.actionbar
 
 import java.nio.IntBuffer
 import kotlin.math.abs
+import kotlin.math.atan
 
 /** Zero means a manual binding. Positive IDs are numbered in the game's Settings order. */
 object ActionBarSlot {
@@ -13,67 +14,147 @@ object ActionBarSlot {
     @JvmStatic fun label(id: Int) = if (valid(id) == 0) "手动按键" else "${barName((id - 1) / 12 + 1)} · 第 ${(id - 1) % 12 + 1} 格"
 }
 
-internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0, val previewKey: Int = 0)
+/**
+ * [bar] is the measured pixel progress-bar fill (remaining fraction) or -1 when absent.
+ * [barMode] carries the Lua mode word: bits 0-1 source (1 timer, 2 readable, 3 swipe dial),
+ * bit 2 charges still available, bit 3 numeric fields are readable and authoritative.
+ */
+internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0,
+                                val previewKey: Int = 0, val bar: Float = -1f, val barMode: Int = 0) {
+    val usesBar: Boolean get() = bar >= 0f && barMode and 3 != 0 && barMode and 8 == 0
+}
 internal data class WowCharacter(val name: String, val realm: String, val playerId: String = "")
 internal data class CharacterSample(val character: WowCharacter?)
-internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>, val dismissKey: Int = 0, val identity: CharacterSample? = null)
+internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>, val dismissKey: Int = 0,
+                             val identity: CharacterSample? = null, val enemies: EnemyFrame? = null)
+
+internal fun wireSum(sum: Int, value: Int) = (sum * 31 + value) % 4093
+
+/** Calibrated reader for the 64-column block of 4x2-pixel cells drawn at the top-left corner. */
+internal class WireGrid private constructor(
+    private val pixels: IntBuffer, private val width: Int, private val height: Int, private val stride: Int,
+    private val ox: Int, private val oy: Int, private val swapped: Boolean, private val levels: Array<IntArray>,
+) {
+    private fun sample(x: Int, y: Int): Int {
+        val offset = y.toLong() * stride + x
+        return if (x in 0 until width && y in 0 until height && offset < pixels.limit()) pixels.get(offset.toInt()) else 0
+    }
+    private fun color(x: Int, y: Int): Int {
+        val c = sample(x, y)
+        return if (swapped) ((c and 255) shl 16) or (c and 0xff00) or (c ushr 16 and 255) else c
+    }
+    private fun nibble(byte: Int, lane: IntArray): Int {
+        val result = lane.binarySearch(byte)
+        if (result >= 0) return result
+        val upper = (-result - 1).coerceIn(1, 15)
+        return if (abs(byte - lane[upper]) < abs(byte - lane[upper - 1])) upper else upper - 1
+    }
+    fun word(index: Int): Int {
+        val c = color(ox + index % COLUMNS * 4 + 1, oy + index / COLUMNS * 2)
+        return (nibble(c ushr 16 and 255, levels[2]) shl 8) or (nibble(c ushr 8 and 255, levels[1]) shl 4) or nibble(c and 255, levels[0])
+    }
+    /** Coarse colour class of a cell (bit 4 red, 2 green, 1 blue), independent of gamma. */
+    fun signature(index: Int): Int {
+        val c = color(ox + index % COLUMNS * 4 + 1, oy + index / COLUMNS * 2)
+        return (if (c shr 16 and 255 > 127) 4 else 0) + (if (c shr 8 and 255 > 127) 2 else 0) + (if (c and 255 > 127) 1 else 0)
+    }
+    fun fits(last: Int): Boolean = width >= ox + minOf(last + 1, COLUMNS) * 4 &&
+        height >= oy + (last / COLUMNS + 1) * 2 &&
+        (oy + last / COLUMNS * 2).toLong() * stride + ox + (last % COLUMNS) * 4 + 1 < pixels.limit()
+    private fun inside(x: Int, y: Int) = ox + x < width && oy + y < height && (oy + y).toLong() * stride + ox + x < pixels.limit()
+    /** Calibrated brightness of one physical pixel relative to the block origin, 0 black to 1 white. */
+    fun level(x: Int, y: Int): Float {
+        val c = color(ox + x, oy + y)
+        var total = 0f
+        for (channel in 0..2) {
+            val lane = levels[channel]
+            total += ((c ushr (channel * 8) and 255) - lane[0]).toFloat() / (lane[15] - lane[0])
+        }
+        return (total / 3f).coerceIn(0f, 1f)
+    }
+    /**
+     * A 64x2 strip: black margins of two pixels around a 60-pixel white fill. The origin can sit one
+     * pixel left of the true block edge, so the window spans 63 pixels and both margins must stay dark.
+     */
+    fun stripFill(row: Int, column: Int): Float {
+        val x0 = column * 4
+        val y0 = row * 2
+        if (!inside(x0 + 63, y0 + 1)) return -1f
+        var sum = 0f
+        for (y in y0..y0 + 1) {
+            if (level(x0 + 1, y) > .35f || level(x0 + 63, y) > .35f) return -1f
+            for (x in x0 + 1..x0 + 63) sum += level(x, y)
+        }
+        val fill = sum / 120f
+        return if (fill > 1.05f) -1f else fill.coerceIn(0f, 1f)
+    }
+    /** Lit share of a 12x12 Cooldown swipe centred in its black 16x16 cell. */
+    fun dialArea(row: Int, column: Int): Float {
+        val x0 = column * 4
+        val y0 = row * 2
+        if (!inside(x0 + 15, y0 + 15)) return -1f
+        var sum = 0f
+        for (y in y0 until y0 + 16) for (x in x0 until x0 + 16) sum += level(x, y)
+        val area = sum / 144f
+        return if (area > 1.05f) -1f else area.coerceIn(0f, 1f)
+    }
+
+    companion object {
+        const val COLUMNS = 64
+        fun locate(pixels: IntBuffer, width: Int, height: Int, stride: Int): WireGrid? {
+            if (width < 96 || height < 2 || stride < width) return null
+            fun sample(x: Int, y: Int): Int {
+                val offset = y.toLong() * stride + x
+                return if (x < width && y < height && offset < pixels.limit()) pixels.get(offset.toInt()) else 0
+            }
+            fun signature(c: Int): Int = (if (c shr 16 and 255 > 127) 4 else 0) +
+                (if (c shr 8 and 255 > 127) 2 else 0) + (if (c and 255 > 127) 1 else 0)
+            // Keep one pixel of slack for fractional UI scale and viewport rounding.
+            for (y in 0..3) for (x in 0..7) {
+                if (signature(sample(x + 1, y)) == 5 && signature(sample(x + 5, y)) == 2) {
+                    val blue = signature(sample(x + 9, y))
+                    val yellow = signature(sample(x + 13, y))
+                    if ((blue == 1 && yellow == 6) || (blue == 4 && yellow == 3)) {
+                        val swapped = blue == 4
+                        fun pixel(cell: Int): Int {
+                            val c = sample(x + cell % COLUMNS * 4 + 1, y + cell / COLUMNS * 2)
+                            return if (swapped) ((c and 255) shl 16) or (c and 0xff00) or (c ushr 16 and 255) else c
+                        }
+                        val ramp = IntArray(16) { pixel(it + 4) }
+                        val levels = Array(3) { channel -> IntArray(16) { (ramp[it] ushr (channel * 8)) and 255 } }
+                        if (levels.any { lane -> (1..15).any { lane[it] <= lane[it - 1] } }) return null
+                        return WireGrid(pixels, width, height, stride, x, y, swapped, levels)
+                    }
+                }
+            }
+            return null
+        }
+    }
+}
 
 /** Reads only the cells belonging to the declared packet. Row pitch can exceed visible width. */
 internal object ActionBarWire {
+    /** Identity trailer: four header words, 128 + 128 + 96 bytes and a checksum. */
+    const val IDENTITY_CELLS = 5 + 128 + 128 + 96
+    const val BAR_MAGIC = 0xB4C
+
     fun decode(pixels: IntBuffer, width: Int, height: Int, stride: Int, readIdentity: Boolean = false): BarFrame? {
-        if (width < 96 || height < 2 || stride < width) return null
-        fun sample(x: Int, y: Int): Int {
-            val offset = y.toLong() * stride + x
-            return if (x < width && y < height && offset < pixels.limit()) pixels.get(offset.toInt()) else 0
-        }
-        fun signature(c: Int): Int = (if (c shr 16 and 255 > 127) 4 else 0) +
-            (if (c shr 8 and 255 > 127) 2 else 0) + (if (c and 255 > 127) 1 else 0)
-        // Keep one pixel of slack for fractional UI scale and viewport rounding.
-        var ox = -1
-        var oy = 0
-        var swapped = false
-        search@ for (y in 0..3) for (x in 0..7) {
-            if (signature(sample(x + 1, y)) == 5 && signature(sample(x + 5, y)) == 2) {
-                val blue = signature(sample(x + 9, y))
-                val yellow = signature(sample(x + 13, y))
-                if ((blue == 1 && yellow == 6) || (blue == 4 && yellow == 3)) {
-                    swapped = blue == 4
-                    ox = x; oy = y; break@search
-                }
-            }
-        }
-        if (ox < 0) return null
-        fun pixel(cell: Int): Int {
-            val c = sample(ox + cell % 64 * 4 + 1, oy + cell / 64 * 2)
-            return if (swapped) ((c and 255) shl 16) or (c and 0xff00) or (c ushr 16 and 255) else c
-        }
-        val ramp = IntArray(16) { pixel(it + 4) }
-        val levels = Array(3) { channel -> IntArray(16) { (ramp[it] ushr (channel * 8)) and 255 } }
-        if (levels.any { lane -> (1..15).any { lane[it] <= lane[it - 1] } }) return null
-        fun nibble(byte: Int, lane: IntArray): Int {
-            val result = lane.binarySearch(byte)
-            if (result >= 0) return result
-            val upper = (-result - 1).coerceIn(1, 15)
-            return if (abs(byte - lane[upper]) < abs(byte - lane[upper - 1])) upper else upper - 1
-        }
-        fun word(index: Int): Int {
-            val c = pixel(index)
-            return (nibble(c ushr 16 and 255, levels[2]) shl 8) or (nibble(c ushr 8 and 255, levels[1]) shl 4) or nibble(c and 255, levels[0])
-        }
-        val beat = word(20)
-        val header = word(21)
+        val grid = WireGrid.locate(pixels, width, height, stride) ?: return null
+        val beat = grid.word(20)
+        val header = grid.word(21)
         val previews = header and 128 != 0
         val count = if (previews) header - 128 else header
         if (count !in (if (previews) 0..ActionBarSlot.LAST_SLOT else 1..96)) return null
         val tail = 23 + (if (previews) 1 + count * 7 else count * 6)
-        if (width < ox + minOf(tail + 1, 64) * 4 || height < oy + (tail / 64 + 1) * 2 || signature(pixel(tail)) != 3) return null
+        if (!grid.fits(tail) || grid.signature(tail) != 3) return null
         val readings = arrayOfNulls<SlotReading>(ActionBarSlot.LAST_SLOT + 1)
+        val order = IntArray(count)
         var pos = 22
-        var checksum = (beat * 31 + header) % 4093
-        fun next(): Int = word(pos++).also { checksum = (checksum * 31 + it) % 4093 }
+        var checksum = wireSum(beat, header)
+        fun next(): Int = grid.word(pos++).also { checksum = wireSum(checksum, it) }
         val dismissKey = if (previews) next() else 0
         if (dismissKey !in 0..511) return null
-        repeat(count) {
+        for (index in 0 until count) {
             val taggedSlot = next()
             val id = taggedSlot and 127
             val flags = taggedSlot ushr 7
@@ -86,40 +167,79 @@ internal object ActionBarWire {
             val previewKey = if (previews) next() else 0
             if (previewKey !in 0..511) return null
             readings[id] = SlotReading(key, icon, seconds, fraction, flags, previewKey)
+            order[index] = id
         }
-        if (checksum != word(pos)) return null
-        val identity = if (previews && readIdentity) {
-            fun fits(last: Int): Boolean = width >= ox + minOf(last + 1, 64) * 4 &&
-                height >= oy + (last / 64 + 1) * 2 &&
-                (oy + last / 64 * 2).toLong() * stride + ox + (last % 64) * 4 + 1 < pixels.limit()
+        if (checksum != grid.word(pos)) return null
+        if (!previews) return BarFrame(beat, readings)
+        val identity = if (readIdentity) {
             val start = tail + 1
-            if (fits(start + 3)) {
-                val magic = word(start)
+            if (grid.fits(start + 3)) {
+                val magic = grid.word(start)
                 val modern = magic == 0xBA8
-                val nameSize = word(start + 1)
-                val realmSize = word(start + 2)
-                val idSize = if (modern) word(start + 3) else 0
+                val nameSize = grid.word(start + 1)
+                val realmSize = grid.word(start + 2)
+                val idSize = if (modern) grid.word(start + 3) else 0
                 val data = start + if (modern) 4 else 3
                 if ((modern || magic == 0xBA7) && nameSize <= 128 && realmSize <= 128 &&
-                    idSize <= 96 && fits(data + nameSize + realmSize + idSize)) {
-                    decodeCharacter(nameSize, realmSize, idSize, start, data, ::word)
+                    idSize <= 96 && grid.fits(data + nameSize + realmSize + idSize)) {
+                    decodeCharacter(nameSize, realmSize, idSize, start, data, grid::word)
                 } else null
             } else null
         } else null
-        return BarFrame(beat, readings, dismissKey, identity)
+        val enemyStart = tail + 1 + IDENTITY_CELLS
+        if (count > 0) decodeBars(grid, enemyStart + EnemyWire.CELLS, beat, order, readings)
+        return BarFrame(beat, readings, dismissKey, identity, EnemyWire.decode(grid, enemyStart))
+    }
+
+    /**
+     * The bar header is checksummed; the strips below it are not, because Lua cannot read back
+     * the secret values that drive them. Each fill is range-checked instead.
+     */
+    private fun decodeBars(grid: WireGrid, start: Int, beat: Int, order: IntArray, readings: Array<SlotReading?>) {
+        val count = order.size
+        val end = start + 3 + count
+        if (!grid.fits(end) || grid.word(start) != BAR_MAGIC || grid.word(start + 1) != beat || grid.word(start + 2) != count) return
+        var sum = 0
+        for (pos in start until end) sum = wireSum(sum, grid.word(pos))
+        if (sum != grid.word(end)) return
+        val stripRow = end / WireGrid.COLUMNS + 1
+        val dialRow = stripRow + (count + 3) / 4
+        for (i in 0 until count) {
+            val mode = grid.word(start + 3 + i)
+            if (mode > 15) return
+            val fill = when (mode and 3) {
+                1, 2 -> grid.stripFill(stripRow + i / 4, i % 4 * 16)
+                3 -> grid.dialArea(dialRow + i / 16 * 8, i % 16 * 4).let { if (it < 0f) it else swipeRemaining(it) }
+                else -> -1f
+            }
+            val id = order[i]
+            readings[id] = readings[id]?.copy(bar = fill, barMode = mode)
+        }
+    }
+
+    /**
+     * A Cooldown swipe covers a pie sector of a square. Each 45° octant is a right triangle holding
+     * an eighth of the area, so the covered angle can be recovered from the lit area exactly.
+     */
+    internal fun swipeRemaining(area: Float): Float {
+        val scaled = area.coerceIn(0f, 1f) * 8f
+        val octant = minOf(7, scaled.toInt())
+        val part = scaled - octant
+        val angle = if (octant % 2 == 0) atan(part.toDouble()) else Math.PI / 4 - atan(1.0 - part)
+        return ((octant * Math.PI / 4 + angle) / (2 * Math.PI)).toFloat().coerceIn(0f, 1f)
     }
 
     private fun decodeCharacter(nameSize: Int, realmSize: Int, idSize: Int, start: Int, data: Int,
                                 word: (Int) -> Int): CharacterSample? {
         if (nameSize == 0 && (realmSize != 0 || idSize != 0)) return null
         var sum = 0
-        for (pos in start until data) sum = (sum * 31 + word(pos)) % 4093
+        for (pos in start until data) sum = wireSum(sum, word(pos))
         val bytes = ByteArray(nameSize + realmSize + idSize)
         for (i in bytes.indices) {
             val value = word(data + i)
             if (value !in 1..255) return null
             bytes[i] = value.toByte()
-            sum = (sum * 31 + value) % 4093
+            sum = wireSum(sum, value)
         }
         if (sum != word(data + bytes.size)) return null
         if (bytes.isEmpty()) return CharacterSample(null)
