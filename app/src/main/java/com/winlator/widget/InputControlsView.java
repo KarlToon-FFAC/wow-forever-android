@@ -176,7 +176,6 @@ public class InputControlsView extends View {
     private final LookThroughPointerState lookThroughPointerState = new LookThroughPointerState();
     private final TouchpadPointerRouter touchpadPointers = new TouchpadPointerRouter();
     private final int lookThroughTouchSlop;
-    private final float radialOpenerSlop;
     private final ShooterQuadrantInput quadrantInput;
     private final ShooterZoneTaps zoneTaps = new ShooterZoneTaps();
     private final Map<Binding, Runnable> zoneTapReleases = new EnumMap<>(Binding.class);
@@ -218,8 +217,6 @@ public class InputControlsView extends View {
     private boolean showKeyboardPressed;
     private RadialMenuListener radialMenuListener;
     private boolean radialMenuTouchActive;
-    private ControlElement radialOpenerButton;
-    private float radialDownX, radialDownY;
     private boolean radialMenuOpen;
     private boolean pendingTouchGamepadUpdate;
     private Object previewOwner;
@@ -333,7 +330,6 @@ public class InputControlsView extends View {
             }
         });
         lookThroughTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-        radialOpenerSlop = Math.max(2f * lookThroughTouchSlop, 18f * getResources().getDisplayMetrics().density);
         setClickable(true);
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -467,7 +463,6 @@ public class InputControlsView extends View {
         }
         if (menu == null) return false;
         if (!radialMenuTouchActive && menu.handleTouchDown(pointerId, x, y)) {
-            if (radialMenuTouchActive && radialMenuTouchPointerId == pointerId) radialOpenerButton = menu;
             performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         }
         return true;
@@ -1220,19 +1215,11 @@ public class InputControlsView extends View {
         if (radialMenuListener.onRadialMenuTouchStart(pointerId, x, y, menuId)) {
             radialMenuTouchActive = true;
             radialMenuTouchPointerId = pointerId;
-            radialDownX = x;
-            radialDownY = y;
         }
     }
 
     public void handleRadialMenuTouchMove(int pointerId, float x, float y) {
         if (radialMenuTouchActive && pointerId == radialMenuTouchPointerId && radialMenuListener != null) {
-            // An edge-clamped wheel can draw a slot underneath the opener. The opener stays neutral.
-            if (radialOpenerButton != null && radialOpenerButton.containsPoint(x, y)
-                    && Math.hypot(x - radialDownX, y - radialDownY) <= radialOpenerSlop) {
-                x = radialDownX;
-                y = radialDownY;
-            }
             radialMenuListener.onRadialMenuTouchMove(pointerId, x, y);
         }
     }
@@ -1242,7 +1229,6 @@ public class InputControlsView extends View {
         if (radialMenuTouchPointerId != MotionEvent.INVALID_POINTER_ID && pointerId != radialMenuTouchPointerId) return;
         int finishedPointerId = radialMenuTouchPointerId;
         radialMenuTouchActive = false;
-        radialOpenerButton = null;
         radialMenuTouchPointerId = MotionEvent.INVALID_POINTER_ID;
         if (radialMenuListener != null) radialMenuListener.onRadialMenuTouchEnd(finishedPointerId, commit);
     }

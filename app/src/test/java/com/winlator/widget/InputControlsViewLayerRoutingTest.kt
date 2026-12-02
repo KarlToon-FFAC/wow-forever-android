@@ -277,7 +277,7 @@ class InputControlsViewLayerRoutingTest {
     }
 
     @Test
-    fun wheelOpenedAfterAnAutorunTapKeepsItsButtonNeutralUntilTheFingerLeavesIt() {
+    fun wheelReceivesFingerPositionsOverItsButtonWithoutRepeatingAutorun() {
         element(400, ControlLayer.BASE).apply {
             radialMenuId = "spells"
             setBindingAt(0, Binding.OPEN_RADIAL_MENU)
@@ -293,13 +293,12 @@ class InputControlsViewLayerRoutingTest {
         up(0)
         assertEquals(listOf(true, false), autorunKeys)
         down(0, 400f)
-        // Enough travel to leave Android tap slop, but still on the same wheel button.
-        view.handleRadialMenuTouchMove(0, 416f, 100f)
-        verify { listener.onRadialMenuTouchMove(0, 400f, 100f) }
-        verify(exactly = 0) { listener.onRadialMenuTouchMove(0, 416f, 100f) }
-        view.handleRadialMenuTouchMove(0, 510f, 100f)
-        verify { listener.onRadialMenuTouchMove(0, 510f, 100f) }
+        fingers[0] = 0 to 416f
+        event(MotionEvent.ACTION_MOVE, 0)
+        verify { listener.onRadialMenuTouchMove(0, 416f, 100f) }
+        fingers[0] = 0 to 404f
         up(0)
+        verify { listener.onRadialMenuTouchMove(0, 404f, 100f) }
         assertEquals(listOf(true, false), autorunKeys)
         verify(exactly = 1) { listener.onRadialMenuTouchEnd(0, true) }
     }
