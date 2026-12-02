@@ -1,0 +1,38 @@
+package app.gamenative.actionbar
+
+import com.winlator.inputcontrols.Binding
+import com.winlator.inputcontrols.RadialMenu
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ActionBarAddonTest {
+    private fun enemy(index: Int) = RadialMenu.Slot().apply { enemyIndex = index }
+
+    @Test fun enemyConfigCarriesCountAndWheelDirectionsOnlyWhenUsed() {
+        val wheel = RadialMenu().apply {
+            addSlot(enemy(1)); addSlot(RadialMenu.Slot()); addSlot(enemy(2))
+            addSlot(RadialMenu.Slot("Bag", Binding.KEY_B)); addSlot(enemy(3))
+        }
+        val grid = RadialMenu().apply { id = "grid"; style = RadialMenu.Style.GRID; addSlot(enemy(5)); addSlot(enemy(1)) }
+        val profile = JSONObject().put("radialMenus", JSONArray().put(grid.toJSONObject()).put(wheel.toJSONObject()))
+        // Wheels skip blank slots: 1 at the top, 2 to the right, Bag below, 3 to the left. Grids have no direction.
+        val enemies = ActionBarAddon.collectEnemies(profile)
+        assertEquals(mapOf(1 to 0, 2 to 90, 3 to 270, 5 to null), enemies)
+        assertEquals("local _, ns = ...\nns.slots = {1,97}\nns.enemy = {count=5, dirs={[1]=0,[2]=90,[3]=270}}\n",
+            ActionBarAddon.slotsLua(listOf(1, 97), enemies))
+        assertEquals("local _, ns = ...\nns.slots = {1,97}\n", ActionBarAddon.slotsLua(listOf(1, 97), emptyMap()))
+        assertTrue(ActionBarAddon.collect(profile).isEmpty())
+    }
+
+    @Test fun quickDirectionsKeepBlankSlotsInTheirAngles() {
+        val menu = RadialMenu().apply {
+            style = RadialMenu.Style.DIRECTIONAL
+            addSlot(RadialMenu.Slot()); addSlot(enemy(4)); addSlot(RadialMenu.Slot()); addSlot(enemy(7))
+        }
+        val profile = JSONObject().put("radialMenus", JSONArray().put(menu.toJSONObject()))
+        assertEquals(mapOf(4 to 90, 7 to 270), ActionBarAddon.collectEnemies(profile))
+    }
+}

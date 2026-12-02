@@ -39,6 +39,11 @@ class RadialMenuCoordinatorTest {
                 addSlot(RadialMenu.Slot())
                 addSlot(RadialMenu.Slot("Three", Binding.KEY_3))
             },
+            RadialMenu().apply {
+                id = "enemies"
+                style = RadialMenu.Style.DIRECTIONAL
+                addSlot(RadialMenu.Slot().apply { enemyIndex = 2 })
+            },
         ))
     }
     private val menu = RadialMenuCoordinator(
@@ -62,6 +67,35 @@ class RadialMenuCoordinatorTest {
         verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
         menu.onRadialMenuInputCancelled()
         verify(controls).handleInputEvent(Binding.KEY_7, false, 0f)
+    }
+
+    @Test
+    fun enemySlotTargetsOnlyALiveFreshNameplate() {
+        fun enemies(exists: Boolean) = app.gamenative.actionbar.EnemyFrame(true, false, listOf(
+            app.gamenative.actionbar.EnemySlot(1, false, false, false, false, 0, 0),
+            // Token 303 is Ctrl+Shift+K in the shared key table.
+            app.gamenative.actionbar.EnemySlot(2, exists, false, false, true, 1, 303),
+        ))
+        fun flick() {
+            assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "enemies"))
+            menu.onRadialMenuTouchMove(3, 500f, 60f)
+            menu.onRadialMenuTouchEnd(3, true)
+            menu.onRadialMenuInputCancelled()
+        }
+        val clock = { android.os.SystemClock.uptimeMillis() }
+        app.gamenative.actionbar.EnemySync.update(enemies(false), clock())
+        flick()
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        app.gamenative.actionbar.EnemySync.update(enemies(true), clock())
+        flick()
+        verify(controls).handleInputEvent(Binding.KEY_CTRL_L, true, 0f)
+        verify(controls).handleInputEvent(Binding.KEY_SHIFT_L, true, 0f)
+        verify(controls).handleInputEvent(Binding.KEY_K, true, 0f)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            .idleFor(app.gamenative.actionbar.EnemySync.STALE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        flick()
+        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
+        app.gamenative.actionbar.EnemySync.reset()
     }
 
     @Test

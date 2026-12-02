@@ -11,6 +11,11 @@ import java.util.List;
 public class RadialMenu {
     public static final int MAX_SLOTS = 12;
     public static final String DEFAULT_ID = "default";
+    public static final int MAX_ENEMY_INDEX = 12;
+
+    public static String enemyLabel(int index) {
+        return "敌方 #" + index;
+    }
 
     public enum Style { WHEEL, DIRECTIONAL, GRID }
 
@@ -33,6 +38,10 @@ public class RadialMenu {
         private int actionBarSlot;
         public int getActionBarSlot() { return actionBarSlot; }
         public void setActionBarSlot(int slot) { actionBarSlot = app.gamenative.actionbar.ActionBarSlot.valid(slot); }
+        /** Targets the enemy shown as nameplate badge 1..MAX_ENEMY_INDEX; zero when unused. */
+        private int enemyIndex;
+        public int getEnemyIndex() { return enemyIndex; }
+        public void setEnemyIndex(int index) { enemyIndex = index >= 1 && index <= MAX_ENEMY_INDEX ? index : 0; }
         private BindingCombo bindingCombo = BindingCombo.none();
 
         public String getWowIconKey() { return wowIconKey; }
@@ -79,11 +88,12 @@ public class RadialMenu {
         }
 
         public boolean isEnabled() {
-            return actionBarSlot > 0 || !bindingCombo.isEmpty();
+            return actionBarSlot > 0 || enemyIndex > 0 || !bindingCombo.isEmpty();
         }
 
         public String getDisplayLabel() {
             if (!label.isEmpty()) return label;
+            if (enemyIndex > 0) return enemyLabel(enemyIndex);
             if (actionBarSlot > 0) return app.gamenative.actionbar.ActionBarSlot.label(actionBarSlot);
             return bindingCombo.toString();
         }
@@ -92,6 +102,7 @@ public class RadialMenu {
             JSONObject object = new JSONObject();
             object.put("label", label);
             if (actionBarSlot != 0) object.put("actionBarSlot", actionBarSlot);
+            if (enemyIndex != 0) object.put("enemyIndex", enemyIndex);
             if (!wowIconKey.isEmpty()) object.put("wowIcon", wowIconKey);
             object.put("binding", getBinding().name());
             if (!bindingCombo.isSingleBinding()) {
@@ -103,6 +114,7 @@ public class RadialMenu {
         public static Slot fromJSONObject(JSONObject object) {
             Slot slot = new Slot();
             slot.setActionBarSlot(object.optInt("actionBarSlot"));
+            slot.setEnemyIndex(object.optInt("enemyIndex"));
             slot.setWowIconKey(object.optString("wowIcon", ""));
             slot.setLabel(object.optString("label", ""));
             if (object.has("bindings")) {
