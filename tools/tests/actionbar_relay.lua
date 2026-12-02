@@ -222,7 +222,7 @@ local function stripOf(i)
     for _,fr in ipairs(frames) do if fr.kind=="StatusBar" and fr.x==x and fr.y==y then return fr end end
 end
 local function dialOf(i)
-    local x, y = (i%16)*16, -(L.dialRow + math.floor(i/16)*8)*2
+    local x, y = (i%16)*16 + 2, -(L.dialRow + math.floor(i/16)*8)*2 - 2
     for _,fr in ipairs(frames) do if fr.kind=="Cooldown" and fr.x==x and fr.y==y then return fr end end
 end
 local function fill(i)
@@ -334,7 +334,9 @@ if enemyMode then
     for _,u in ipairs({"nameplate1","nameplate2","nameplate3","nameplate4","nameplate7"}) do event("NAME_PLATE_UNIT_ADDED", u) end
     step()
     local b2=badgeOn(p2)
-    assert(b2 and b2.shown and b2.label.text=="2")
+    assert(b2 and b2.shown and b2.label.text=="2" and not b2.ring.shown and not b2.glow.shown)
+    -- The colour and the rim pip (pointing right for #2) match the radial wedge.
+    assert(b2.fill.color[1]==0x22/255 and b2.pip and b2.pip.x>12 and math.abs(b2.pip.y)<1e-9)
     assert(b2.mouse==false and b2.click==false and b2.ignoreAlpha==true and b2.level==32)
     assert(not badgeOn(p1) and not badgeOn(p3) and not badgeOn(p4) and not badgeOn(p7))
     wire=enemyWords()
@@ -344,7 +346,7 @@ if enemyMode then
     target="nameplate2"; combat=true; event("PLAYER_TARGET_CHANGED"); step()
     wire=enemyWords()
     assert(wire.flags==3 and wire[2].bits==1+2+8+16)
-    assert(b2.target and b2.scripts.OnUpdate and b2.ring.color[1]==1 and b2.glow.shown)
+    assert(b2.target and b2.scripts.OnUpdate and b2.ring.shown and b2.glow.shown and b2.edge.color[1]==0)
     b2.scripts.OnUpdate(b2, .3); assert(b2.glow.alpha and b2.glow.alpha > .45)
     if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file); file:close() end
     -- The client still returns the old plate during REMOVED; the badge must go at once.

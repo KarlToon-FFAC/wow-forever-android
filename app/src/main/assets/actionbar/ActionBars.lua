@@ -230,8 +230,9 @@ local function dial(i)
     local x, y = (i%16)*16, -(dialRow + math.floor(i/16)*8)*2
     local back = f:CreateTexture(nil, "OVERLAY")
     back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(16, 16); back:SetColorTexture(0, 0, 0, 1)
+    -- The swipe sits 2px inside its black cell so neighbouring dials never bleed into a reading.
     local cd = CreateFrame("Cooldown", nil, f)
-    cd:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); cd:SetSize(16, 16); cd:EnableMouse(false)
+    cd:SetPoint("TOPLEFT", f, "TOPLEFT", x + 2, y - 2); cd:SetSize(12, 12); cd:EnableMouse(false)
     if cd.SetSwipeTexture then cd:SetSwipeTexture(white8) end
     if cd.SetSwipeColor then cd:SetSwipeColor(1, 1, 1, 1) end
     if cd.SetDrawEdge then cd:SetDrawEdge(false) end
@@ -461,8 +462,10 @@ local function badge(k)
     if b.SetMouseMotionEnabled then b:SetMouseMotionEnabled(false) end
     if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
     b:SetSize(34, 34)
-    b.glow = disc(b, "BACKGROUND", 0, 48, 0xFFD21A)
-    b.ring = disc(b, "BORDER", 0, 30, 0x000000)
+    -- Gold marks the current target only; the black edge keeps it apart from yellow #1.
+    b.glow = disc(b, "BACKGROUND", 0, 50, 0xFFD21A)
+    b.ring = disc(b, "BORDER", 0, 38, 0xFFD21A)
+    b.edge = disc(b, "BORDER", 1, 29, 0x000000)
     b.fill = disc(b, "ARTWORK", 0, 24, enemyColors[k])
     -- A rim pip points the way to flick on the wheel for this number.
     local dir = tonumber(enemyDirs[k])
@@ -477,7 +480,7 @@ local function badge(k)
     b.label:SetTextColor(1, 1, 1, 1)
     b.label:SetText(tostring(k))
     b.phase = 0
-    b.glow:Hide()
+    b.glow:Hide(); b.ring:Hide()
     b:Hide()
     badges[k] = b
     return b
@@ -485,12 +488,12 @@ end
 local function style(b, state)
     if b.target ~= state.target then
         b.target = state.target
-        local ring, fill = state.target and 35 or 30, state.target and 28 or 24
-        b.ring:SetSize(ring, ring); b.fill:SetSize(fill, fill)
+        local edge, fill = state.target and 31 or 29, state.target and 26 or 24
+        b.edge:SetSize(edge, edge); b.fill:SetSize(fill, fill)
         if state.target then
-            b.ring:SetVertexColor(1, .82, .1, 1); b.glow:Show(); b:SetScript("OnUpdate", pulse)
+            b.ring:Show(); b.glow:Show(); b:SetScript("OnUpdate", pulse)
         else
-            b.ring:SetVertexColor(0, 0, 0, 1); b.glow:Hide(); b:SetScript("OnUpdate", nil)
+            b.ring:Hide(); b.glow:Hide(); b:SetScript("OnUpdate", nil)
         end
     end
     b:SetAlpha(state.tap and .6 or 1)
