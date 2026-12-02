@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 public class TouchpadView extends View implements View.OnCapturedPointerListener {
     private static final byte MAX_FINGERS = 4;
@@ -74,6 +75,13 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private boolean isTouchscreenMode = false;
     private boolean portraitHoldDragEnabled;
     private long portraitFingerDownAt = -1;
+    private final TouchMotionHysteresis portraitMotion;
+    private PortraitMouseHold portraitMouseHold;
+
+    public void setPortraitMouseHoldListener(BiConsumer<Pointer.Button, Boolean> listener) {
+        if (portraitMouseHold != null) portraitMouseHold.clear();
+        portraitMouseHold = listener == null ? null : new PortraitMouseHold(listener);
+    }
 
     public void setPortraitHoldDragEnabled(boolean enabled) {
         portraitHoldDragEnabled = enabled;
@@ -159,6 +167,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private float singleFingerLastRawX, singleFingerLastRawY;
     // Preserve transformed sub-pixel motion for the title-scoped relative-drag fix.
     private float relativeDragRemainderX, relativeDragRemainderY;
+    private float quadrantPointerRemainderX, quadrantPointerRemainderY;
     // Two-finger gesture mutual exclusion (only pan OR pinch, not both)
     private static final int TWO_FINGER_GESTURE_NONE = 0;
     private static final int TWO_FINGER_GESTURE_PAN = 1;
@@ -274,6 +283,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     public TouchpadView(Context context, XServer xServer, boolean capturePointerOnExternalMouse) {
         super(context);
+        portraitMotion = new TouchMotionHysteresis(getResources().getDisplayMetrics().density);
         volumeTapSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         volumeWheelStep = Math.max(1f, 14f * getResources().getDisplayMetrics().density);
         this.capturePointerOnExternalMouse = capturePointerOnExternalMouse;
@@ -466,6 +476,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                     xServer.injectPointerMove((int) start[0], (int) start[1]);
                     sendMouseButton(Pointer.Button.BUTTON_RIGHT, true);
                     volumeRightDragging = true;
+                    if (portraitMouseHold != null) portraitMouseHold.pressed(Pointer.Button.BUTTON_RIGHT);
                 }
                 if (volumeRightDragging) {
                     float[] delta = computeDeltaPoint(volumeLastLocalX, volumeLastLocalY, event.getX(), event.getY());
@@ -489,6 +500,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         if (!volumeRightDragging) return;
         sendMouseButton(Pointer.Button.BUTTON_RIGHT, false);
         volumeRightDragging = false;
+        if (portraitMouseHold != null) portraitMouseHold.clear();
     }
 
     private void moveVolumeCursor(MotionEvent event) {
@@ -996,6 +1008,11 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         if (portraitHoldDragEnabled && gestureConfig.getDragEnabled()
                 && TouchGestureConfig.PAN_LEFT_CLICK_DRAG.equals(gestureConfig.getDragAction())) {
             portraitFingerDownAt = event.getEventTime();
+            portraitMotion.reset(touchDownRawX, touchDownRawY);
+            if (portraitMouseHold != null) {
+                portraitMouseHold.schedule(Pointer.Button.BUTTON_LEFT,
+                        portraitFingerDownAt + ShooterQuadrantInput.portraitMouseHoldMillis());
+            }
             return;
         }
 
@@ -1112,8 +1129,14 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             if (time - portraitFingerDownAt >= ShooterQuadrantInput.portraitMouseHoldMillis()) {
                 pressClickDragButton(Pointer.Button.BUTTON_LEFT);
                 dragButtonPressed = true;
+                if (portraitMouseHold != null) portraitMouseHold.pressed(Pointer.Button.BUTTON_LEFT);
+            } else if (portraitMouseHold != null) {
+                portraitMouseHold.clear();
             }
         }
+        portraitMotion.update(x, y);
+        x = portraitMotion.getX();
+        y = portraitMotion.getY();
         if (x == singleFingerLastRawX && y == singleFingerLastRawY) return;
         if (useRelativeMouseDragMovement() || xServer.isRelativeMouseMovement()) {
             moveCursorByRelativeDelta(x - singleFingerLastRawX, y - singleFingerLastRawY);
@@ -1488,6 +1511,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     // ── Cancel ───────────────────────────────────────────────────────
     private void handleTsCancel() {
+        if (portraitMouseHold != null) portraitMouseHold.clear();
         portraitFingerDownAt = -1;
         cancelLongPressTimer();
         cancelTwoFingerHoldTimer();
@@ -1766,6 +1790,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     private void cancelDrag() {
+        if (portraitMouseHold != null) portraitMouseHold.clear();
         if (isDragging && dragButtonPressed) {
             releasePanKeys();
             releaseAllDragButtons();
@@ -2101,7 +2126,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         float transformedDy = ptDelta[1] - ptOrigin[1];
         int mx;
         int my;
-        if (xServer.isMouseDragCompatibilityEnabled()) {
+        if (portraitFingerDownAt >= 0 || xServer.isMouseDragCompatibilityEnabled()) {
             relativeDragRemainderX += transformedDx;
             relativeDragRemainderY += transformedDy;
             mx = (int) relativeDragRemainderX;
@@ -2430,6 +2455,27 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
         int dx = Mathf.roundPoint(moveX);
         int dy = Mathf.roundPoint(moveY);
+        if (xServer.isRelativeMouseMovement()) {
+            xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+        } else {
+            xServer.injectPointerMoveDelta(dx, dy);
+        }
+    }
+
+    void resetQuadrantPointerRemainder() {
+        quadrantPointerRemainderX = quadrantPointerRemainderY = 0;
+    }
+
+    void moveQuadrantPointer(float deltaX, float deltaY) {
+        if (touchscreenMouseDisabled) return;
+        float[] delta = computeDeltaPoint(0, 0, deltaX, deltaY);
+        quadrantPointerRemainderX += delta[0] * sensitivity;
+        quadrantPointerRemainderY += delta[1] * sensitivity;
+        int dx = (int) quadrantPointerRemainderX;
+        int dy = (int) quadrantPointerRemainderY;
+        quadrantPointerRemainderX -= dx;
+        quadrantPointerRemainderY -= dy;
+        if (dx == 0 && dy == 0) return;
         if (xServer.isRelativeMouseMovement()) {
             xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
         } else {

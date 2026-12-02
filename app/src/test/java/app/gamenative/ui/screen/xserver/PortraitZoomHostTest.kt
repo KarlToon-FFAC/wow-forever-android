@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import kotlin.math.roundToInt
 import androidx.test.core.app.ApplicationProvider
+import com.winlator.xserver.Pointer
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,8 +56,10 @@ class PortraitZoomHostTest {
                     true
                 }
             })
-            host.attachResetButton(controls)
-            val button = controls.getChildAt(1)
+            val floatingControls = host.attachFloatingControls(controls)
+            val button = floatingControls.getChildAt(0)
+            val hint = PortraitMouseHoldHint(activity)
+            floatingControls.addView(hint, LinearLayout.LayoutParams(-2, -2))
             activity.setContentView(root, android.view.ViewGroup.LayoutParams(600, 1200))
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             fun layout() {
@@ -81,21 +84,29 @@ class PortraitZoomHostTest {
             layout()
             assertEquals(View.VISIBLE, button.visibility)
             assertEquals(host.bottom, controls.top)
-            assertEquals((4 * activity.resources.displayMetrics.density).roundToInt(), button.top)
-            assertEquals(controls.width / 2f, (button.left + button.right) / 2f, 1f)
-            val x = (button.left + button.right) / 2f
-            val y = controls.top + (button.top + button.bottom) / 2f
-            tap(2f, y)
+            assertEquals((4 * activity.resources.displayMetrics.density).roundToInt(), floatingControls.top)
+            assertEquals(controls.width / 2f, floatingControls.left + (button.left + button.right) / 2f, 1f)
+            val x = floatingControls.left + (button.left + button.right) / 2f
+            val y = controls.top + floatingControls.top + (button.top + button.bottom) / 2f
+            hint.updateUpper(Pointer.Button.BUTTON_LEFT, false)
+            layout()
+            assertTrue(hint.top >= button.bottom)
+            val hintY = controls.top + floatingControls.top + (hint.top + hint.bottom) / 2f
+            tap(controls.width / 2f, hintY)
             assertEquals(1, controlTaps)
+            hint.updateUpper(null, false)
+            layout()
+            tap(2f, y)
+            assertEquals(2, controlTaps)
             assertEquals(View.VISIBLE, button.visibility)
             tap(x, y)
-            assertEquals(1, controlTaps)
+            assertEquals(2, controlTaps)
             assertEquals(0, gameTaps)
             assertEquals(1f, host.content.scaleX, 0f)
             assertEquals(startX, host.content.translationX, .01f)
             assertEquals(View.GONE, button.visibility)
             tap(x, y)
-            assertEquals(2, controlTaps)
+            assertEquals(3, controlTaps)
         }
     }
 

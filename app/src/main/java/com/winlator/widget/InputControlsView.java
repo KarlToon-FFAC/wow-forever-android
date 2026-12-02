@@ -49,6 +49,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.IntConsumer;
 import java.util.Arrays;
 import java.util.Collections;
@@ -1055,6 +1056,10 @@ public class InputControlsView extends View {
 
     public void setTouchpadView(TouchpadView touchpadView) {
         this.touchpadView = touchpadView;
+    }
+
+    public void setPortraitMouseHoldListener(BiConsumer<Pointer.Button, Boolean> listener) {
+        quadrantInput.setPortraitMouseHoldListener(listener);
     }
 
     public XServer getXServer() {

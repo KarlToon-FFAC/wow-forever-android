@@ -2540,7 +2540,8 @@ fun XServerScreen(
                 }
                 split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, PORTRAIT_CONTROLS_PERCENT.toFloat()))
                 controlsContainer.addView(icView)
-                if (zoomEnabled) (gameHost as? PortraitZoomHost)?.attachResetButton(controlsContainer)
+                val density = context.resources.displayMetrics.density
+                val floatingControls = (gameHost as PortraitZoomHost).attachFloatingControls(controlsContainer)
                 if (splitHud) {
                     val binding = mainRoot.tag as XServerViewReleaseBinding
                     binding.hudPanel = controlsContainer
@@ -2550,8 +2551,16 @@ fun XServerScreen(
                         minHeight = 0
                         minimumHeight = 0
                         setOnClickListener { onQuickMenuItemSelected(QuickMenuAction.INPUT_CONTROLS) }
-                        controlsContainer.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+                        floatingControls.addView(this, LinearLayout.LayoutParams(-2, -2))
                     }
+                }
+                if (container.id == CONTAINER_ID) {
+                    val mouseHoldHint = PortraitMouseHoldHint(context)
+                    floatingControls.addView(mouseHoldHint, LinearLayout.LayoutParams(-2, -2).apply {
+                        topMargin = (4 * density).toInt()
+                    })
+                    PluviaApp.touchpadView?.setPortraitMouseHoldListener(mouseHoldHint::updateUpper)
+                    icView.setPortraitMouseHoldListener(mouseHoldHint::updateLower)
                 }
                 performanceHudHost = controlsContainer
             } else {

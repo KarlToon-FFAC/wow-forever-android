@@ -10,6 +10,7 @@ import app.gamenative.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import kotlin.math.hypot
 
 /** The rendered surface and its input sibling share one transform. Android maps child touch coordinates back into game space. */
@@ -39,10 +40,18 @@ internal class PortraitZoomHost(context: Context, val widePan: Boolean = false, 
 
     init { addView(content) }
 
-    fun attachResetButton(controlsPanel: FrameLayout) {
-        val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+    fun attachFloatingControls(controlsPanel: FrameLayout): LinearLayout {
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         params.topMargin = (4 * resources.displayMetrics.density).roundToInt()
-        controlsPanel.addView(resetButton, params)
+        controlsPanel.addView(column, params)
+        if (zoomEnabled) column.addView(resetButton,
+            LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        return column
     }
 
     private fun initialX(width: Int) = if (widePan) (width - content.measuredWidth) * .5f else 0f

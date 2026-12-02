@@ -38,4 +38,8 @@
     <string name="mode_shift_behavior">模式键：单击切换</string>
     <string name="mode_shift_toggle">切换：按一下保持，再按同一层的键返回。</string>
     <string name="mode_shift_hold">触发：按住生效，松手恢复。</string>
+    <string name="portrait_mouse_left_ready">长按就绪 · 滑动按住左键</string>
+    <string name="portrait_mouse_right_ready">长按就绪 · 滑动按住右键</string>
+    <string name="portrait_mouse_left_held">鼠标左键已按住</string>
+    <string name="portrait_mouse_right_held">鼠标右键已按住</string>
 </resources>

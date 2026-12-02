@@ -2,6 +2,8 @@ package com.winlator.widget
 
 import android.content.Context
 import android.view.MotionEvent
+import android.os.Looper
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import com.winlator.inputcontrols.ControlLayer
 import com.winlator.xserver.Pointer
@@ -10,8 +12,11 @@ import com.winlator.xserver.XServer
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import java.time.Duration
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -42,7 +47,7 @@ class PortraitVolumeTouchTest {
         move.addBatch(hold + 100, 100f, 170f, 1f, 1f, 0)
         try { view.onTouchEvent(move) } finally { move.recycle() }
         portraitTouch(MotionEvent.ACTION_UP, hold + 200, 180f)
-        verify { server.injectPointerMove(100, 180) }
+        verify { server.injectPointerMove(100, (180f - 2f * context.resources.displayMetrics.density).toInt()) }
         verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
     }
 
@@ -57,6 +62,25 @@ class PortraitVolumeTouchTest {
         }
         verify(exactly = 2) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
         verify(exactly = 2) { server.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT) }
+    }
+
+    @Test fun portraitHoldShowsReadyBeforeMouseDownAndClearsOnCancel() {
+        view.setTouchscreenMode(true)
+        view.setPortraitHoldDragEnabled(true)
+        val hints = mutableListOf<Pair<Pointer.Button?, Boolean>>()
+        view.setPortraitMouseHoldListener { button, held -> hints += button to held }
+        val start = SystemClock.uptimeMillis()
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
+        portraitTouch(MotionEvent.ACTION_DOWN, start, 50f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(hold - 1))
+        assertEquals(emptyList<Pair<Pointer.Button?, Boolean>>(), hints)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(Pointer.Button.BUTTON_LEFT to false, hints.last())
+        verify(exactly = 0) { server.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
+        portraitTouch(MotionEvent.ACTION_MOVE, start + hold, 120f)
+        assertEquals(Pointer.Button.BUTTON_LEFT to true, hints.last())
+        portraitTouch(MotionEvent.ACTION_CANCEL, start + hold, 120f)
+        assertEquals(null to false, hints.last())
     }
 
     @Test fun portraitQuickTapClicksButAStationaryHoldDoesNot() {

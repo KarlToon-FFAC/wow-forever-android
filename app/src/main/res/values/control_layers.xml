@@ -38,4 +38,8 @@
     <string name="mode_shift_behavior">Mode keys: tap to toggle</string>
     <string name="mode_shift_toggle">Toggle: tap to stay on a layer, then tap the same layer to return.</string>
     <string name="mode_shift_hold">Hold: press to activate a layer and release to return.</string>
+    <string name="portrait_mouse_left_ready">Hold ready: drag for left mouse</string>
+    <string name="portrait_mouse_right_ready">Hold ready: drag for right mouse</string>
+    <string name="portrait_mouse_left_held">Left mouse held</string>
+    <string name="portrait_mouse_right_held">Right mouse held</string>
 </resources>

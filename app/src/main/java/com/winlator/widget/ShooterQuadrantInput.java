@@ -11,6 +11,7 @@ import app.gamenative.data.ShooterQuadrant;
 import com.winlator.inputcontrols.Binding;
 import com.winlator.xserver.Pointer;
 import java.util.EnumMap;
+import java.util.function.BiConsumer;
 
 /** Each finger keeps its initial quadrant and gesture until lift or cancellation. */
 final class ShooterQuadrantInput {
@@ -18,6 +19,8 @@ final class ShooterQuadrantInput {
     static final long TAP_TIMEOUT_MS = 250;
     private final int slop;
     private final float stickTapSlop;
+    private final TouchMotionHysteresis pointerMotion;
+    private BiConsumer<Pointer.Button, Boolean> portraitMouseHoldListener;
     private final Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final SparseArray<Contact> contacts = new SparseArray<>();
     private final EnumMap<Binding, Integer> held = new EnumMap<>(Binding.class);
@@ -31,6 +34,7 @@ final class ShooterQuadrantInput {
         float lastX, lastY;
         boolean dragged, ownsStick, allowTap;
         Binding pressed = Binding.NONE;
+        PortraitMouseHold mouseHold;
         Contact(ShooterQuadrant config, float x, float y, long time, int index) {
             this.config = config;
             this.time = time;
@@ -44,10 +48,35 @@ final class ShooterQuadrantInput {
         this.view = view;
         slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
         float density = view.getResources().getDisplayMetrics().density;
+        pointerMotion = new TouchMotionHysteresis(density);
         stickTapSlop = Math.max(slop * 2f, density * 16f);
         grid.setColor(0xa6a9c4c7);
         grid.setStrokeWidth(Math.max(1f, density));
         grid.setPathEffect(new DashPathEffect(new float[]{6f * density, 5f * density}, 0));
+    }
+
+    void setPortraitMouseHoldListener(BiConsumer<Pointer.Button, Boolean> listener) {
+        cancel();
+        portraitMouseHoldListener = listener;
+    }
+
+    private void updateMouseHoldHint() {
+        if (portraitMouseHoldListener == null) return;
+        if (mousePointer != -1) {
+            Contact owner = contacts.get(mousePointer);
+            PortraitMouseHold hold = owner == null ? null : owner.mouseHold;
+            portraitMouseHoldListener.accept(hold == null ? null : hold.visibleButton(),
+                    hold != null && hold.isPressed());
+            return;
+        }
+        for (int i = 0; i < contacts.size(); i++) {
+            PortraitMouseHold hold = contacts.valueAt(i).mouseHold;
+            if (hold != null && hold.visibleButton() != null) {
+                portraitMouseHoldListener.accept(hold.visibleButton(), false);
+                return;
+            }
+        }
+        portraitMouseHoldListener.accept(null, false);
     }
 
     static long portraitMouseHoldMillis() {
@@ -67,10 +96,44 @@ final class ShooterQuadrantInput {
         Contact c = new Contact(config, x, y, time, index);
         c.allowTap = allowTap;
         contacts.put(id, c);
+        Binding button = dragButton(c);
+        if (portraitMouseHoldListener != null && button != Binding.NONE
+                && (config.getDrag() == QuadrantDrag.POINTER || index < 2)) {
+            c.mouseHold = new PortraitMouseHold((key, pressed) -> updateMouseHoldHint());
+            c.mouseHold.schedule(mouseButton(button), time + holdMillis(c));
+        }
     }
 
     void suppressPendingTaps() {
-        for (int i = 0; i < contacts.size(); i++) contacts.valueAt(i).allowTap = false;
+        for (int i = 0; i < contacts.size(); i++) {
+            Contact c = contacts.valueAt(i);
+            c.allowTap = false;
+            if (c.config.getDrag() == QuadrantDrag.POINTER && c.mouseHold != null && !c.dragged) {
+                c.mouseHold.clear();
+            }
+        }
+    }
+
+    private static long holdMillis(Contact c) {
+        return c.index < 2 ? portraitMouseHoldMillis() : ViewConfiguration.getLongPressTimeout();
+    }
+
+    private static Binding dragButton(Contact c) {
+        switch (c.config.getDrag()) {
+            case LEFT_DRAG: return Binding.MOUSE_LEFT_BUTTON;
+            case RIGHT_DRAG: return Binding.MOUSE_RIGHT_BUTTON;
+            case POINTER:
+                if (c.allowTap) {
+                    switch (c.config.getMouseHold()) {
+                        case LEFT: return Binding.MOUSE_LEFT_BUTTON;
+                        case RIGHT: return Binding.MOUSE_RIGHT_BUTTON;
+                        default: break;
+                    }
+                }
+                break;
+            default: break;
+        }
+        return Binding.NONE;
     }
 
     boolean tracks(int id) { return contacts.get(id) != null; }
@@ -97,18 +160,23 @@ final class ShooterQuadrantInput {
                         mousePointer = id;
                         // Decide once, on the first movement beyond touch slop. A pause
                         // during a normal pointer drag must never grab the target.
-                        boolean upper = c.index < 2;
-                        long holdMillis = upper ? portraitMouseHoldMillis() : ViewConfiguration.getLongPressTimeout();
-                        boolean heldBeforeMoving = eventTime - c.time >= holdMillis;
-                        if (drag == QuadrantDrag.POINTER && c.allowTap && heldBeforeMoving) {
-                            switch (c.config.getMouseHold()) {
-                                case LEFT: press(c, Binding.MOUSE_LEFT_BUTTON); break;
-                                case RIGHT: press(c, Binding.MOUSE_RIGHT_BUTTON); break;
-                                default: break;
-                            }
-                        } else if (drag != QuadrantDrag.POINTER && (!upper || heldBeforeMoving)) {
-                            press(c, drag == QuadrantDrag.LEFT_DRAG ? Binding.MOUSE_LEFT_BUTTON : Binding.MOUSE_RIGHT_BUTTON);
+                        pointerMotion.reset(c.startX, c.startY);
+                        if (portraitMouseHoldListener != null) view.getTouchpadView().resetQuadrantPointerRemainder();
+                        boolean immediate = drag != QuadrantDrag.POINTER && c.index >= 2;
+                        if (immediate || eventTime - c.time >= holdMillis(c)) {
+                            press(c, dragButton(c));
                         }
+                        if (portraitMouseHoldListener != null && c.pressed != Binding.NONE) {
+                            if (c.mouseHold == null) {
+                                c.mouseHold = new PortraitMouseHold((key, pressed) -> updateMouseHoldHint());
+                            }
+                            c.mouseHold.pressed(mouseButton(c.pressed));
+                        } else {
+                            if (c.mouseHold != null) c.mouseHold.clear();
+                            updateMouseHoldHint();
+                        }
+                    } else if (c.mouseHold != null) {
+                        c.mouseHold.clear();
                     }
                     break;
                 default: break;
@@ -117,8 +185,15 @@ final class ShooterQuadrantInput {
         if (c.ownsStick) {
             if (drag == QuadrantDrag.RIGHT_STICK) view.handleRightJoystickMove(x, y);
             else view.handleShooterJoystickMove(x, y);
-        } else if (mousePointer == id && (x != c.lastX || y != c.lastY)) {
-            view.getTouchpadView().movePointerFromLookThrough(x - c.lastX, y - c.lastY);
+        } else if (mousePointer == id) {
+            if (portraitMouseHoldListener != null) {
+                float previousX = pointerMotion.getX(), previousY = pointerMotion.getY();
+                pointerMotion.update(x, y);
+                float deltaX = pointerMotion.getX() - previousX, deltaY = pointerMotion.getY() - previousY;
+                if (deltaX != 0 || deltaY != 0) view.getTouchpadView().moveQuadrantPointer(deltaX, deltaY);
+            } else if (x != c.lastX || y != c.lastY) {
+                view.getTouchpadView().movePointerFromLookThrough(x - c.lastX, y - c.lastY);
+            }
         }
         c.lastX = x;
         c.lastY = y;
@@ -129,12 +204,16 @@ final class ShooterQuadrantInput {
         if (c == null) return;
         if (!canceled) move(id, x, y, time);
         contacts.remove(id);
-        if (mousePointer == id) mousePointer = -1;
+        if (mousePointer == id) {
+            mousePointer = -1;
+            updateMouseHoldHint();
+        }
         if (c.ownsStick) {
             if (c.config.getDrag() == QuadrantDrag.RIGHT_STICK) view.releaseRightJoystick();
             else view.releaseShooterJoystick();
         }
         if (c.pressed != Binding.NONE) release(c.pressed);
+        if (c.mouseHold != null) c.mouseHold.clear();
         if (!canceled && c.allowTap && !c.dragged && time >= c.time && time - c.time <= TAP_TIMEOUT_MS) {
             Binding tap = Binding.fromString(c.config.getTap());
             if (tap != Binding.NONE && !held.containsKey(tap)) {

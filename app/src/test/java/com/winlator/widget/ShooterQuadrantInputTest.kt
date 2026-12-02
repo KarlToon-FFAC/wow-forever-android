@@ -1,6 +1,8 @@
 package com.winlator.widget
 
 import android.content.Context
+import android.os.Looper
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import app.gamenative.data.QuadrantMouseHold
 import app.gamenative.data.QuadrantDrag
@@ -12,6 +14,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.*
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 class ShooterQuadrantInputTest {
@@ -85,6 +89,35 @@ class ShooterQuadrantInputTest {
                 verify(pad).sendMouseButton(button, false)
             }
         }
+    }
+
+    @Test fun portraitRightHoldShowsReadyAndFiltersMovementUntilRelease() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val view = mock<InputControlsView>()
+        val pad = mock<TouchpadView>()
+        whenever(view.context).thenReturn(context)
+        whenever(view.resources).thenReturn(context.resources)
+        whenever(view.touchpadView).thenReturn(pad)
+        val router = ShooterQuadrantInput(view)
+        val hints = mutableListOf<Pair<Pointer.Button?, Boolean>>()
+        router.setPortraitMouseHoldListener { button, held -> hints += button to held }
+
+        val start = SystemClock.uptimeMillis()
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
+        val radius = 2f * context.resources.displayMetrics.density
+        router.down(1, 0f, 0f, start, 0, ShooterQuadrant.defaults[0], true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(hold))
+        assertEquals(Pointer.Button.BUTTON_RIGHT to false, hints.last())
+        verify(pad, never()).sendMouseButton(any(), any())
+
+        router.move(1, 80f, 0f, start + hold)
+        assertEquals(Pointer.Button.BUTTON_RIGHT to true, hints.last())
+        router.move(1, 80f - radius, radius / 2f, start + hold + 10)
+        verify(pad).moveQuadrantPointer(80f - radius, 0f)
+        verify(pad, times(1)).moveQuadrantPointer(any(), any())
+        router.cancel()
+        assertEquals(null to false, hints.last())
+        verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, false)
     }
 
     @Test fun quadrantFourThumbTapNeverStartsTheStickOrSendsMovementWithJump() {
