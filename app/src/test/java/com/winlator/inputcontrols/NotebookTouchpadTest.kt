@@ -2,6 +2,7 @@ package com.winlator.inputcontrols
 
 import android.content.Context
 import android.graphics.Rect
+import kotlin.math.abs
 import kotlin.math.hypot
 import androidx.test.core.app.ApplicationProvider
 import com.winlator.widget.InputControlsView
@@ -10,6 +11,7 @@ import com.winlator.xserver.Pointer
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.floatThat
 import org.mockito.kotlin.*
 import org.robolectric.RobolectricTestRunner
 
@@ -69,8 +71,8 @@ class NotebookTouchpadTest {
         val movementFraction = 1f - radius / hypot(25f, 30f)
         verify(surface).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
         verify(surface).movePointerFromTouchpad(
-            check { assertEquals(25f * movementFraction, it, .001f) },
-            check { assertEquals(30f * movementFraction, it, .001f) }, any(),
+            floatThat { abs(it - 25f * movementFraction) < .001f },
+            floatThat { abs(it - 30f * movementFraction) < .001f }, any(),
         )
         panel.up(5)
         verify(surface, never()).sendMouseButton(Pointer.Button.BUTTON_RIGHT, false)
@@ -97,8 +99,8 @@ class NotebookTouchpadTest {
         panel.up(9)
         val halfMovementFraction = .5f * (1f - radius / hypot(40f, 20f))
         verify(surface).movePointerFromTouchpad(
-            check { assertEquals(40f * halfMovementFraction, it, .001f) },
-            check { assertEquals(20f * halfMovementFraction, it, .001f) }, any(),
+            floatThat { abs(it - 40f * halfMovementFraction) < .001f },
+            floatThat { abs(it - 20f * halfMovementFraction) < .001f }, any(),
         )
         panel.down(rect, 9, 300f, 180f)
         panel.cancelPointer(9)
