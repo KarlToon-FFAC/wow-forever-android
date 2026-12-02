@@ -3,6 +3,7 @@ package com.winlator.widget;
 import android.content.Context;
 import android.view.ViewConfiguration;
 import com.winlator.inputcontrols.ControlLayer;
+import android.graphics.PointF;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.Log;
@@ -18,6 +19,7 @@ import timber.log.Timber;
 import com.winlator.core.AppUtils;
 import com.winlator.inputcontrols.Binding;
 import com.winlator.math.Mathf;
+import com.winlator.math.TouchMotionHysteresis;
 import com.winlator.math.XForm;
 import com.winlator.renderer.ViewTransformation;
 import com.winlator.winhandler.MouseEventFlags;
@@ -167,7 +169,6 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private float singleFingerLastRawX, singleFingerLastRawY;
     // Preserve transformed sub-pixel motion for the title-scoped relative-drag fix.
     private float relativeDragRemainderX, relativeDragRemainderY;
-    private float quadrantPointerRemainderX, quadrantPointerRemainderY;
     // Two-finger gesture mutual exclusion (only pan OR pinch, not both)
     private static final int TWO_FINGER_GESTURE_NONE = 0;
     private static final int TWO_FINGER_GESTURE_PAN = 1;
@@ -2462,19 +2463,15 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         }
     }
 
-    void resetQuadrantPointerRemainder() {
-        quadrantPointerRemainderX = quadrantPointerRemainderY = 0;
-    }
-
-    void moveQuadrantPointer(float deltaX, float deltaY) {
+    /** Keeps fractional transformed movement with its owning touch contact. */
+    public void movePointerFromTouchpad(float deltaX, float deltaY, PointF remainder) {
         if (touchscreenMouseDisabled) return;
         float[] delta = computeDeltaPoint(0, 0, deltaX, deltaY);
-        quadrantPointerRemainderX += delta[0] * sensitivity;
-        quadrantPointerRemainderY += delta[1] * sensitivity;
-        int dx = (int) quadrantPointerRemainderX;
-        int dy = (int) quadrantPointerRemainderY;
-        quadrantPointerRemainderX -= dx;
-        quadrantPointerRemainderY -= dy;
+        remainder.x += delta[0] * sensitivity;
+        remainder.y += delta[1] * sensitivity;
+        int dx = (int) remainder.x;
+        int dy = (int) remainder.y;
+        remainder.offset(-dx, -dy);
         if (dx == 0 && dy == 0) return;
         if (xServer.isRelativeMouseMovement()) {
             xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);

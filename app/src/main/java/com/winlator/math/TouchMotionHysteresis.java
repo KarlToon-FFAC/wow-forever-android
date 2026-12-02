@@ -1,20 +1,20 @@
-package com.winlator.widget;
+package com.winlator.math;
 
 /** A moving dead zone around the last accepted sample, following libinput's touchpad hysteresis. */
-final class TouchMotionHysteresis {
+public final class TouchMotionHysteresis {
     private final float radius;
     private float x, y;
 
-    TouchMotionHysteresis(float density) {
+    public TouchMotionHysteresis(float density) {
         radius = 2f * density;
     }
 
-    void reset(float x, float y) {
+    public void reset(float x, float y) {
         this.x = x;
         this.y = y;
     }
 
-    void update(float rawX, float rawY) {
+    public void update(float rawX, float rawY) {
         float dx = rawX - x;
         float dy = rawY - y;
         double distance = Math.hypot(dx, dy);
@@ -24,6 +24,6 @@ final class TouchMotionHysteresis {
         y += dy * fraction;
     }
 
-    float getX() { return x; }
-    float getY() { return y; }
+    public float getX() { return x; }
+    public float getY() { return y; }
 }

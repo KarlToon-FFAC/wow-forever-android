@@ -1,5 +1,6 @@
 package com.winlator.widget
 
+import com.winlator.math.TouchMotionHysteresis
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

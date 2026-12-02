@@ -2,8 +2,10 @@ package com.winlator.inputcontrols;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PointF;
 import android.graphics.Rect;
 import android.view.ViewConfiguration;
+import com.winlator.math.TouchMotionHysteresis;
 import com.winlator.widget.InputControlsView;
 import com.winlator.xserver.Pointer;
 
@@ -14,11 +16,14 @@ final class NotebookTouchpad {
     private final ControlElement element;
     private final float scrollStep;
     private final int tapSlop;
-    private float lastX, lastY, wheelY, wheelStartX, wheelStartY, wheelRemainder;
-    private float moveStartX, moveStartY, remainderX, remainderY;
+    private final TouchMotionHysteresis centerMotion, leftMotion;
+    private final PointF centerRemainder = new PointF();
+    private final PointF leftRemainder = new PointF();
+    private float wheelY, wheelStartX, wheelStartY, wheelRemainder;
+    private float moveStartX, moveStartY;
     private boolean tapCandidate, secondTap, draggingCenter, leftDown;
     private long lastTapTime = -1;
-    private float lastTapX, lastTapY, leftX, leftY, leftRemainderX, leftRemainderY;
+    private float lastTapX, lastTapY;
     private final int doubleTapSlop;
     private long downTime;
     private boolean wheelDragged;
@@ -26,7 +31,10 @@ final class NotebookTouchpad {
     NotebookTouchpad(InputControlsView view, ControlElement element) {
         this.element = element;
         this.view = view;
-        scrollStep = Math.max(1f, view.getResources().getDisplayMetrics().density * 14f);
+        float density = view.getResources().getDisplayMetrics().density;
+        centerMotion = new TouchMotionHysteresis(density);
+        leftMotion = new TouchMotionHysteresis(density);
+        scrollStep = Math.max(1f, density * 14f);
         doubleTapSlop = ViewConfiguration.get(view.getContext()).getScaledDoubleTapSlop();
         tapSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
     }
@@ -74,14 +82,15 @@ final class NotebookTouchpad {
         if (fingers[part] != -1) return true;
         fingers[part] = id;
         if (part == LEFT) {
-            leftX = x; leftY = y;
-            leftRemainderX = leftRemainderY = 0;
+            leftMotion.reset(x, y);
+            leftRemainder.set(0, 0);
             updateLeftButton();
         } else if (part == RIGHT) setButton(RIGHT, true);
         if (part == MOVE) {
-            moveStartX = lastX = x;
-            moveStartY = lastY = y;
-            remainderX = remainderY = 0;
+            moveStartX = x;
+            moveStartY = y;
+            centerMotion.reset(x, y);
+            centerRemainder.set(0, 0);
             tapCandidate = alone;
             downTime = android.os.SystemClock.uptimeMillis();
             secondTap = alone && lastTapTime >= 0 && downTime - lastTapTime <= ViewConfiguration.getDoubleTapTimeout()
@@ -107,13 +116,7 @@ final class NotebookTouchpad {
                 draggingCenter = true;
                 updateLeftButton();
             }
-            remainderX += (x - lastX) * sensitivity;
-            remainderY += (y - lastY) * sensitivity;
-            int dx = (int)remainderX, dy = (int)remainderY;
-            if (dx != 0 || dy != 0) view.getTouchpadView().movePointerFromLookThrough(dx, dy);
-            remainderX -= dx;
-            remainderY -= dy;
-            lastX = x; lastY = y;
+            movePointer(centerMotion, centerRemainder, x, y, sensitivity);
             return true;
         }
         if (fingers[WHEEL] == id) {
@@ -129,16 +132,19 @@ final class NotebookTouchpad {
             return true;
         }
         if (fingers[LEFT] == id) {
-            leftRemainderX += (x - leftX) * sensitivity;
-            leftRemainderY += (y - leftY) * sensitivity;
-            int dx = (int) leftRemainderX, dy = (int) leftRemainderY;
-            if (dx != 0 || dy != 0) view.getTouchpadView().movePointerFromLookThrough(dx, dy);
-            leftRemainderX -= dx;
-            leftRemainderY -= dy;
-            leftX = x; leftY = y;
+            movePointer(leftMotion, leftRemainder, x, y, sensitivity);
             return true;
         }
         return fingers[RIGHT] == id;
+    }
+
+    private void movePointer(TouchMotionHysteresis motion, PointF remainder, float x, float y, float sensitivity) {
+        float lastX = motion.getX(), lastY = motion.getY();
+        motion.update(x, y);
+        float dx = motion.getX() - lastX, dy = motion.getY() - lastY;
+        if (dx != 0 || dy != 0) {
+            view.getTouchpadView().movePointerFromTouchpad(dx * sensitivity, dy * sensitivity, remainder);
+        }
     }
 
     boolean up(int id) {

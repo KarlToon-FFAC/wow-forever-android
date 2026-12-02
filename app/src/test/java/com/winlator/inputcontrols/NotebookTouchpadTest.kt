@@ -2,6 +2,7 @@ package com.winlator.inputcontrols
 
 import android.content.Context
 import android.graphics.Rect
+import kotlin.math.hypot
 import androidx.test.core.app.ApplicationProvider
 import com.winlator.widget.InputControlsView
 import com.winlator.widget.TouchpadView
@@ -61,9 +62,16 @@ class NotebookTouchpadTest {
         val rect = Rect(0, 0, 1000, 500)
         assertTrue(panel.down(rect, 3, 670f, 470f))
         assertTrue(panel.down(rect, 5, 350f, 200f))
+        val radius = 2f * context.resources.displayMetrics.density
+        panel.move(5, 350f + radius / 2f, 200f, 1f)
+        verify(surface, never()).movePointerFromTouchpad(any(), any(), any())
         panel.move(5, 375f, 230f, 1f)
+        val movementFraction = 1f - radius / hypot(25f, 30f)
         verify(surface).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
-        verify(surface).movePointerFromLookThrough(25f, 30f)
+        verify(surface).movePointerFromTouchpad(
+            check { assertEquals(25f * movementFraction, it, .001f) },
+            check { assertEquals(30f * movementFraction, it, .001f) }, any(),
+        )
         panel.up(5)
         verify(surface, never()).sendMouseButton(Pointer.Button.BUTTON_RIGHT, false)
         panel.down(rect, 7, 930f, 320f)
@@ -87,7 +95,11 @@ class NotebookTouchpadTest {
         panel.move(9, 340f, 200f, .5f)
         panel.move(9, 300f, 180f, .5f)
         panel.up(9)
-        verify(surface).movePointerFromLookThrough(20f, 10f)
+        val halfMovementFraction = .5f * (1f - radius / hypot(40f, 20f))
+        verify(surface).movePointerFromTouchpad(
+            check { assertEquals(40f * halfMovementFraction, it, .001f) },
+            check { assertEquals(20f * halfMovementFraction, it, .001f) }, any(),
+        )
         panel.down(rect, 9, 300f, 180f)
         panel.cancelPointer(9)
         // The second contact after a click starts a left drag and releases exactly once.
@@ -95,11 +107,13 @@ class NotebookTouchpadTest {
         verify(surface).sendMouseButton(Pointer.Button.BUTTON_LEFT, false)
         clearInvocations(surface)
         panel.down(rect, 2, 120f, 450f)
+        panel.move(2, 120f, 450f + radius / 2f, 1f)
+        verify(surface, never()).movePointerFromTouchpad(any(), any(), any())
         panel.move(2, 160f, 450f, 1f)
         panel.cancel()
         inOrder(surface) {
             verify(surface).sendMouseButton(Pointer.Button.BUTTON_LEFT, true)
-            verify(surface).movePointerFromLookThrough(40f, 0f)
+            verify(surface).movePointerFromTouchpad(eq(40f - radius), eq(0f), any())
             verify(surface).sendMouseButton(Pointer.Button.BUTTON_LEFT, false)
         }
         panel.down(rect, 8, 920f, 155f)

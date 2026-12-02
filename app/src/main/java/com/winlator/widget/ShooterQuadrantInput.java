@@ -3,12 +3,14 @@ package com.winlator.widget;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
+import android.graphics.PointF;
 import android.util.SparseArray;
 import android.view.ViewConfiguration;
 
 import app.gamenative.data.QuadrantDrag;
 import app.gamenative.data.ShooterQuadrant;
 import com.winlator.inputcontrols.Binding;
+import com.winlator.math.TouchMotionHysteresis;
 import com.winlator.xserver.Pointer;
 import java.util.EnumMap;
 import java.util.function.BiConsumer;
@@ -20,6 +22,7 @@ final class ShooterQuadrantInput {
     private final int slop;
     private final float stickTapSlop;
     private final TouchMotionHysteresis pointerMotion;
+    private final PointF pointerRemainder = new PointF();
     private BiConsumer<Pointer.Button, Boolean> portraitMouseHoldListener;
     private final Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final SparseArray<Contact> contacts = new SparseArray<>();
@@ -161,7 +164,7 @@ final class ShooterQuadrantInput {
                         // Decide once, on the first movement beyond touch slop. A pause
                         // during a normal pointer drag must never grab the target.
                         pointerMotion.reset(c.startX, c.startY);
-                        if (portraitMouseHoldListener != null) view.getTouchpadView().resetQuadrantPointerRemainder();
+                        pointerRemainder.set(0, 0);
                         boolean immediate = drag != QuadrantDrag.POINTER && c.index >= 2;
                         if (immediate || eventTime - c.time >= holdMillis(c)) {
                             press(c, dragButton(c));
@@ -190,7 +193,9 @@ final class ShooterQuadrantInput {
                 float previousX = pointerMotion.getX(), previousY = pointerMotion.getY();
                 pointerMotion.update(x, y);
                 float deltaX = pointerMotion.getX() - previousX, deltaY = pointerMotion.getY() - previousY;
-                if (deltaX != 0 || deltaY != 0) view.getTouchpadView().moveQuadrantPointer(deltaX, deltaY);
+                if (deltaX != 0 || deltaY != 0) {
+                    view.getTouchpadView().movePointerFromTouchpad(deltaX, deltaY, pointerRemainder);
+                }
             } else if (x != c.lastX || y != c.lastY) {
                 view.getTouchpadView().movePointerFromLookThrough(x - c.lastX, y - c.lastY);
             }
