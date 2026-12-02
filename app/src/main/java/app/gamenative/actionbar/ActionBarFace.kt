@@ -135,7 +135,7 @@ object ActionBarFace {
             canvas.drawRect(inset, paint)
             paint.style = Paint.Style.FILL
         }
-        val delay = if (reading != null && reading.seconds > 0) 40L else 160L
+        val delay = if (reading != null && reading.remaining > 0f) 40L else 160L
         val now = SystemClock.uptimeMillis()
         val pending = nextRefresh[view] ?: 0
         if (pending <= now || now + delay < pending) {
@@ -144,7 +144,8 @@ object ActionBarFace {
         }
     }
     internal fun drawCooldown(canvas: Canvas, bounds: RectF, reading: SlotReading, alpha: Int) {
-        if (reading.seconds <= 0f || reading.remaining <= 0f) return
+        // Pixel-bar readings can know the fraction before the seconds; draw the sweep alone then.
+        if (reading.remaining <= 0f) return
         val x = bounds.centerX()
         val y = bounds.centerY()
         val side = minOf(bounds.width(), bounds.height())
@@ -156,7 +157,7 @@ object ActionBarFace {
         val sweep = 360f * reading.remaining
         canvas.drawArc(circle, 270f - sweep, sweep, true, paint)
         canvas.restoreToCount(saved)
-        drawNumber(canvas, ceil(reading.seconds).toInt().toString(), x, y, side*.48f, alpha)
+        if (reading.seconds > 0f) drawNumber(canvas, ceil(reading.seconds).toInt().toString(), x, y, side*.48f, alpha)
     }
     private fun drawNumber(c: Canvas, text: String, x: Float, y: Float, size: Float, alpha: Int) {
         paint.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)

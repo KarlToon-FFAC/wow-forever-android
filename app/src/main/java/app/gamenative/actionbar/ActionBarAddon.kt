@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import com.winlator.inputcontrols.InputControlsManager
+import com.winlator.inputcontrols.RadialMenu
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -43,15 +44,44 @@ object ActionBarAddon {
         val menus = profile.optJSONArray("radialMenus") ?: return@buildSet
         for (i in 0 until menus.length()) addSlots(menus.optJSONObject(i)?.optJSONArray("slots"), false)
     }
+    /**
+     * Enemy numbers used by radial slots, each with the flick direction (degrees clockwise from up)
+     * of the first wheel or quick-direction slot that holds it. Grid cells have no direction.
+     */
+    internal fun collectEnemies(profile: JSONObject, into: MutableMap<Int, Int?> = sortedMapOf()): MutableMap<Int, Int?> {
+        val menus = profile.optJSONArray("radialMenus") ?: return into
+        for (i in 0 until menus.length()) {
+            val menu = RadialMenu.fromJSONObject(menus.optJSONObject(i) ?: continue)
+            val selection = menu.selectionSlots
+            selection.forEachIndexed { index, slot ->
+                if (slot.enemyIndex == 0) return@forEachIndexed
+                val direction = if (menu.style == RadialMenu.Style.GRID) null
+                    else Math.round(index * 360f / selection.size) % 360
+                if (into[slot.enemyIndex] == null) into[slot.enemyIndex] = direction
+            }
+        }
+        return into
+    }
+    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>): String = buildString {
+        append("local _, ns = ...\nns.slots = {${slots.joinToString(",")}}\n")
+        val count = enemies.keys.maxOrNull() ?: return@buildString
+        val dirs = enemies.entries.filter { it.value != null }.joinToString(",") { "[${it.key}]=${it.value}" }
+        append("ns.enemy = {count=$count, dirs={$dirs}}\n")
+    }
     private fun update(context: Context, dir: File) {
         val slots = sortedSetOf<Int>()
+        val enemies = sortedMapOf<Int, Int?>()
         InputControlsManager.getProfilesDir(context).listFiles { f -> f.name.endsWith(".icp") }?.forEach { f ->
-            runCatching { collect(JSONObject(AtomicFile(f).openRead().bufferedReader().use { it.readText() })) }
-                .onSuccess { slots.addAll(it) }.onFailure { Log.w("ActionBars", "Cannot read ${f.name}", it) }
+            runCatching {
+                val profile = JSONObject(AtomicFile(f).openRead().bufferedReader().use { it.readText() })
+                slots.addAll(collect(profile))
+                collectEnemies(profile, enemies)
+            }.onFailure { Log.w("ActionBars", "Cannot read ${f.name}", it) }
         }
         ActionBarSync.hasActionSlots = slots.isNotEmpty()
+        EnemySync.enabled = enemies.isNotEmpty()
         ActionBarSync.enabled = true
-        write(dir, "Slots.lua", "local _, ns = ...\nns.slots = {${slots.joinToString(",")}}\n".toByteArray())
+        write(dir, "Slots.lua", slotsLua(slots, enemies).toByteArray())
     }
     private fun write(dir: File, name: String, bytes: ByteArray) {
         val f = AtomicFile(File(dir, name))

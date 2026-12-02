@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -208,6 +209,8 @@ private fun RadialMenuEditor(
     }
     var choosingRange by remember(menu) { mutableStateOf(false) }
     var actionSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
+    var enemySlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
+    var choosingEnemies by remember(menu) { mutableStateOf(false) }
     var iconSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var bindingSlotToEdit by remember { mutableStateOf<Int?>(null) }
 
@@ -304,7 +307,10 @@ private fun RadialMenuEditor(
             )
 
             SectionHeader(text = stringResource(R.string.quick_presets))
-            TextButton(onClick = { choosingRange = true }) { Text(stringResource(R.string.action_range)) }
+            Row {
+                TextButton(onClick = { choosingRange = true }) { Text(stringResource(R.string.action_range)) }
+                TextButton(onClick = { choosingEnemies = true }) { Text("敌方姓名版 1…N") }
+            }
             PresetButtons(
                 onCommonPreset = {
                     applyPreset(
@@ -333,7 +339,9 @@ private fun RadialMenuEditor(
                     binding = slots[index].binding,
                     iconKey = slots[index].icon,
                     actionSlot = slots[index].actionSlot,
+                    enemyIndex = slots[index].enemyIndex,
                     onEditAction = { actionSlotToEdit = index },
+                    onEditEnemy = { enemySlotToEdit = index },
                     count = slotCount,
                     onMove = { target -> slots.moveRadialItem(index, target) },
                     onEditIcon = { iconSlotToEdit = index },
@@ -356,8 +364,18 @@ private fun RadialMenuEditor(
     }
     actionSlotToEdit?.let { index ->
         ActionBarPicker(slots[index].actionSlot, onSelect = {
-            slots[index] = slots[index].copy(actionSlot = it); actionSlotToEdit = null
+            slots[index] = slots[index].copy(actionSlot = it, enemyIndex = 0); actionSlotToEdit = null
         }, onClose = { actionSlotToEdit = null })
+    }
+    enemySlotToEdit?.let { index ->
+        EnemyPicker(slots[index].enemyIndex, onSelect = {
+            slots[index] = slots[index].copy(enemyIndex = it, actionSlot = 0); enemySlotToEdit = null
+        }, onClose = { enemySlotToEdit = null })
+    }
+    if (choosingEnemies) EnemyRangePicker(slotCount, onClose = { choosingEnemies = false }) { count ->
+        fillEnemySlots(slots, count)
+        slotCount = count
+        choosingEnemies = false
     }
     iconSlotToEdit?.let { index ->
         WowButtonIconPicker(onSelect = { key ->
@@ -378,7 +396,7 @@ private fun RadialMenuEditor(
                 } else {
                     bindingCombo ?: BindingCombo.none()
                 }
-                slots[slotIndex] = slots[slotIndex].copy(binding = binding, actionSlot = 0)
+                slots[slotIndex] = slots[slotIndex].copy(binding = binding, actionSlot = 0, enemyIndex = 0)
                 bindingSlotToEdit = null
             },
         )
@@ -549,9 +567,16 @@ private fun ActionRangePicker(current: List<Int>, onClose: () -> Unit, apply: (I
         dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } })
 }
 
-internal data class RadialSlotDraft(val label: String, val binding: BindingCombo, val icon: String, val actionSlot: Int = 0) {
-    constructor(slot: RadialMenu.Slot?) : this(slot?.label.orEmpty(), slot?.bindingCombo ?: BindingCombo.none(), slot?.wowIconKey.orEmpty(), slot?.actionBarSlot ?: 0)
-    fun toSlot() = RadialMenu.Slot(label, binding).also { it.wowIconKey = icon; it.actionBarSlot = actionSlot }
+internal data class RadialSlotDraft(val label: String, val binding: BindingCombo, val icon: String, val actionSlot: Int = 0,
+                                    val enemyIndex: Int = 0) {
+    constructor(slot: RadialMenu.Slot?) : this(slot?.label.orEmpty(), slot?.bindingCombo ?: BindingCombo.none(),
+        slot?.wowIconKey.orEmpty(), slot?.actionBarSlot ?: 0, slot?.enemyIndex ?: 0)
+    fun toSlot() = RadialMenu.Slot(label, binding).also { it.wowIconKey = icon; it.actionBarSlot = actionSlot; it.enemyIndex = enemyIndex }
+}
+
+/** Fills the first [count] slots with enemies 1..count in wheel order, so number k sits at the k-th wedge. */
+internal fun fillEnemySlots(slots: MutableList<RadialSlotDraft>, count: Int) {
+    for (i in slots.indices) slots[i] = RadialSlotDraft(null).copy(enemyIndex = if (i < count) i + 1 else 0)
 }
 
 @Composable
@@ -571,14 +596,21 @@ private fun SlotSetting(
     binding: BindingCombo,
     iconKey: String,
     actionSlot: Int,
+    enemyIndex: Int,
     onEditAction: () -> Unit,
+    onEditEnemy: () -> Unit,
     count: Int,
     onMove: (Int) -> Unit,
     onEditIcon: () -> Unit,
     onLabelChange: (String) -> Unit,
     onEditBinding: () -> Unit,
 ) {
-    val bindingText = if (actionSlot > 0) app.gamenative.actionbar.ActionBarSlot.label(actionSlot) else if (binding.isEmpty) stringResource(R.string.not_set) else binding.toString()
+    val bindingText = when {
+        enemyIndex > 0 -> RadialMenu.enemyLabel(enemyIndex)
+        actionSlot > 0 -> app.gamenative.actionbar.ActionBarSlot.label(actionSlot)
+        binding.isEmpty -> stringResource(R.string.not_set)
+        else -> binding.toString()
+    }
     SettingsMenuLink(
         colors = if (index % 2 == 0) settingsTileColorsAlt() else settingsTileColors(),
         title = { Text(stringResource(R.string.radial_menu_slot_title, index + 1)) },
@@ -599,9 +631,10 @@ private fun SlotSetting(
     val image = remember(context, iconKey) {
         if (iconKey.isEmpty()) null else WowButtonIcons.bitmap(context, iconKey)?.asImageBitmap()
     }
-    Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = Modifier.padding(start = 16.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onEditAction) { Text("绑定游戏动作条") }
-        if (actionSlot == 0) TextButton(onClick = onEditIcon) {
+        TextButton(onClick = onEditEnemy) { Text("绑定敌方姓名版") }
+        if (actionSlot == 0 && enemyIndex == 0) TextButton(onClick = onEditIcon) {
             if (image != null) {
                 Image(image, null, Modifier.size(30.dp))
                 Spacer(Modifier.width(8.dp))

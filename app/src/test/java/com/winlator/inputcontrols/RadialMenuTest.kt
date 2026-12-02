@@ -16,6 +16,22 @@ class RadialMenuTest {
         org.junit.Assert.assertFalse(loaded.isEnabled)
     }
 
+    @Test fun enemySlotSurvivesSaveCountsAsEnabledAndRejectsUnmappedNumbers() {
+        val slot = RadialMenu.Slot().apply { enemyIndex = 3 }
+        org.junit.Assert.assertTrue(slot.isEnabled)
+        val json = slot.toJSONObject()
+        assertEquals(3, json.getInt("enemyIndex"))
+        val loaded = RadialMenu.Slot.fromJSONObject(json)
+        assertEquals(3, loaded.enemyIndex)
+        assertEquals("敌方 #3", loaded.displayLabel)
+        val menu = RadialMenu().apply { addSlot(loaded); addSlot(RadialMenu.Slot()) }
+        assertEquals(listOf(3), RadialMenu.fromJSONObject(menu.toJSONObject()).enabledSlots.map { it.enemyIndex })
+        loaded.enemyIndex = 13
+        assertEquals(0, loaded.enemyIndex)
+        org.junit.Assert.assertFalse(loaded.isEnabled)
+        org.junit.Assert.assertFalse(RadialMenu.Slot().toJSONObject().has("enemyIndex"))
+    }
+
     @Test fun appearanceRoundTripAndLegacyDefaults() {
         val menu = RadialMenu.fromJSONObject(org.json.JSONObject())
         org.junit.Assert.assertEquals(100, menu.sizePercent)

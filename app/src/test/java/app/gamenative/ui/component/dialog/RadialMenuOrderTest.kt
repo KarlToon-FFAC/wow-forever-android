@@ -25,6 +25,17 @@ class RadialMenuOrderTest {
         }
     }
 
+    @Test fun enemyPresetFillsNumbersInWheelOrderAndClearsOtherBindings() {
+        val drafts = MutableList(RadialMenu.MAX_SLOTS) { RadialSlotDraft("x", BindingCombo.of(Binding.KEY_1), "", actionSlot = 5) }
+        fillEnemySlots(drafts, 6)
+        assertEquals((1..6).toList() + List(6) { 0 }, drafts.map { it.enemyIndex })
+        assertTrue(drafts.all { it.actionSlot == 0 && it.binding.isEmpty && it.label.isEmpty() })
+        val menu = RadialMenu().apply { drafts.take(6).forEach { addSlot(it.toSlot()) } }
+        val saved = RadialMenu.fromJSONObject(menu.toJSONObject())
+        assertEquals((1..6).toList(), saved.selectionSlots.map { it.enemyIndex })
+        assertEquals(3, RadialSlotDraft(saved.slots[2]).enemyIndex)
+    }
+
     @Test fun reorderingMenusAndSlotsPreservesBindingsEmptySlotsAndDefaultOnReopen() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val profile = ControlsProfile(context, 1725).apply { name = "Order test" }

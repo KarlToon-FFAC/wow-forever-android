@@ -10,6 +10,9 @@ import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import app.gamenative.R
+import app.gamenative.actionbar.EnemyBadge
+import app.gamenative.actionbar.EnemyPalette
+import app.gamenative.actionbar.EnemySync
 import app.gamenative.input.WowButtonIcons
 import com.winlator.inputcontrols.RadialMenu
 import kotlin.math.cos
@@ -117,6 +120,8 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         super.onDraw(canvas)
         val currentMenu = menu ?: return
         if (visibility != VISIBLE || slots.isEmpty()) return
+        // Enemy presence and the current target change while the menu is held open.
+        if (slots.any { it.enemyIndex > 0 }) postInvalidateDelayed(120)
         if (currentMenu.style == RadialMenu.Style.GRID) {
             gridLayout?.let { drawGrid(canvas, it) }
             return
@@ -146,6 +151,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             val active = index == selectedIndex
             val startAngle = -90f - (sweep / 2f) + index * sweep
             drawSlice(canvas, startAngle, sweep, active)
+            if (slots[index].enemyIndex > 0) drawEnemyRim(canvas, slots[index].enemyIndex, startAngle, sweep)
             drawSlotLabel(canvas, slots[index], index, sweep, clampedCenterX, clampedCenterY, active)
         }
 
@@ -201,6 +207,22 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         canvas.drawPath(slicePath, strokePaint)
     }
 
+    /** A rim band in the enemy's badge colour, so the wedge matches its nameplate at a glance. */
+    private fun drawEnemyRim(canvas: Canvas, enemy: Int, startAngle: Float, sweep: Float) {
+        val inset = 3.5f * density
+        innerArcBounds.set(arcBounds.left + inset, arcBounds.top + inset, arcBounds.right - inset, arcBounds.bottom - inset)
+        strokePaint.color = enemyColor(enemy)
+        strokePaint.strokeWidth = 4.5f * density
+        val gap = min(3f, sweep * .1f)
+        canvas.drawArc(innerArcBounds, startAngle + gap, (sweep - 2 * gap).coerceAtMost(359.9f), false, strokePaint)
+        innerArcBounds.set(centerX - innerRadiusPx, centerY - innerRadiusPx, centerX + innerRadiusPx, centerY + innerRadiusPx)
+    }
+
+    private fun enemyColor(enemy: Int): Int {
+        val color = EnemyPalette.color(enemy)
+        return if (EnemySync.slot(enemy) != null) color else Color.argb(110, Color.red(color), Color.green(color), Color.blue(color))
+    }
+
     private fun drawSlotLabel(
         canvas: Canvas,
         slot: RadialMenu.Slot,
@@ -225,7 +247,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
     private fun drawIconAndLabel(canvas: Canvas, index: Int, x: Float, y: Float, side: Float, width: Float): Boolean {
-        if (slots[index].actionBarSlot == 0 && icons.getOrNull(index) == null) return false
+        if (slots[index].actionBarSlot == 0 && slots[index].enemyIndex == 0 && icons.getOrNull(index) == null) return false
         if (menu?.showIconLabels != true) return drawIcon(canvas, index, x, y, side)
         val imageSize = min(side, width * .4f)
         val gap = min(3f * density, width * .05f)
@@ -238,6 +260,11 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
     private fun drawIcon(canvas: Canvas, index: Int, x: Float, y: Float, side: Float): Boolean {
+        val enemy = slots[index].enemyIndex
+        if (enemy > 0) {
+            EnemyBadge.draw(canvas, enemy, x, y, side, EnemySync.slot(enemy))
+            return true
+        }
         val action = slots[index].actionBarSlot
         if (action > 0) {
             app.gamenative.actionbar.ActionBarFace.draw(this, canvas, action, x, y, side, 255, index == selectedIndex)
@@ -276,6 +303,12 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 scaledAlphaColor(primaryColor, if (slot.isEnabled) 1f else 0.4f)
             strokePaint.strokeWidth = (if (active) 2.4f else 1.1f) * density
             canvas.drawRoundRect(cellBounds, corner, corner, strokePaint)
+            if (slot.enemyIndex > 0) {
+                fillPaint.color = enemyColor(slot.enemyIndex)
+                val band = min(4f * density, grid.cellHeight * .1f)
+                canvas.drawRect(cellBounds.left + corner, cellBounds.top + 1.5f * density,
+                    cellBounds.right - corner, cellBounds.top + 1.5f * density + band, fillPaint)
+            }
             textPaint.color = if (slot.isEnabled) Color.WHITE else Color.argb(150, 255, 255, 255)
             textPaint.textSize = min(textSizePx, grid.cellHeight * 0.27f)
             textPaint.isFakeBoldText = active
@@ -302,6 +335,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         for (i in slots.indices) {
             val active = i == selectedIndex
             strokePaint.color = when {
+                slots[i].enemyIndex > 0 -> enemyColor(slots[i].enemyIndex)
                 active -> readableTextColor(secondaryColor)
                 slots[i].isEnabled -> scaledAlphaColor(primaryColor, 0.75f)
                 else -> scaledAlphaColor(primaryColor, 0.2f)
@@ -320,7 +354,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.textSize = textSizePx
         textPaint.isFakeBoldText = selectedIndex >= 0
         val label = slots.getOrNull(selectedIndex)?.displayLabel ?: centerLabel
-        val maxLabelWidth = if (slots.any { it.actionBarSlot > 0 } || icons.any { it != null }) iconRadius * 1.4f else radius * 1.65f
+        val maxLabelWidth = if (slots.any { it.actionBarSlot > 0 || it.enemyIndex > 0 } || icons.any { it != null }) iconRadius * 1.4f else radius * 1.65f
         canvas.drawText(fitLabel(label, maxLabelWidth), centerX, centeredTextBaseline(centerY, textPaint), textPaint)
     }
 
