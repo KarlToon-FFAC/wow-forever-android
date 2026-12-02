@@ -1,29 +1,97 @@
 -- Run with Lua 5.1+ from the project root. Drive the real addon with WoW API fixtures.
+-- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, bars.
 local hooks, cells, events, aliases = {}, {}, {}, {}
 local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
-local secret = {}; function issecretvalue(v) return v == secret end
+local cdStart = 1000
+-- Secret values hide a real number from the addon; only widgets may unwrap it.
+local secretMeta = {}
+local function hidden(v) return setmetatable({value=v}, secretMeta) end
+local secret = hidden(nil)
+function issecretvalue(v) return getmetatable(v) == secretMeta end
+local function reveal(v) if issecretvalue(v) then return v.value end return v end
 local function noop() end
 local clicks, shownSlot, shownStance, visible = {}, nil, nil, false
-local function frame(kind, name)
-    local f = setmetatable({}, {__index=function() return noop end})
+-- Widget capability switches: no StatusBar timers, Cooldown widgets that reject input.
+local noTimer, brokenCooldown = false, false
+local main, loading, frames = nil, false, {}
+local function remaining(d)
+    if type(d) ~= "table" or not d.duration or d.duration <= 0 then return 0 end
+    return math.max(0, math.min(1, (d.start + d.duration - now) / d.duration))
+end
+local function recorder(owner)
+    local r = {shown=true}
+    function r:SetText(t) r.text=t end
+    function r:SetVertexColor(cr,cg,cb) r.color={cr,cg,cb} end
+    function r:SetSize(w,h) r.w,r.h=w,h end
+    function r:SetPoint(_,_,_,x,y) r.x,r.y=x,y end
+    function r:Show() r.shown=true end
+    function r:Hide() r.shown=false end
+    function r:SetAlpha(a) r.alpha=a end
+    return setmetatable(r, {__index=function(_, k) if k:match("^%u") then return noop end end})
+end
+local function frame(kind, name, parent, template)
+    local f = {kind=kind, name=name, kids={}, shown=true, attrs={}, scripts={}, template=template}
+    setmetatable(f, {__index=function(_, k)
+        if kind=="StatusBar" and k=="SetTimerDuration" then
+            if noTimer then return nil end
+            return function(self, d) self.timer=d; self.value=nil end
+        end
+        if kind=="Cooldown" and k=="SetCooldownFromDurationObject" then return nil end
+        if k:match("^%u") then return noop end
+    end})
+    frames[#frames+1] = f
+    if loading and not main and kind=="Frame" then main = f end
     function f:SetScript(k,fn)
-        if kind=="Button" then clicks[name]=fn else hooks[k]=fn end
+        if kind=="Button" then clicks[name]=fn elseif f==main then hooks[k]=fn else f.scripts[k]=fn end
     end
     if kind=="GameTooltip" then
         function f:SetAction(slot) shownSlot=slot end
         function f:SetShapeshift(index) shownStance=index end
         function f:Show() visible=true end
         function f:Hide() visible=false end
+    else
+        function f:Show() f.shown=true end
+        function f:Hide() f.shown=false end
     end
     function f:RegisterEvent(k) events[k]=true end
-    function f:CreateTexture()
-        local idx = #cells+1; cells[idx]=0
-        return setmetatable({SetColorTexture=function(_,r,g,b) cells[idx]=math.floor(r*15+.5)*256+math.floor(g*15+.5)*16+math.floor(b*15+.5) end}, {__index=function() return noop end})
+    function f:EnableMouse(v) f.mouse=v end
+    function f:SetMouseClickEnabled(v) f.click=v end
+    function f:SetIgnoreParentAlpha(v) f.ignoreAlpha=v end
+    function f:SetFrameLevel(v) f.level=v end
+    function f:GetFrameLevel() return f.level or 5 end
+    function f:SetAlpha(v) f.alpha=v end
+    function f:SetAttribute(k,v) f.attrs[k]=v end
+    function f:SetPoint(_,_,_,x,y) f.x,f.y=x,y end
+    function f:SetParent(p)
+        if f.parent then f.parent.kids[f]=nil end
+        f.parent=p; if p then p.kids[f]=true end
     end
+    if kind=="StatusBar" then
+        function f:SetValue(v) f.value=v; f.timer=nil end
+    elseif kind=="Cooldown" then
+        function f:SetCooldown(start,duration)
+            if brokenCooldown then error("cooldown widget unavailable") end
+            f.cd={start=reveal(start), duration=reveal(duration)}
+        end
+    end
+    function f:CreateFontString() local r=recorder(f); f.label=r; return r end
+    function f:CreateTexture()
+        if f ~= main then return recorder(f) end
+        local index
+        local t = {}
+        function t:SetPoint(_,_,_,x,y)
+            if x % 4 == 0 and y % 2 == 0 then index = (-y/2)*64 + x/4 end
+        end
+        function t:SetColorTexture(r,g,b)
+            if index then cells[index+1]=math.floor(r*15+.5)*256+math.floor(g*15+.5)*16+math.floor(b*15+.5) end
+        end
+        return setmetatable(t, {__index=function() return noop end})
+    end
+    if parent and parent.kids then f:SetParent(parent) end
     return f
 end
-CreateFrame=frame; UIParent=frame(); ActionButton1={action=1}
+CreateFrame=frame; UIParent=frame("Frame"); ActionButton1={action=1}
 function GetPhysicalScreenSize() return 1152,1152 end
 function InCombatLockdown() return combat end
 function GetTime() return now end
@@ -35,18 +103,40 @@ end
 function GetBindingAction(key, overrides) return (overrides and aliases[key]) or busy[key] or "" end
 function GetBindingKey(cmd) if cmd=="ACTIONBUTTON1" then return "1" end end
 local touched={}
+-- Per-slot overrides: perSlot[slot] = {start=, duration=, charges=}.
+local perSlot = {}
+local function cooldownOf(slot)
+    local p = perSlot[slot]
+    if p then return p.start, p.duration end
+    return cdStart, cooldown
+end
 function GetActionTexture(slot) touched[slot]=true; return slot==1 and icon or icon+slot end
-C_ActionBar={GetActionCooldown=function() if guarded then return {startTime=secret,duration=secret} end
-    return {startTime=1000,duration=cooldown,isEnabled=true,modRate=rate} end,
-    GetActionCharges=function() return {currentCharges=charges,maxCharges=2} end}
+C_ActionBar={GetActionCooldown=function(slot)
+        local start, duration = cooldownOf(slot)
+        if guarded then return {startTime=hidden(start),duration=hidden(duration),isEnabled=hidden(true),modRate=hidden(rate)} end
+        return {startTime=start,duration=duration,isEnabled=true,modRate=rate} end,
+    GetActionCooldownDuration=function(slot)
+        local start, duration = cooldownOf(slot)
+        return {start=start, duration=duration/rate}
+    end,
+    GetActionCharges=function(slot)
+        local p = perSlot[slot]
+        local c = p and p.charges or charges
+        if guarded then return {currentCharges=hidden(c),maxCharges=hidden(2)} end
+        return {currentCharges=c,maxCharges=2} end}
 function IsActionInRange(slot) if slot==61 then return false elseif slot==1 then return secret end end
 function IsUsableAction(slot) if slot==61 then return false,true end; return true,false end
-local stanceMode = arg and arg[2]=="stance"
+local mode = arg and arg[2]
+local stanceMode = mode=="stance"
+local enemyMode = mode=="enemy"
+local barsMode = mode=="bars"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
-local surnameMode = arg and arg[2]=="surnames"
-local emptyRealm = arg and arg[2]=="emptyrealm"
-local characterMode = surnameMode or emptyRealm or (arg and arg[2]=="character")
+if enemyMode then selected={1} end
+if barsMode then selected={1,2,3,97} end
+local surnameMode = mode=="surnames"
+local emptyRealm = mode=="emptyrealm"
+local characterMode = surnameMode or emptyRealm or mode=="character"
 local liveName, liveRealm = "鬼头大王", "艾尔文森林"
 local liveId="Player-123-0000ABCD"
 if emptyRealm then liveRealm="" end
@@ -65,15 +155,89 @@ if surnameMode then
     function GetUnitName() return firstPart.." "..secondPart end
 end
 local forms=2
+local stanceStart, stanceDuration = 999, 3
 function GetNumShapeshiftForms() return forms end
 function GetShapeshiftFormInfo(i)
     if i==1 then return 135893,true,true,465 end
     return 135890,"Aura",false,true,7294
 end
-function GetShapeshiftFormCooldown(i) return 999,i==1 and 3 or 0,1,1 end
-assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars',{slots=selected})
+function GetShapeshiftFormCooldown(i)
+    local start, duration = stanceStart, i==1 and stanceDuration or 0
+    if guarded then return hidden(start), hidden(duration), hidden(1), hidden(1) end
+    return start,duration,1,1
+end
+C_Spell={GetSpellCooldownDuration=function(spell)
+    if spell==465 then return {start=stanceStart, duration=stanceDuration} end
+    return {start=0, duration=0}
+end}
+-- Nameplate fixtures. units[token] describes what the client would report.
+local units, platesByUnit, target = {}, {}, nil
+local function unitField(u, field)
+    local v = units[u] and units[u][field]
+    return v
+end
+if enemyMode then
+    function UnitExists(u) if u=="target" then return target~=nil end return unitField(u,"exists") or false end
+    function UnitCanAttack(_,u) return unitField(u,"hostile") or false end
+    function UnitIsDead(u) return unitField(u,"dead") or false end
+    function UnitIsUnit(a,b) return b=="target" and a==target end
+    function UnitClassification(u) return unitField(u,"class") or "normal" end
+    function UnitIsTapDenied(u) return unitField(u,"tap") or false end
+    function UnitAffectingCombat(u) if u=="player" then return combat end return unitField(u,"combat") or false end
+    C_NamePlate={GetNamePlateForUnit=function(u) return platesByUnit[u] end}
+end
+local enemyConfig = enemyMode and {count=4, dirs={[1]=0,[2]=90,[3]=180,[4]=270}} or nil
+loading=true
+assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars',{slots=selected, enemy=enemyConfig})
+loading=false
 local function step() hooks.OnUpdate(nil,.11) end
-local function event(name) hooks.OnEvent(nil,name) end
+local function event(name, unit) hooks.OnEvent(nil,name,unit) end
+local function dump(file, limit)
+    local out = {}
+    if not limit then
+        limit = 0
+        for i in pairs(cells) do if i > limit then limit = i end end
+    end
+    for i=1,limit do out[i]=cells[i] or 0 end
+    file:write(table.concat(out,","))
+end
+-- Layout mirrors the addon and ActionBarWire.kt.
+local function layout(n)
+    local count = 23 + 7*n + 2
+    local enemyStart = count + 5 + 128 + 128 + 96
+    local barStart = enemyStart + 41
+    local barEnd = barStart + 3 + n
+    local stripRow = math.floor(barEnd/64) + 1
+    return {enemyStart=enemyStart, barStart=barStart, barEnd=barEnd, stripRow=stripRow, dialRow=stripRow + math.ceil(n/4)}
+end
+local L = layout(#selected)
+local function cell(i) return cells[i+1] end
+local function checksum(from, to)
+    local sum=0
+    for i=from,to do sum=(sum*31+cell(i))%4093 end
+    return sum
+end
+local function stripOf(i)
+    local x, y = (i%4)*64+2, -(L.stripRow + math.floor(i/4))*2
+    for _,fr in ipairs(frames) do if fr.kind=="StatusBar" and fr.x==x and fr.y==y then return fr end end
+end
+local function dialOf(i)
+    local x, y = (i%16)*16, -(L.dialRow + math.floor(i/16)*8)*2
+    for _,fr in ipairs(frames) do if fr.kind=="Cooldown" and fr.x==x and fr.y==y then return fr end end
+end
+local function fill(i)
+    local bar = stripOf(i)
+    if not bar then return nil end
+    if bar.timer then return remaining(bar.timer) end
+    return bar.value or 0
+end
+local function dialFill(i) local d=dialOf(i); return d and d.cd and remaining(d.cd) or 0 end
+local function barMode(i) return cell(L.barStart+3+i) end
+local function barsValid()
+    return cell(L.barStart)==0xB4C and cell(L.barStart+1)==cell(20) and cell(L.barStart+2)==#selected and
+        cell(L.barEnd)==checksum(L.barStart, L.barEnd-1)
+end
+local function near(a, b) return a and math.abs(a-b) < 1e-6 end
 if surnameMode then
     local function login(expected)
         event("PLAYER_ENTERING_WORLD")
@@ -82,12 +246,13 @@ if surnameMode then
         for i=1,#expected do assert(cells[29+i]==expected:byte(i), expected) end
     end
     local file=assert(io.open(arg[1],"w"))
+    local function line() dump(file); file:write("\n") end
     login("鬼头 圣盾")
-    file:write(table.concat(cells,","),"\n")
+    line()
     event("PLAYER_LEAVING_WORLD")
     liveId="Player-123-0000ABCE"; secondPart="圣光"
     login("鬼头 圣光")
-    file:write(table.concat(cells,","),"\n")
+    line()
     event("PLAYER_LEAVING_WORLD"); GetUnitName=nil
     login("鬼头 圣光")
     event("PLAYER_LEAVING_WORLD"); GetUnitName=function() return firstPart end
@@ -95,7 +260,7 @@ if surnameMode then
     event("PLAYER_LEAVING_WORLD")
     firstPart,secondPart="十方清风明月长安城","晨星暮雪山河万里春"
     login(firstPart.." "..secondPart)
-    file:write(table.concat(cells,","),"\n"); file:close()
+    line(); file:close()
     print("Full-name relay passed for shared first names, tuple fallback and UTF-8 over 48 bytes.")
     return
 end
@@ -104,7 +269,9 @@ if characterMode then
     hooks.OnUpdate(nil,1)
     assert(cells[22]==128 and cells[23]==0 and next(aliases)==nil)
     assert(cells[26]==0xBA8 and cells[27]==#liveName and cells[28]==#liveRealm and cells[29]==#liveId)
-    if arg[1] then local file=assert(io.open(arg[1],"w")); file:write(table.concat(cells,",")); file:close() end
+    -- Without enemy targeting or slots no trailer or strip is drawn.
+    assert(cell(L.enemyStart)==nil and cell(L.barStart)==nil)
+    if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file); file:close() end
     event("PLAYER_LEAVING_WORLD")
     assert(cells[27]==0 and cells[28]==0 and cells[29]==0)
     liveName,liveRealm="小号","新服"
@@ -122,6 +289,110 @@ if characterMode then
     print("Character changes relayed with empty realm, restricted GUID and zero dynamic slots.")
     return
 end
+if enemyMode then
+    local function plate(level) local p=frame("Frame"); p.level=level; return p end
+    local function badgeOn(p)
+        for kid in pairs(p.kids) do if kid.label then return kid end end
+    end
+    local function enemyWords()
+        local s=L.enemyStart
+        assert(cell(s)==0xE4A and cell(s+1)==1 and cell(s+3)==4)
+        assert(cell(s+4+12)==checksum(s, s+3+12), "enemy checksum")
+        local out={flags=cell(s+2)}
+        for k=1,4 do
+            local base=s+4+(k-1)*3
+            assert(cell(base)==k)
+            out[k]={bits=cell(base+1), key=cell(base+2)}
+        end
+        return out
+    end
+    step(); assert(events.NAME_PLATE_UNIT_ADDED and events.NAME_PLATE_UNIT_REMOVED and events.PLAYER_TARGET_CHANGED)
+    -- Fixed secure buttons exist out of combat and are bound inside the shared key range.
+    for k=1,4 do
+        local button
+        for _,fr in ipairs(frames) do if fr.name=="WFP_NP"..k then button=fr end end
+        assert(button and button.template=="SecureActionButtonTemplate" and button.attrs.type=="macro", k)
+        assert(button.attrs.macrotext=="/target [@nameplate"..k..",exists,harm,nodead] nameplate"..k)
+    end
+    local used, npKeys = {}, {}
+    for key,cmd in pairs(aliases) do
+        local k=cmd:match("^CLICK WFP_NP(%d+):LeftButton$")
+        if k then npKeys[tonumber(k)]=key end
+        assert(not used[key]); used[key]=true
+    end
+    for k=1,4 do assert(npKeys[k], k) end
+    local wire=enemyWords()
+    for k=1,4 do assert(wire[k].key>0 and wire[k].key<=511 and wire[k].bits==0) end
+    assert(wire[1].key~=cell(24) and wire[1].key~=cell(29))
+    -- Friendly, dead, secret and out-of-range plates never get numbers.
+    local p1, p2, p3, p4, p7 = plate(10), plate(12), plate(14), plate(16), plate(18)
+    units.nameplate1={exists=true, hostile=false}; platesByUnit.nameplate1=p1
+    units.nameplate2={exists=true, hostile=true, class="elite", combat=true}; platesByUnit.nameplate2=p2
+    units.nameplate3={exists=true, hostile=true, dead=true}; platesByUnit.nameplate3=p3
+    units.nameplate4={exists=true, hostile=secret}; platesByUnit.nameplate4=p4
+    units.nameplate7={exists=true, hostile=true}; platesByUnit.nameplate7=p7
+    for _,u in ipairs({"nameplate1","nameplate2","nameplate3","nameplate4","nameplate7"}) do event("NAME_PLATE_UNIT_ADDED", u) end
+    step()
+    local b2=badgeOn(p2)
+    assert(b2 and b2.shown and b2.label.text=="2")
+    assert(b2.mouse==false and b2.click==false and b2.ignoreAlpha==true and b2.level==32)
+    assert(not badgeOn(p1) and not badgeOn(p3) and not badgeOn(p4) and not badgeOn(p7))
+    wire=enemyWords()
+    assert(wire[1].bits==0 and wire[3].bits==0 and wire[4].bits==0)
+    assert(wire[2].bits==1+8+16, wire[2].bits)
+    -- Current target: thick gold ring, pulsing glow driven by OnUpdate.
+    target="nameplate2"; combat=true; event("PLAYER_TARGET_CHANGED"); step()
+    wire=enemyWords()
+    assert(wire.flags==3 and wire[2].bits==1+2+8+16)
+    assert(b2.target and b2.scripts.OnUpdate and b2.ring.color[1]==1 and b2.glow.shown)
+    b2.scripts.OnUpdate(b2, .3); assert(b2.glow.alpha and b2.glow.alpha > .45)
+    if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file); file:close() end
+    -- The client still returns the old plate during REMOVED; the badge must go at once.
+    event("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+    assert(not b2.shown and b2.parent==UIParent and not b2.scripts.OnUpdate)
+    step(); wire=enemyWords(); assert(wire[2].bits==0)
+    -- A recycled plate frame now belongs to nameplate4 and shows only that number.
+    platesByUnit.nameplate2=nil; units.nameplate2=nil
+    units.nameplate4={exists=true, hostile=true, tap=true}; platesByUnit.nameplate4=p2
+    event("NAME_PLATE_UNIT_ADDED", "nameplate4")
+    local b4=badgeOn(p2)
+    assert(b4 and b4~=b2 and b4.label.text=="4" and b4.shown and b4.alpha==.6)
+    -- Death without an event is caught by the 0.25 s fallback ticker.
+    units.nameplate4.dead=true
+    hooks.OnUpdate(nil,.26)
+    assert(not b4.shown)
+    wire=enemyWords(); assert(wire[4].bits==0)
+    -- Combat never reconfigures the secure buttons.
+    event("UPDATE_BINDINGS"); step()
+    print("Enemy nameplate relay passed for secure targeting keys, numbered badges, target highlight, removal and wire encoding.")
+    return
+end
+if barsMode then
+    -- Slot 1 starts an 8 s cooldown in combat, slot 2 is ready, slot 3 still has a charge.
+    perSlot[2]={start=0, duration=0}; perSlot[3]={start=1000, duration=12, charges=1}
+    stanceStart, stanceDuration = 1000, 10
+    combat, guarded, cdStart, cooldown = true, true, 1000, 8
+    now=1002; event("SPELL_UPDATE_COOLDOWN"); step()
+    assert(barsValid())
+    assert(barMode(0)==1 and barMode(1)==1 and barMode(2)==1 and barMode(3)==1)
+    assert(near(fill(0), .75) and fill(1)==0 and near(fill(3), .8))
+    assert(cells[28]==0 and cells[29]==0)
+    local file=arg[1] and assert(io.open(arg[1],"w"))
+    local function frameLine(fills)
+        dump(file); file:write("\n"); file:write(table.concat(fills, ",")); file:write("\n")
+    end
+    if file then frameLine({math.floor(fill(0)*4095+.5), 0, math.floor(fill(2)*4095+.5), math.floor(fill(3)*4095+.5)}) end
+    -- Without StatusBar timers secret cooldowns fall back to the Cooldown swipe dial.
+    noTimer=true; now=1004; event("SPELL_UPDATE_COOLDOWN"); step()
+    assert(barsValid() and barMode(0)==3 and near(dialFill(0), .5) and barMode(3)==3 and near(dialFill(3), .6))
+    if file then frameLine({math.floor(dialFill(0)*4095+.5), 0, math.floor(dialFill(2)*4095+.5), math.floor(dialFill(3)*4095+.5)}) end
+    -- Readable numbers drive the strip directly and are flagged as authoritative.
+    combat, guarded = false, false; event("PLAYER_REGEN_ENABLED"); step()
+    assert(barsValid() and barMode(0)==2+8 and near(fill(0), .5) and barMode(2)==2+4+8)
+    if file then file:close() end
+    print("Cooldown bar relay passed for timer strips, swipe dials, readable fallback and charge suppression.")
+    return
+end
 step(); assert(events.ACTIONBAR_PAGE_CHANGED and events.UPDATE_BINDINGS)
 if stanceMode then
     assert(events.UPDATE_SHAPESHIFT_FORM and events.UPDATE_SHAPESHIFT_FORMS)
@@ -129,12 +400,18 @@ if stanceMode then
     assert(cells[24]==97+4*128 and cells[25]>0 and cells[28]==20)
     assert(cells[31]==98 and cells[32]>0 and cells[35]==0)
     assert(cells[38]==106 and cells[39]==0)
+    assert(barsValid() and barMode(0)==1+8 and near(fill(0), 2/3))
     clicks.WFP_ActionPreviewButton97(); assert(visible and shownStance==1 and not shownSlot)
     clicks.WFP_ActionPreviewButton0(); assert(not visible)
-    if arg[1] then local file=assert(io.open(arg[1],'w')); file:write(table.concat(cells,',')); file:close() end
+    if arg[1] then local file=assert(io.open(arg[1],'w')); dump(file, 23+7*#selected+2); file:close() end
+    -- In combat the stance cooldown is secret: the strip keeps counting, numbers do not lie.
+    combat, guarded = true, true; stanceStart, stanceDuration = 1000, 6
+    now=1003; event("UPDATE_SHAPESHIFT_COOLDOWN"); step()
+    assert(cells[28]==0 and barMode(0)==1 and near(fill(0), .5))
+    combat, guarded = false, false; now=1000; stanceStart, stanceDuration = 999, 3
     forms=0; event("UPDATE_SHAPESHIFT_FORMS"); step()
-    assert(cells[24]==97 and cells[25]==0)
-    print("Stance relay checks passed for active state, cooldown, empty slots, native tooltip and both info formats.")
+    assert(cells[24]==97 and cells[25]==0 and barMode(0)==0)
+    print("Stance relay checks passed for active state, cooldown, combat strip, empty slots, native tooltip and both info formats.")
     return
 end
 for _,slot in ipairs({1,61,49,25,37,145,157,169,180}) do assert(touched[slot],slot) end
@@ -145,12 +422,27 @@ assert(aliases["CTRL-SHIFT-K"]=="CLICK WFP_ActionPreviewButton1:LeftButton")
 clicks.WFP_ActionPreviewButton1(); assert(visible and shownSlot==1)
 clicks.WFP_ActionPreviewButton0(); assert(not visible)
 assert(cells[24]==1 and cells[25]==27 and cells[28]==200 and cells[29]==4095)
-if arg and arg[1] then local file=assert(io.open(arg[1],'w')); file:write(table.concat(cells,',')); file:close() end
-combat=true; guarded=true; now=1003; event('UPDATE_BINDINGS'); step(); assert(cells[28]==170)
+assert(barsValid() and barMode(0)==1+8 and near(fill(0), 1))
+if arg and arg[1] then local file=assert(io.open(arg[1],'w')); dump(file, 23+7*#selected+2); file:close() end
+-- Combat: numbers turn secret. The strip keeps the true progress and the stale cache is not sent.
+combat=true; guarded=true; now=1003; event('UPDATE_BINDINGS'); step()
+assert(cells[28]==0 and barMode(0)==1 and near(fill(0), .85))
+-- A cooldown (or GCD) started in combat appears at once and keeps decaying.
+cdStart, cooldown = 1003, 8; event('ACTIONBAR_UPDATE_COOLDOWN'); step()
+assert(cells[28]==0 and near(fill(0), 1))
+now=1007; step(); assert(near(fill(0), .5))
+-- A reset in combat empties the strip instead of counting down cached data.
+cooldown=0; event('SPELL_UPDATE_COOLDOWN'); step(); assert(cells[28]==0 and fill(0)==0)
+-- Clients without secret-capable widgets keep the old out-of-combat cache.
+noTimer, brokenCooldown = true, true; cdStart, cooldown, now = 1000, 20, 1003
+combat=false; guarded=false; event('PLAYER_REGEN_ENABLED'); step(); assert(cells[28]==170)
+combat=true; guarded=true; event("UPDATE_BINDINGS"); step(); assert(cells[28]==170 and barMode(0)==0)
 ActionButton1.action=73; touched={}; event('UPDATE_BONUS_ACTIONBAR'); step(); assert(touched[73] and not touched[1]); assert(cells[28]==0)
 clicks.WFP_ActionPreviewButton1(); assert(visible and shownSlot==73)
 clicks.WFP_ActionPreviewButton0(); assert(not visible)
+noTimer, brokenCooldown = false, false
 combat=false; guarded=false; event('PLAYER_REGEN_ENABLED'); step(); assert(cells[28]==170)
 charges=1; step(); assert(cells[28]==0 and cells[29]==0)
+assert(barMode(0)==1+4+8)
 charges=0; rate=2; step(); assert(cells[28]==70)
-print('Relay checks passed for all eight bars, paging, existing and occupied keys, combat restrictions, charges and rate.')
+print('Relay checks passed for all eight bars, paging, keys, combat strips, in-combat starts and resets, charges and rate.')

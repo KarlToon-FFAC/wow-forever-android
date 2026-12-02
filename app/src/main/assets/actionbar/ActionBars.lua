@@ -2,6 +2,10 @@
 -- The launcher supplies a sorted list of logical slots (1..96, then 97..106 for stances) in Slots.lua.
 local _, ns = ...
 local slots = ns.slots or {}
+-- ns.enemy = {count=N, dirs={[k]=degrees}} maps radial menu slots onto nameplate1..N.
+local enemyConfig = type(ns.enemy)=="table" and ns.enemy or {}
+local enemyCount = math.max(0, math.min(12, math.floor(tonumber(enemyConfig.count) or 0)))
+local enemyDirs = type(enemyConfig.dirs)=="table" and enemyConfig.dirs or {}
 local f = CreateFrame("Frame", nil, UIParent)
 local owner = CreateFrame("Frame")
 local bases = {"ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button"}
@@ -77,9 +81,22 @@ local function previewButton(id)
     previewButtons[id] = name
     return name
 end
+-- Fixed secure targeting buttons. The conditions keep a missing, friendly or
+-- dead nameplate unit from clearing the current target.
+local npButtons, npTokens = {}, {}
+local function npButton(k)
+    if npButtons[k] then return npButtons[k] end
+    local name = "WFP_NP"..k
+    local button = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+    button:RegisterForClicks("AnyUp", "AnyDown")
+    button:SetAttribute("type", "macro")
+    button:SetAttribute("macrotext", "/target [@nameplate"..k..",exists,harm,nodead] nameplate"..k)
+    npButtons[k] = name
+    return name
+end
 local bindingDirty, applying = true, false
 local function bind()
-    if #slots == 0 then bindingDirty=false; return end
+    if #slots == 0 and enemyCount == 0 then bindingDirty=false; return end
     if InCombatLockdown() then return end
     applying = true
     ClearOverrideBindings(owner)
@@ -119,8 +136,7 @@ local function bind()
         end
     end
     local candidate = 1
-    local function bindPreview(id)
-        local name = previewButton(id)
+    local function bindClick(name)
         while candidate <= #candidates do
             local token = candidates[candidate]
             candidate = candidate + 1
@@ -131,10 +147,13 @@ local function bind()
             end
         end
     end
-    hideToken = bindPreview(0)
-    previewTokens = {}
+    -- Targeting keys outrank tooltip previews when a full layout exhausts the chords.
+    npTokens = {}
+    for k=1,enemyCount do npTokens[k] = bindClick(npButton(k)) end
+    hideToken, previewTokens = nil, {}
+    if #slots > 0 then hideToken = bindClick(previewButton(0)) end
     if hideToken then
-        for _,id in ipairs(slots) do previewTokens[id] = bindPreview(id) end
+        for _,id in ipairs(slots) do previewTokens[id] = bindClick(previewButton(id)) end
     end
     applying, bindingDirty = false, false
 end
@@ -142,8 +161,15 @@ end
 -- swatches compensate for gamma; the checksum rejects partially presented frames.
 local cols, count = 64, 23 + 7*#slots + 2
 local maxNameBytes = 128 -- Full UTF-8 first name, separator and surname.
-local capacity = count + 5 + maxNameBytes + 128 + 96
-local rows = math.ceil(capacity/cols)
+-- Fixed offsets keep every trailer addressable from the action-bar header alone:
+-- identity, then 41 enemy cells (4 header words, 12 x 3 slot words, checksum),
+-- then the cooldown-bar header, then one 64x2 progress strip per slot.
+local enemyStart = count + 5 + maxNameBytes + 128 + 96
+local barStart = enemyStart + 41
+local barEnd = barStart + 3 + #slots
+local stripRow = math.floor(barEnd/cols) + 1
+local dialRow = stripRow + math.ceil(#slots/4)
+local rows = #slots > 0 and dialRow or math.ceil(barStart/cols)
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
 local function scale()
@@ -177,8 +203,81 @@ local function encodeCooldown(left,total)
     local fraction=total>0 and math.min(4095,math.floor(left/total*4095+.5)) or 0
     return timeCode,fraction
 end
-local function sampleStance(index,now)
-    if not GetNumShapeshiftForms or index > GetNumShapeshiftForms() then return 0,0,0,0,false end
+-- Combat cooldowns are secret values. Widgets still accept them, so each slot
+-- drives a white-on-black progress strip that Android measures in pixels. Lua
+-- cannot read these pixels back, which keeps them outside every checksum.
+-- Modes: 1 StatusBar timer, 2 readable numbers, 3 Cooldown swipe in a 16x16 dial.
+local white8 = "Interface\\Buttons\\WHITE8X8"
+local interpolation = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate or 0
+local remainingTime = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime or 1
+local strips, dials, barModes = {}, {}, {}
+local barsDirty, barsDue = true, 0
+local function given(v) return not public(v) or v ~= nil end
+local function strip(i)
+    if strips[i] then return strips[i] end
+    local x, y = (i%4)*64, -(stripRow + math.floor(i/4))*2
+    local back = f:CreateTexture(nil, "OVERLAY")
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(64, 2); back:SetColorTexture(0, 0, 0, 1)
+    local bar = CreateFrame("StatusBar", nil, f)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+2, y); bar:SetSize(60, 2)
+    bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0); bar:EnableMouse(false)
+    strips[i] = bar
+    return bar
+end
+local function dial(i)
+    if dials[i] then return dials[i] end
+    local x, y = (i%16)*16, -(dialRow + math.floor(i/16)*8)*2
+    local back = f:CreateTexture(nil, "OVERLAY")
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(16, 16); back:SetColorTexture(0, 0, 0, 1)
+    local cd = CreateFrame("Cooldown", nil, f)
+    cd:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); cd:SetSize(16, 16); cd:EnableMouse(false)
+    if cd.SetSwipeTexture then cd:SetSwipeTexture(white8) end
+    if cd.SetSwipeColor then cd:SetSwipeColor(1, 1, 1, 1) end
+    if cd.SetDrawEdge then cd:SetDrawEdge(false) end
+    if cd.SetDrawBling then cd:SetDrawBling(false) end
+    if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(true) end
+    if cd.SetReverse then cd:SetReverse(false) end
+    dials[i] = cd
+    return cd
+end
+local function driveBar(i, getDuration, arg, start, duration, rate, readable, left, total)
+    local d, hasDuration
+    if getDuration then
+        local ok, value = pcall(getDuration, arg)
+        if ok then d, hasDuration = value, given(value) end
+        if ok and not hasDuration and C_DurationUtil and C_DurationUtil.CreateDuration then
+            ok, value = pcall(C_DurationUtil.CreateDuration)
+            if ok and given(value) then d, hasDuration = value, true end
+        end
+    end
+    local bar = strip(i)
+    if hasDuration and bar.SetTimerDuration and pcall(bar.SetTimerDuration, bar, d, interpolation, remainingTime) then return 1 end
+    if readable then
+        bar:SetMinMaxValues(0, 1); bar:SetValue(total>0 and math.min(1, left/total) or 0)
+        return 2
+    end
+    if hasDuration or (given(start) and given(duration)) then
+        local cd = dial(i)
+        if hasDuration and cd.SetCooldownFromDurationObject and pcall(cd.SetCooldownFromDurationObject, cd, d) then return 3 end
+        if given(start) and given(duration) and pcall(cd.SetCooldown, cd, start, duration, rate) then return 3 end
+    end
+    return 0
+end
+-- Bit 2 marks charges that are still available, bit 3 marks readable numbers.
+local function refreshBar(i, getDuration, arg, start, duration, rate, readable, left, total, suppressed)
+    local mode = barModes[i] and barModes[i] % 4
+    if barsDirty or mode == nil or mode == 2 then
+        mode = driveBar(i, getDuration, arg, start, duration, rate, readable, left, total)
+    end
+    barModes[i] = mode + (suppressed and 4 or 0) + (readable and 8 or 0)
+    return mode
+end
+local function stanceDuration(spell)
+    return C_Spell.GetSpellCooldownDuration(spell)
+end
+local function sampleStance(index,now,i)
+    if not GetNumShapeshiftForms or index > GetNumShapeshiftForms() then barModes[i]=0; return 0,0,0,0,false end
     local tex,second,third,fourth,fifth=GetShapeshiftFormInfo(index)
     local active,castable,spell
     if type(second)=="string" then active,castable,spell=third,fourth,fifth
@@ -192,18 +291,22 @@ local function sampleStance(index,now)
     if public(active) and (active==true or active==1) then flags=4 end
     if public(castable) and (castable==false or castable==0) then flags=flags+1 end
     local left,total=0,0
-    if GetShapeshiftFormCooldown then
-        local start,duration,enabled,rate=GetShapeshiftFormCooldown(index)
-        if public(start) and public(duration) and public(enabled) and public(rate) and
-                type(start)=="number" and type(duration)=="number" and duration>0 and enabled~=false and enabled~=0 then
-            total=duration / (type(rate)=="number" and rate>0 and rate or 1)
-            left=math.max(0,start+total-now)
-        end
+    local start,duration,enabled,rate
+    if GetShapeshiftFormCooldown then start,duration,enabled,rate=GetShapeshiftFormCooldown(index) end
+    local readable=GetShapeshiftFormCooldown~=nil and public(start) and public(duration) and public(enabled) and public(rate)
+    if readable and type(start)=="number" and type(duration)=="number" and duration>0 and enabled~=false and enabled~=0 then
+        total=duration / (type(rate)=="number" and rate>0 and rate or 1)
+        left=math.max(0,start+total-now)
     end
+    local getDuration = C_Spell and C_Spell.GetSpellCooldownDuration and public(spell) and type(spell)=="number" and stanceDuration
+    refreshBar(i, getDuration, spell, start, duration, rate, readable, left, total, false)
     local time,frac=encodeCooldown(left,total)
     return tex%16777216,time,frac,flags,true
 end
-local function sample(id,now)
+local function actionDuration(slot)
+    return C_ActionBar.GetActionCooldownDuration(slot)
+end
+local function sample(id,now,i)
     local slot = action(id)
     local getTexture = (C_ActionBar and C_ActionBar.GetActionTexture) or GetActionTexture
     local tex = getTexture and getTexture(slot)
@@ -214,15 +317,12 @@ local function sample(id,now)
         if cd then start,duration,enabled,rate=cd.startTime,cd.duration,cd.isEnabled,cd.modRate end
     elseif GetActionCooldown then start,duration,enabled,rate=GetActionCooldown(slot) end
     local left,total=0,0
-    if not (public(start) and public(duration) and public(enabled) and public(rate)) then
-        if tex~=0 and tex==lastIcon[slot] and lastEnd[slot] then
-            total=lastDuration[slot]; left=math.max(0,lastEnd[slot]-now)
-        end
-    elseif type(start)=="number" and type(duration)=="number" and duration>0 and enabled~=false and enabled~=0 then
+    local readable = public(start) and public(duration) and public(enabled) and public(rate)
+    if readable and type(start)=="number" and type(duration)=="number" and duration>0 and enabled~=false and enabled~=0 then
         total=duration / (type(rate)=="number" and rate>0 and rate or 1)
         left=math.max(0, start+total-now)
         lastEnd[slot],lastDuration[slot],lastIcon[slot]=start+total,total,tex
-    else
+    elseif readable then
         lastEnd[slot],lastDuration[slot],lastIcon[slot]=nil,nil,nil
     end
     local charges, maximum
@@ -230,7 +330,14 @@ local function sample(id,now)
         local info=C_ActionBar.GetActionCharges(slot)
         if info then charges,maximum=info.currentCharges,info.maxCharges end
     elseif GetActionCharges then charges,maximum=GetActionCharges(slot) end
-    if public(charges) and public(maximum) and type(charges)=="number" and type(maximum)=="number" and maximum>1 and charges>0 then left=0 end
+    local suppressed = public(charges) and public(maximum) and type(charges)=="number" and type(maximum)=="number" and maximum>1 and charges>0
+    local getDuration = C_ActionBar and C_ActionBar.GetActionCooldownDuration and actionDuration
+    local mode = refreshBar(i, getDuration, slot, start, duration, rate, readable, left, total, suppressed)
+    -- The pixel bar supersedes the cache, which cannot see combat starts or resets.
+    if not readable and mode == 0 and tex~=0 and tex==lastIcon[slot] and lastEnd[slot] then
+        total=lastDuration[slot]; left=math.max(0,lastEnd[slot]-now)
+    end
+    if suppressed then left=0 end
     local timeCode,fraction = encodeCooldown(left,total)
     return tex%16777216,timeCode,fraction,slot
 end
@@ -316,6 +423,146 @@ local function publishIdentity(now)
         for i=pos+1,oldEnd do cells[i]:Hide(); previous[i]=nil end
     end
 end
+-- Enemy nameplates. nameplate1..N map directly onto radial slots 1..N. Only
+-- readable answers count; secret or failing calls are treated as "no".
+-- Badge colours are shared with EnemyBadge.kt so each number matches its wedge.
+local enemyColors = {0xFFD60A, 0x22D3EE, 0xFB923C, 0x4ADE80, 0xF472B6, 0x3B82F6,
+    0xF8FAFC, 0xA78BFA, 0xA3E635, 0x2DD4BF, 0xF87171, 0xD97706}
+local classCodes = {normal=0, elite=1, rare=2, rareelite=3, worldboss=4, trivial=5, minus=5}
+local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local badges, plates, enemies = {}, {}, {}
+local enemyElapsed, enemyDirty = 0, true
+local function readable(fn, ...)
+    if not fn then return nil end
+    local ok, v = pcall(fn, ...)
+    if ok and public(v) then return v end
+end
+local function nameplateIndex(unit)
+    if type(unit) ~= "string" or not public(unit) then return end
+    local k = tonumber(unit:match("^nameplate(%d+)$"))
+    if k and k >= 1 and k <= enemyCount then return k end
+end
+local function disc(parent, layer, sublevel, size, hex)
+    local t = parent:CreateTexture(nil, layer, nil, sublevel)
+    t:SetTexture(circle); t:SetPoint("CENTER"); t:SetSize(size, size)
+    t:SetVertexColor(math.floor(hex/65536)/255, math.floor(hex/256)%256/255, hex%256/255, 1)
+    return t
+end
+-- Nameplates must not run AnimationGroups; the target glow pulses from OnUpdate.
+local function pulse(badge, dt)
+    badge.phase = (badge.phase + dt) % 1.2
+    badge.glow:SetAlpha(.45 + .55*math.abs(math.sin(badge.phase*math.pi/1.2)))
+end
+local function badge(k)
+    if badges[k] then return badges[k] end
+    local b = CreateFrame("Frame", nil, UIParent)
+    b:EnableMouse(false)
+    if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end
+    if b.SetMouseMotionEnabled then b:SetMouseMotionEnabled(false) end
+    if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
+    b:SetSize(34, 34)
+    b.glow = disc(b, "BACKGROUND", 0, 48, 0xFFD21A)
+    b.ring = disc(b, "BORDER", 0, 30, 0x000000)
+    b.fill = disc(b, "ARTWORK", 0, 24, enemyColors[k])
+    -- A rim pip points the way to flick on the wheel for this number.
+    local dir = tonumber(enemyDirs[k])
+    if dir then
+        local x, y = math.sin(math.rad(dir))*13, math.cos(math.rad(dir))*13
+        b.pipBack = disc(b, "ARTWORK", 2, 10, 0x000000); b.pipBack:SetPoint("CENTER", b, "CENTER", x, y)
+        b.pip = disc(b, "ARTWORK", 3, 6, 0xFFFFFF); b.pip:SetPoint("CENTER", b, "CENTER", x, y)
+    end
+    b.label = b:CreateFontString(nil, "OVERLAY")
+    b.label:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", k > 9 and 13 or 16, "THICKOUTLINE")
+    b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+    b.label:SetTextColor(1, 1, 1, 1)
+    b.label:SetText(tostring(k))
+    b.phase = 0
+    b.glow:Hide()
+    b:Hide()
+    badges[k] = b
+    return b
+end
+local function style(b, state)
+    if b.target ~= state.target then
+        b.target = state.target
+        local ring, fill = state.target and 35 or 30, state.target and 28 or 24
+        b.ring:SetSize(ring, ring); b.fill:SetSize(fill, fill)
+        if state.target then
+            b.ring:SetVertexColor(1, .82, .1, 1); b.glow:Show(); b:SetScript("OnUpdate", pulse)
+        else
+            b.ring:SetVertexColor(0, 0, 0, 1); b.glow:Hide(); b:SetScript("OnUpdate", nil)
+        end
+    end
+    b:SetAlpha(state.tap and .6 or 1)
+end
+-- The client still returns the old plate during NAME_PLATE_UNIT_REMOVED, so the
+-- badge is detached immediately instead of being looked up again.
+local function unmount(k)
+    local b = badges[k]
+    if b then
+        b:Hide(); b:SetScript("OnUpdate", nil); b.target = nil
+        b:ClearAllPoints(); pcall(b.SetParent, b, UIParent)
+    end
+    plates[k] = nil
+end
+local function detach(k) unmount(k); enemies[k] = nil end
+local function mount(k, unit)
+    if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return false end
+    local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+    if not ok or not public(plate) or type(plate) ~= "table" then return false end
+    local b = badge(k)
+    if plates[k] ~= plate then
+        for j, other in pairs(plates) do if j ~= k and other == plate then unmount(j) end end
+        if not pcall(b.SetParent, b, plate) then return false end
+        b:ClearAllPoints(); b:SetPoint("BOTTOM", plate, "TOP", 0, 2)
+        local level = readable(plate.GetFrameLevel, plate)
+        b:SetFrameLevel(math.min(9000, (type(level)=="number" and level or 0) + 20))
+        if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
+        plates[k] = plate
+    end
+    b:Show()
+    return true
+end
+local function updateEnemy(k)
+    local unit = "nameplate"..k
+    if not readable(UnitExists, unit) or not readable(UnitCanAttack, "player", unit) or readable(UnitIsDead, unit) then
+        detach(k); return
+    end
+    local state = enemies[k] or {}
+    state.target = readable(UnitIsUnit, unit, "target") == true
+    state.class = classCodes[readable(UnitClassification, unit) or ""] or 0
+    state.tap = readable(UnitIsTapDenied, unit) == true
+    state.combat = readable(UnitAffectingCombat, unit) == true
+    enemies[k] = state
+    if mount(k, unit) then style(badges[k], state) else unmount(k) end
+end
+-- Enemy trailer: magic, version, flags (1 combat, 2 has target), count, then per
+-- slot its number, state bits (1 exists, 2 target, 4 tap denied, 8 in combat,
+-- 16*classification) and key token.
+local function publishEnemies()
+    local pos,sum=enemyStart,0
+    local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
+    local flags=0
+    if InCombatLockdown() or readable(UnitAffectingCombat, "player") then flags=1 end
+    if readable(UnitExists, "target") then flags=flags+2 end
+    emit(0xE4A); emit(1); emit(flags); emit(enemyCount)
+    for k=1,enemyCount do
+        local state=enemies[k]
+        local bits=0
+        if state then bits=1+(state.target and 2 or 0)+(state.tap and 4 or 0)+(state.combat and 8 or 0)+state.class*16 end
+        emit(k); emit(bits); emit(npTokens[k] or 0)
+    end
+    put(pos,sum)
+end
+-- Cooldown-bar header: magic, the action frame's beat, slot count, one mode word
+-- per slot in action-frame order, checksum. The strips themselves follow below it.
+local function publishBars(beat)
+    local pos,sum=barStart,0
+    local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
+    emit(0xB4C); emit(beat); emit(#slots)
+    for i=0,#slots-1 do emit(barModes[i] or 0) end
+    put(pos,sum)
+end
 local beat, elapsed, dirty=0,0,true
 local function publish()
     beat=(beat+1)%4096
@@ -323,35 +570,59 @@ local function publish()
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
     emit(beat); emit(128 + #slots); emit(hideToken or 0)
     local now=GetTime()
-    for _,id in ipairs(slots) do
+    if now >= barsDue then barsDirty, barsDue = true, now + .5 end
+    for index,id in ipairs(slots) do
+        local i=index-1
         local ok,icon,time,frac,flags,valid,slot
         if id > 96 then
-            ok,icon,time,frac,flags,valid=pcall(sampleStance,id-96,now)
+            ok,icon,time,frac,flags,valid=pcall(sampleStance,id-96,now,i)
         else
-            ok,icon,time,frac,slot=pcall(sample,id,now)
+            ok,icon,time,frac,slot=pcall(sample,id,now,i)
             flags,valid=0,true
             if ok then
                 local known,value=pcall(availability,slot)
                 if known then flags=value end
             end
         end
-        if not ok then icon,time,frac,flags=0,0,0,0 end
+        if not ok then icon,time,frac,flags=0,0,0,0; barModes[i]=0 end
         emit(id + flags*128); emit(valid and tokens[id] or 0); emit(math.floor(icon/4096)); emit(icon%4096); emit(time); emit(frac); emit(previewTokens[id] or 0)
     end
     put(pos,sum); put(pos+1,0x0FF)
+    barsDirty=false
+    if #slots>0 then publishBars(beat) end
+    if enemyCount>0 then publishEnemies() end
 end
-f:SetScript("OnEvent", function(_, event)
+f:SetScript("OnEvent", function(_, event, unit)
+    if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED" then
+        local k=nameplateIndex(unit)
+        if k and event=="NAME_PLATE_UNIT_REMOVED" then detach(k) elseif k then pcall(updateEnemy,k) end
+        dirty=true
+        return
+    end
+    if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty=true,true; return end
     if applying then return end
     if event=="PLAYER_ENTERING_WORLD" then inWorld=true; nextIdentity=0 end
     if event=="PLAYER_LEAVING_WORLD" then inWorld=false; nextIdentity=0; publishIdentity(GetTime()) end
     if event=="PLAYER_LOGIN" or event=="UPDATE_BINDINGS" or event=="PLAYER_REGEN_ENABLED" then bindingDirty=true end
     if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then scale() end
-    dirty=true
+    barsDirty,enemyDirty,dirty=true,true,true
 end)
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+if enemyCount > 0 then
+    for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_TARGET_CHANGED","PLAYER_REGEN_DISABLED"}) do pcall(f.RegisterEvent,f,event) end
+end
 f:SetScript("OnUpdate",function(_,dt)
     elapsed=elapsed+dt
-    if #slots==0 and elapsed<.75 then return end
+    -- Low-frequency fallback for recycled plates and deaths without events.
+    if enemyCount>0 then
+        enemyElapsed=enemyElapsed+dt
+        if enemyDirty or enemyElapsed>=.25 then
+            enemyElapsed,enemyDirty=0,false
+            for k=1,enemyCount do pcall(updateEnemy,k) end
+            dirty=true
+        end
+    end
+    if #slots==0 and enemyCount==0 and elapsed<.75 then return end
     if elapsed<.10 and not (dirty and elapsed>=.033) then return end
     elapsed,dirty=0,false
     if bindingDirty and not InCombatLockdown() then
