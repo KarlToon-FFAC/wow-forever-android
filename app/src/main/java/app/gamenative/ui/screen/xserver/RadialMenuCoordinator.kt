@@ -111,7 +111,10 @@ class RadialMenuCoordinator(
     // nameplateN cannot be targeted directly. The two enemy targeting modes are fully separate: Click
     // mode only clicks the number's health-bar marker (a miss ends quietly, never pressing Tab), and Tab
     // mode only cycles "target nearest enemy" without scanning or clicking.
-    private val enemySeeker = app.gamenative.actionbar.EnemySeeker(press = { combo -> dispatchBinding(combo) })
+    // Tab presses are short (PRESS_MS) so the next hop can follow as soon as the last one landed.
+    private val enemySeeker = app.gamenative.actionbar.EnemySeeker(press = { combo ->
+        dispatchBinding(combo, app.gamenative.actionbar.EnemySeeker.PRESS_MS)
+    })
     private val enemySeekStep = object : Runnable {
         override fun run() {
             val delay = enemySeeker.step(android.os.SystemClock.uptimeMillis()) ?: return
@@ -590,7 +593,7 @@ class RadialMenuCoordinator(
         return PointF(clampAxis(point.x, width), clampAxis(point.y, height))
     }
 
-    private fun dispatchBinding(bindingCombo: BindingCombo) {
+    private fun dispatchBinding(bindingCombo: BindingCombo, holdMs: Long = BINDING_PRESS_MS) {
         if (bindingCombo.isEmpty || Binding.OPEN_RADIAL_MENU in bindingCombo.bindings) return
         cancelBindingDispatches()
 
@@ -609,7 +612,7 @@ class RadialMenuCoordinator(
             bindingCombo.bindings.asReversed().forEach { binding ->
                 releaseDispatchedBinding(binding)
             }
-        }, BINDING_PRESS_MS)
+        }, holdMs)
     }
 
     private fun dispatchBindingSequence(bindingCombo: BindingCombo) {

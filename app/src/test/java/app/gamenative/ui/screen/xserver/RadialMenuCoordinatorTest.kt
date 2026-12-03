@@ -123,10 +123,13 @@ class RadialMenuCoordinatorTest {
         verify(controls).handleInputEvent(Binding.KEY_CTRL_L, true, 0f)
         verify(controls).handleInputEvent(Binding.KEY_SHIFT_L, true, 0f)
         verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
-        idle(150); publish(1, setOf(1, 2)); idle(200)   // landed on #1: press again
+        // Every presented frame is decoded while the seek runs, and only until it ends.
+        assertTrue(sync.seeking && sync.fast)
+        idle(100); publish(1, setOf(1, 2)); idle(100)   // landed on #1: press again
         verify(controls, org.mockito.kotlin.times(2)).handleInputEvent(Binding.KEY_K, true, 0f)
-        idle(150); publish(2, setOf(1, 2)); idle(400)   // #2 is the target: stop
+        publish(2, setOf(1, 2)); idle(400)   // #2 is the target: stop
         verify(controls, org.mockito.kotlin.times(2)).handleInputEvent(Binding.KEY_K, true, 0f)
+        assertFalse(sync.seeking)
         sync.reset()
     }
 
@@ -163,9 +166,9 @@ class RadialMenuCoordinatorTest {
         assertEquals(listOf(2, 5), radialSelectionSlots(profile.getRadialMenu("near")!!, sync.nearby()).map { it.enemyIndex })
         flick("near", 540f, 416f)
         verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
-        idle(150); publish(2, setOf(2, 5)); idle(200)
+        idle(100); publish(2, setOf(2, 5)); idle(100)
         verify(controls, org.mockito.kotlin.times(2)).handleInputEvent(Binding.KEY_K, true, 0f)
-        idle(150); publish(5, setOf(2, 5)); idle(400)
+        publish(5, setOf(2, 5)); idle(400)
         verify(controls, org.mockito.kotlin.times(2)).handleInputEvent(Binding.KEY_K, true, 0f)
         verify(controls, never()).handleInputEvent(Binding.KEY_9, true, 0f)
         sync.reset()

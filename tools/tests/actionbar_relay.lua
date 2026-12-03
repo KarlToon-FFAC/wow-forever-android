@@ -543,9 +543,10 @@ if enemyMode then
     end
     local function enemyWords()
         local s=L.enemyStart
-        assert(cell(s)==0xE4A and cell(s+1)==3 and cell(s+3)==12)
+        assert(cell(s)==0xE4A and cell(s+1)==4 and cell(s+3)%16==12)
         assert(cell(s+4+36)==checksum(s, s+3+36), "enemy checksum")
-        local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048}
+        local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048,
+            targetSeq=math.floor(cell(s+3)/16)}
         for k=1,12 do
             local base=s+4+(k-1)*3
             local hover=cell(base+2)
@@ -727,6 +728,24 @@ if enemyMode then
     wire=enemyWords(); assert(wire[1].hover==0 and wire[2].hover==0 and not wire.targetHover)
     secretHover=false; mouseover=nil; hooks.OnUpdate(nil,.001)
     wire=enemyWords(); assert(wire[1].hover==1 and wire[2].hover==1 and not wire.targetHover)
+    -- A target change is published on the very next frame too, and steps the target sequence even
+    -- when the target moves between units without a number (Tab must see every hop at once).
+    local seq=wire.targetSeq
+    target=nil; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+1)%256 and wire.flags==1 and wire[1].bits==1+8+16, "target change published at once")
+    units.nameplate40={exists=true, hostile=false, reaction=5, friend=true}
+    target="nameplate40"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+2)%256 and wire.flags==3, "unnumbered target still steps the sequence")
+    units.nameplate41={exists=true, hostile=false, reaction=5, friend=true}
+    target="nameplate41"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+3)%256 and wire.flags==3, "unnumbered to unnumbered hop is visible")
+    for k=1,12 do assert(math.floor(wire[k].bits/2)%2==0) end
+    units.nameplate40, units.nameplate41 = nil, nil
+    target="nameplate2"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+4)%256 and wire[1].bits==1+2+8+16)
+    -- The sequence wraps within its eight bits.
+    for _=1,300 do event("PLAYER_TARGET_CHANGED") end; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+304)%256 and wire.targetSeq<256)
     -- No change: the 33 ms throttle still holds.
     local before=cell(20); hooks.OnUpdate(nil,.001); assert(cell(20)==before, "no publish without a change")
     -- Numbers are sticky: the ticker never renumbers live units.
@@ -857,7 +876,7 @@ if enemyFull then
     end
     assert(cycle, "cycle key bound")
     local s=L.enemyStart
-    assert(cell(s)==0xE4A and cell(s+1)==3 and math.floor((cell(s+2)%2048)/4)>0)
+    assert(cell(s)==0xE4A and cell(s+1)==4 and math.floor((cell(s+2)%2048)/4)>0)
     -- Stances beyond the two known forms report no key by design.
     for index=1,98 do assert(cell(23+(index-1)*7+1)>0, index) end
     print("Full layout binds all 106 actions plus the target-nearest-enemy key without collisions.")

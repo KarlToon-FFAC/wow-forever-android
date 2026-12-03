@@ -776,8 +776,11 @@ local function readHover()
     return changed
 end
 -- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token, 2048 the
--- target is under the cursor), count, then per number its value, state bits (1 exists, 2 target,
--- 4 tap denied, 8 in combat, 16*classification) and its hover word (see readHover).
+-- target is under the cursor), count + 16*target sequence, then per number its value, state bits
+-- (1 exists, 2 target, 4 tap denied, 8 in combat, 16*classification) and its hover word (see readHover).
+-- The target sequence (0..255) steps on every PLAYER_TARGET_CHANGED, so the phone sees a Tab press
+-- land even when the target moved between two unnumbered units (a thirteenth enemy, an unplated one).
+local targetSeq, targetUrgent = 0, false
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
@@ -788,7 +791,8 @@ local function publishEnemies()
     flags=flags+4*(cycleToken or 0)
     -- Version 3: bit 11 says the current target is under the cursor.
     if hoverTarget then flags=flags+2048 end
-    emit(0xE4A); emit(3); emit(flags); emit(enemyCount)
+    -- Version 4: the count word also carries the target sequence above its low four bits.
+    emit(0xE4A); emit(4); emit(flags); emit(enemyCount + 16*targetSeq)
     for k=1,enemyCount do
         local state, u = enemies[k], unitOf[k]
         local bits = 0
@@ -979,6 +983,8 @@ f:SetScript("OnEvent", function(_, event, unit)
         dirty=true
         return
     end
+    -- A changed target is published on the very next frame (no 33 ms throttle): Tab seeking waits on it.
+    if event=="PLAYER_TARGET_CHANGED" then targetSeq, targetUrgent = (targetSeq+1)%256, true end
     if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty=true,true; return end
     if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then partyDue,dirty=0,true; return end
     -- Health changes refresh the roster at once. Unit events are registered for the party only; a
@@ -1029,8 +1035,8 @@ f:SetScript("OnUpdate",function(_,dt)
         local ok, changed = pcall(readHover)
         hovered = ok and changed
     end
-    if not hovered and elapsed<.10 and not (dirty and elapsed>=.033) then return end
-    elapsed,dirty=0,false
+    if not hovered and not targetUrgent and elapsed<.10 and not (dirty and elapsed>=.033) then return end
+    elapsed,dirty,targetUrgent=0,false,false
     if bindingDirty and not InCombatLockdown() then
         local ok=pcall(bind)
         if not ok then applying,bindingDirty=false,false end
