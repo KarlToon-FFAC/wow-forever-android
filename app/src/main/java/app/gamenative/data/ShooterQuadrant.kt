@@ -7,9 +7,36 @@ enum class QuadrantDrag { POINTER, LEFT_DRAG, RIGHT_DRAG, MOVEMENT_STICK, RIGHT_
 
 enum class QuadrantMouseHold { NONE, LEFT, RIGHT }
 
+/**
+ * How the quadrant's single tap binding fires. A quadrant owns exactly one tap binding, so single
+ * and double tap are mutually exclusive by construction: choosing one replaces the other.
+ */
+enum class QuadrantTapTrigger { SINGLE, DOUBLE }
+
 data class ShooterQuadrant(val tap: String, val drag: QuadrantDrag, val held: String = "NONE",
-                          val mouseHold: QuadrantMouseHold = QuadrantMouseHold.NONE) {
+                          val mouseHold: QuadrantMouseHold = QuadrantMouseHold.NONE,
+                          val tapTrigger: QuadrantTapTrigger = QuadrantTapTrigger.SINGLE,
+                          val sensitivity: Float = DEFAULT_SENSITIVITY) {
+    /** Effective trigger, or null when no tap action is bound. */
+    val activeTapTrigger: QuadrantTapTrigger? get() = if (tap == "NONE") null else tapTrigger
+    val singleTapBinding: String get() = if (tapTrigger == QuadrantTapTrigger.SINGLE) tap else "NONE"
+    val doubleTapBinding: String get() = if (tapTrigger == QuadrantTapTrigger.DOUBLE) tap else "NONE"
+
+    /** Pointer-style drags move the cursor and honor [sensitivity]. */
+    val usesTouchpadSensitivity: Boolean
+        get() = drag == QuadrantDrag.POINTER || drag == QuadrantDrag.LEFT_DRAG || drag == QuadrantDrag.RIGHT_DRAG
+
+    fun withSingleTap(binding: String) = copy(tap = binding, tapTrigger = QuadrantTapTrigger.SINGLE)
+    fun withDoubleTap(binding: String) = copy(tap = binding, tapTrigger = QuadrantTapTrigger.DOUBLE)
+
     companion object {
+        const val DEFAULT_SENSITIVITY = 1f
+        const val MIN_SENSITIVITY = 0.2f
+        const val MAX_SENSITIVITY = 3f
+
+        fun normalizeSensitivity(value: Float): Float =
+            if (value.isFinite()) value.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY) else DEFAULT_SENSITIVITY
+
         // Coordinate-system order: upper right, upper left, lower left, lower right.
         val defaults = listOf(
             ShooterQuadrant("MOUSE_RIGHT_BUTTON", QuadrantDrag.POINTER, mouseHold = QuadrantMouseHold.RIGHT),
@@ -34,11 +61,15 @@ data class ShooterQuadrant(val tap: String, val drag: QuadrantDrag, val held: St
             }
             ShooterQuadrant(tap,
                 QuadrantDrag.values().firstOrNull { it.name == item.optString("drag") } ?: default.drag,
-                binding("held", default.held), mouseHold)
+                binding("held", default.held), mouseHold,
+                // Older configs only knew single tap.
+                QuadrantTapTrigger.entries.firstOrNull { it.name == item.optString("tapTrigger") } ?: QuadrantTapTrigger.SINGLE,
+                normalizeSensitivity(item.optDouble("sensitivity", DEFAULT_SENSITIVITY.toDouble()).toFloat()))
         }
 
         fun write(values: List<ShooterQuadrant>) = JSONArray().apply {
-            values.forEach { put(JSONObject().put("tap", it.tap).put("drag", it.drag.name).put("held", it.held).put("mouseHold", it.mouseHold.name)) }
+            values.forEach { put(JSONObject().put("tap", it.tap).put("drag", it.drag.name).put("held", it.held).put("mouseHold", it.mouseHold.name)
+                .put("tapTrigger", it.tapTrigger.name).put("sensitivity", normalizeSensitivity(it.sensitivity).toDouble())) }
         }
     }
 }

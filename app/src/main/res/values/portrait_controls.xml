@@ -27,7 +27,7 @@
     <string name="quadrant_ii">Ⅱ · Upper left</string>
     <string name="quadrant_iii">Ⅲ · Lower left</string>
     <string name="quadrant_iv">Ⅳ · Lower right</string>
-    <string name="quadrant_tap">Tap</string>
+    <string name="quadrant_tap">Tap binding</string>
     <string name="quadrant_drag">Drag</string>
     <string name="quadrant_drag_help">The gesture follows the finger past the quadrant boundary.</string>
     <string name="quadrant_pointer">Move mouse pointer</string>
@@ -60,4 +60,20 @@
     <string name="canvas_menu_width">Width</string>
     <string name="canvas_menu_height">Height</string>
     <string name="canvas_opener_size">Opener size</string>
+    <string name="quadrant_tap_trigger">Tap trigger</string>
+    <string name="quadrant_tap_trigger_help">Each quadrant binds one tap action: single tap fires instantly on lift; double tap needs two quick taps (within 300 ms) and ignores a lone tap.</string>
+    <string name="quadrant_tap_single">Single tap (instant)</string>
+    <string name="quadrant_tap_double">Double tap</string>
+    <string name="quadrant_double_tap">Double tap binding</string>
+    <string name="quadrant_touchpad_sensitivity">Touchpad sensitivity · %1$s</string>
+    <string name="quadrant_touchpad_sensitivity_help">Scales cursor movement when dragging in this quadrant. 1.0× keeps the previous speed.</string>
+    <string name="gyro_section_calibration">Calibration</string>
+    <string name="gyro_calibrate">Calibrate / set current pose as center</string>
+    <string name="gyro_calibrate_help">Hold the phone still in your comfortable playing pose, then tap. Tilting left and right is measured from this center, symmetrically. Also removes gyroscope drift.</string>
+    <string name="gyro_calibrating">Hold still…</string>
+    <string name="gyro_calibration_saved">Calibrated: grip angle %1$.0f°, drift %2$.2f°/s</string>
+    <string name="gyro_calibration_none">Not calibrated: the center is taken when gyro starts</string>
+    <string name="gyro_calibration_failed_motion">Calibration failed: the phone moved. Hold it still and try again.</string>
+    <string name="gyro_calibration_failed_sensor">Calibration failed: no sensor data</string>
+    <string name="gyro_calibration_reset">Reset calibration</string>
 </resources>

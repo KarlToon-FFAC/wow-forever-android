@@ -27,7 +27,7 @@
     <string name="quadrant_ii">Ⅱ · 左上</string>
     <string name="quadrant_iii">Ⅲ · 左下</string>
     <string name="quadrant_iv">Ⅳ · 右下</string>
-    <string name="quadrant_tap">单击</string>
+    <string name="quadrant_tap">单击绑定</string>
     <string name="quadrant_drag">拖动</string>
     <string name="quadrant_drag_help">越过起始象限边界后仍继续本次操作。</string>
     <string name="quadrant_pointer">移动鼠标指针</string>
@@ -60,4 +60,20 @@
     <string name="canvas_menu_width">画布宽度</string>
     <string name="canvas_menu_height">画布高度</string>
     <string name="canvas_opener_size">入口大小</string>
+    <string name="quadrant_tap_trigger">点击触发方式</string>
+    <string name="quadrant_tap_trigger_help">每个象限只能绑定一个点击动作：单击抬指立即触发；双击需在 300 毫秒内连点两下，单点一下不触发。</string>
+    <string name="quadrant_tap_single">单击（立即触发）</string>
+    <string name="quadrant_tap_double">双击</string>
+    <string name="quadrant_double_tap">双击绑定</string>
+    <string name="quadrant_touchpad_sensitivity">触摸板灵敏度 · %1$s</string>
+    <string name="quadrant_touchpad_sensitivity_help">在该象限拖动时鼠标移动的速度倍率，1.0× 为原速度。</string>
+    <string name="gyro_section_calibration">校准</string>
+    <string name="gyro_calibrate">校准陀螺仪 / 设为当前零点</string>
+    <string name="gyro_calibrate_help">以舒适的游戏姿势握住手机保持不动后点击。左右倾斜将以此为中心对称计算，同时消除陀螺仪零漂。</string>
+    <string name="gyro_calibrating">请保持不动…</string>
+    <string name="gyro_calibration_saved">已校准：握持角度 %1$.0f°，零漂 %2$.2f°/秒</string>
+    <string name="gyro_calibration_none">未校准：每次启动陀螺仪时以当时姿势为零点</string>
+    <string name="gyro_calibration_failed_motion">校准失败：手机在移动，请保持静止后重试。</string>
+    <string name="gyro_calibration_failed_sensor">校准失败：没有传感器数据</string>
+    <string name="gyro_calibration_reset">重置校准</string>
 </resources>

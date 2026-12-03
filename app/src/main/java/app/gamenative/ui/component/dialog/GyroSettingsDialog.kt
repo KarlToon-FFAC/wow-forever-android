@@ -1,6 +1,7 @@
 package app.gamenative.ui.component.dialog
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -46,8 +47,15 @@ fun GyroSettingsDialog(
     onDismiss: () -> Unit,
     onSave: (GyroSettings) -> Unit,
     onAssignControl: (GyroSettings) -> Unit,
+    /** Starts a still-pose capture; null hides the button (no gyro view). Returns false if it could not start. */
+    calibrate: (((ok: Boolean, moved: Boolean, neutralUp: FloatArray?, bias: FloatArray?) -> Unit) -> Boolean)? = null,
+    /** Persists calibration immediately so it survives closing without saving the other edits. */
+    onCalibrationChanged: (GyroSettings) -> Unit = {},
 ) {
-    var config by remember(gyroSettings) { mutableStateOf(gyroSettings) }
+    // Calibration is saved on its own, so it must not discard the other unsaved edits.
+    var config by remember(gyroSettings.clearCalibration()) { mutableStateOf(gyroSettings) }
+    var calibrating by remember { mutableStateOf(false) }
+    var calibrationError by remember { mutableStateOf<Int?>(null) }
     val target = config.lastTarget
     val stickOutput = target != GyroSettings.MODE_MOUSE
     val tiltActive = stickOutput && config.tiltSteeringEnabled && tiltAvailable
@@ -88,9 +96,11 @@ fun GyroSettingsDialog(
                     actions = {
                         IconButton(
                             onClick = {
-                                config = GyroSettings(
-                                    mode = config.mode,
-                                    lastTarget = config.lastTarget,
+                                config = config.copyCalibrationTo(
+                                    GyroSettings(
+                                        mode = config.mode,
+                                        lastTarget = config.lastTarget,
+                                    ),
                                 )
                             },
                         ) {
@@ -175,6 +185,78 @@ fun GyroSettingsDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 2.dp),
                                 )
+                            }
+                        }
+                    }
+                }
+
+                SettingsDialogSectionHeader(stringResource(R.string.gyro_section_calibration))
+                GestureBlock {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(
+                            text = stringResource(R.string.gyro_calibrate_help),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val status = when {
+                            calibrating -> stringResource(R.string.gyro_calibrating)
+                            calibrationError != null -> stringResource(calibrationError!!)
+                            config.isCalibrated -> stringResource(
+                                R.string.gyro_calibration_saved,
+                                if (config.neutralCalibrated) {
+                                    Math.toDegrees(kotlin.math.acos(config.neutralUpZ.coerceIn(-1f, 1f).toDouble())).toFloat()
+                                } else 0f,
+                                Math.toDegrees(
+                                    kotlin.math.sqrt(
+                                        (config.gyroBiasX * config.gyroBiasX + config.gyroBiasY * config.gyroBiasY +
+                                            config.gyroBiasZ * config.gyroBiasZ).toDouble(),
+                                    ),
+                                ).toFloat(),
+                            )
+                            else -> stringResource(R.string.gyro_calibration_none)
+                        }
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        Row {
+                            TextButton(
+                                enabled = calibrate != null && !calibrating,
+                                onClick = {
+                                    val start = calibrate ?: return@TextButton
+                                    calibrationError = null
+                                    calibrating = true
+                                    val started = start { ok, moved, neutralUp, bias ->
+                                        calibrating = false
+                                        if (ok) {
+                                            val next = config.withCalibration(neutralUp, bias)
+                                            config = next
+                                            onCalibrationChanged(next)
+                                        } else {
+                                            calibrationError = if (moved) {
+                                                R.string.gyro_calibration_failed_motion
+                                            } else {
+                                                R.string.gyro_calibration_failed_sensor
+                                            }
+                                        }
+                                    }
+                                    if (!started) calibrating = false
+                                },
+                            ) {
+                                Text(stringResource(R.string.gyro_calibrate))
+                            }
+                            TextButton(
+                                enabled = config.isCalibrated && !calibrating,
+                                onClick = {
+                                    calibrationError = null
+                                    val next = config.clearCalibration()
+                                    config = next
+                                    onCalibrationChanged(next)
+                                },
+                            ) {
+                                Text(stringResource(R.string.gyro_calibration_reset))
                             }
                         }
                     }
