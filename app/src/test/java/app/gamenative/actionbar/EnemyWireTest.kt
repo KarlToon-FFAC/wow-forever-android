@@ -5,7 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EnemyWireTest {
-    // Emitted by tools/tests/actionbar_relay.lua enemy mode with nameplate2 hostile, elite and targeted.
+    // Emitted by tools/tests/actionbar_relay.lua enemy mode: nameplate2 (hostile, elite, targeted) is #1,
+    // nameplate14, nameplate23 (neutral) and nameplate30 (neutral, restricted UnitCanAttack) are #2..#4.
     private val words = WirePixels.csv("relay-enemy-frame.csv").single()
     private val enemyStart = 24 + 7 + 1 + ActionBarWire.IDENTITY_CELLS
 
@@ -13,16 +14,20 @@ class EnemyWireTest {
         val frame = WirePixels(words, 1).decode()!!
         val enemies = frame.enemies!!
         assertTrue(enemies.inCombat && enemies.hasTarget)
-        assertEquals(4, enemies.slots.size)
-        val second = enemies.slot(2)!!
-        assertTrue(second.exists && second.target && second.inCombat && second.elite && !second.tapDenied)
-        assertEquals(listOf(false, true, false, false), enemies.slots.map { it.exists })
-        val keys = enemies.slots.map { it.key }
+        assertEquals(12, enemies.slots.size)
+        val first = enemies.slot(1)!!
+        assertTrue(first.exists && first.target && first.inCombat && first.elite && !first.tapDenied)
+        assertEquals(List(4) { true } + List(8) { false }, enemies.slots.map { it.exists })
+        assertEquals((1..4).toList(), EnemySync.run { reset(); update(enemies, 0); nearby(1).map { it.index } })
+        EnemySync.reset()
+        val keys = enemies.slots.take(4).map { it.key }
         assertTrue(keys.all { it in 1..511 } && keys.toSet().size == 4)
+        // Free numbers carry no key, so a stale number can never fire a binding.
+        assertTrue(enemies.slots.drop(4).all { it.key == 0 })
         // Targeting keys never collide with the action or tooltip keys of the same frame.
         val action = frame.slots[1]!!
         assertFalse(action.key in keys || action.previewKey in keys || frame.dismissKey in keys)
-        assertNull(enemies.slot(5))
+        assertNull(enemies.slot(13))
     }
 
     @Test fun damagedOrMissingTrailerLeavesActionFrameIntact() {
@@ -42,9 +47,10 @@ class EnemyWireTest {
         val combo = EnemySync.binding(2, 10_100)
         assertFalse(combo.isEmpty)
         assertEquals(ActionBarSync.keyCombo(enemies.slot(2)!!.key), combo)
-        assertEquals(BindingCombo.none(), EnemySync.binding(1, 10_100))
+        assertEquals(BindingCombo.none(), EnemySync.binding(5, 10_100))
         assertEquals(BindingCombo.none(), EnemySync.binding(13, 10_100))
         assertEquals(BindingCombo.none(), EnemySync.binding(2, 10_000 + EnemySync.STALE_MS))
+        assertTrue(EnemySync.nearby(10_000 + EnemySync.STALE_MS).isEmpty())
         // A frame without the trailer keeps the last one, which then simply goes stale.
         EnemySync.update(null, 10_200)
         assertFalse(EnemySync.binding(2, 10_300).isEmpty)

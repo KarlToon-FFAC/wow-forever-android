@@ -41,6 +41,13 @@ class RadialMenuCoordinatorTest {
                 addSlot(RadialMenu.Slot("Three", Binding.KEY_3))
             },
             RadialMenu().apply {
+                id = "near"
+                style = RadialMenu.Style.GRID
+                isNearbyEnemies = true
+                // Configured cells are ignored while the menu follows nearby units.
+                addSlot(RadialMenu.Slot("Ignored", Binding.KEY_9))
+            },
+            RadialMenu().apply {
                 id = "enemies"
                 style = RadialMenu.Style.DIRECTIONAL
                 addSlot(RadialMenu.Slot().apply { enemyIndex = 2 })
@@ -97,6 +104,48 @@ class RadialMenuCoordinatorTest {
         flick()
         verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
         app.gamenative.actionbar.EnemySync.reset()
+    }
+
+    @Test
+    fun nearbyEnemiesGridHasOneCellPerLiveUnitAndTargetsTheChosenOne() {
+        val sync = app.gamenative.actionbar.EnemySync
+        fun slot(index: Int, exists: Boolean, key: Int) =
+            app.gamenative.actionbar.EnemySlot(index, exists, false, false, true, 0, if (exists) key else 0)
+        fun pick(x: Float) {
+            assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "near"))
+            menu.onRadialMenuTouchMove(3, x, 416f)
+            menu.onRadialMenuTouchEnd(3, true)
+            menu.onRadialMenuInputCancelled()
+        }
+        // Nobody around: the menu still opens with an inert cell and sends nothing.
+        sync.reset()
+        pick(500f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_9, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        // #2 (Ctrl+Shift+K, token 303) and #5 (plain A, token 1) are visible: two cells, in number order.
+        sync.update(app.gamenative.actionbar.EnemyFrame(true, false, (1..12).map {
+            slot(it, it == 2 || it == 5, if (it == 2) 303 else 1)
+        }), android.os.SystemClock.uptimeMillis())
+        assertEquals(listOf(2, 5), radialSelectionSlots(profile.getRadialMenu("near")!!, sync.nearby()).map { it.enemyIndex })
+        pick(540f)
+        verify(controls).handleInputEvent(Binding.KEY_A, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        pick(460f)
+        verify(controls).handleInputEvent(Binding.KEY_K, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_9, true, 0f)
+        sync.reset()
+    }
+
+    @Test
+    fun nearbySlotsFallBackToAnInertCellAndLeaveFixedMenusAlone() {
+        val near = RadialMenu().apply { isNearbyEnemies = true; addSlot(RadialMenu.Slot("x", Binding.KEY_1)) }
+        val empty = radialSelectionSlots(near, emptyList())
+        assertEquals(1, empty.size)
+        assertFalse(empty.single().isEnabled)
+        assertEquals(NO_NEARBY_ENEMIES, empty.single().displayLabel)
+        val fixed = profile.getRadialMenu("grid")!!
+        assertEquals(fixed.selectionSlots, radialSelectionSlots(fixed, listOf(
+            app.gamenative.actionbar.EnemySlot(1, true, false, false, false, 0, 1))))
     }
 
     @Test

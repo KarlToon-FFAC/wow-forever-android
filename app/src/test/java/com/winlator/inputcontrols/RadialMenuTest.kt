@@ -163,4 +163,14 @@ class RadialMenuTest {
         assertEquals(Binding.NONE, restored.selectionSlots[1].binding)
         assertEquals(Binding.KEY_3, restored.selectionSlots[2].binding)
     }
+
+    @Test fun nearbyEnemiesModeSurvivesSaveAndStaysOffForOldMenus() {
+        val menu = RadialMenu().apply { isNearbyEnemies = true; style = RadialMenu.Style.GRID }
+        val json = menu.toJSONObject()
+        org.junit.Assert.assertTrue(json.getBoolean("nearbyEnemies"))
+        org.junit.Assert.assertTrue(RadialMenu.fromJSONObject(json).isNearbyEnemies)
+        json.remove("nearbyEnemies")
+        org.junit.Assert.assertFalse(RadialMenu.fromJSONObject(json).isNearbyEnemies)
+        org.junit.Assert.assertFalse(RadialMenu().toJSONObject().has("nearbyEnemies"))
+    }
 }

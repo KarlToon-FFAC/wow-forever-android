@@ -35,4 +35,15 @@ class ActionBarAddonTest {
         val profile = JSONObject().put("radialMenus", JSONArray().put(menu.toJSONObject()))
         assertEquals(mapOf(4 to 90, 7 to 270), ActionBarAddon.collectEnemies(profile))
     }
+
+    @Test fun nearbyEnemiesMenuEnablesAllTwelveNumbersWithoutDirections() {
+        val nearby = RadialMenu().apply { id = "near"; style = RadialMenu.Style.GRID; isNearbyEnemies = true; addSlot(RadialMenu.Slot()) }
+        val wheel = RadialMenu().apply { addSlot(enemy(1)); addSlot(enemy(2)) }
+        val profile = JSONObject().put("radialMenus", JSONArray().put(nearby.toJSONObject()).put(wheel.toJSONObject()))
+        val enemies = ActionBarAddon.collectEnemies(profile)
+        assertEquals((1..12).toList(), enemies.keys.toList())
+        // A fixed wheel elsewhere still gives its numbers a flick direction.
+        assertEquals(0, enemies[1]); assertEquals(180, enemies[2]); assertEquals(null, enemies[3])
+        assertTrue(ActionBarAddon.slotsLua(emptyList(), enemies).contains("ns.enemy = {count=12, dirs={[1]=0,[2]=180}}"))
+    }
 }

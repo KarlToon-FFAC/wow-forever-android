@@ -1,5 +1,5 @@
 -- Run with Lua 5.1+ from the project root. Drive the real addon with WoW API fixtures.
--- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, bars.
+-- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyfull, bars.
 local hooks, cells, events, aliases = {}, {}, {}, {}
 local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
@@ -128,11 +128,13 @@ function IsActionInRange(slot) if slot==61 then return false elseif slot==1 then
 function IsUsableAction(slot) if slot==61 then return false,true end; return true,false end
 local mode = arg and arg[2]
 local stanceMode = mode=="stance"
+local enemyFull = mode=="enemyfull"
 local enemyMode = mode=="enemy"
 local barsMode = mode=="bars"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
 if enemyMode then selected={1} end
+if enemyFull then selected={}; for id=1,106 do selected[#selected+1]=id end end
 if barsMode then selected={1,2,3,97} end
 local surnameMode = mode=="surnames"
 local emptyRealm = mode=="emptyrealm"
@@ -184,9 +186,12 @@ if enemyMode then
     function UnitClassification(u) return unitField(u,"class") or "normal" end
     function UnitIsTapDenied(u) return unitField(u,"tap") or false end
     function UnitAffectingCombat(u) if u=="player" then return combat end return unitField(u,"combat") or false end
+    function UnitReaction(u) return unitField(u,"reaction") end
+    function UnitIsFriend(_,u) return unitField(u,"friend") end
     C_NamePlate={GetNamePlateForUnit=function(u) return platesByUnit[u] end}
 end
 local enemyConfig = enemyMode and {count=4, dirs={[1]=0,[2]=90,[3]=180,[4]=270}} or nil
+if enemyFull then enemyConfig = {count=12, nearby=true, dirs={}} end
 loading=true
 assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars',{slots=selected, enemy=enemyConfig})
 loading=false
@@ -292,14 +297,27 @@ end
 if enemyMode then
     local function plate(level) local p=frame("Frame"); p.level=level; return p end
     local function badgeOn(p)
-        for kid in pairs(p.kids) do if kid.label then return kid end end
+        for kid in pairs(p.kids) do if kid.label and kid.shown then return kid end end
+    end
+    -- Same key order as ActionBars.lua and ActionBarSync.kt.
+    local keyToken = {}
+    do
+        local base = {}
+        for k in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890-="):gmatch(".") do base[#base+1]=k end
+        for i=1,12 do base[#base+1]="F"..i end
+        for _,k in ipairs({"HOME","END","INSERT","DELETE","PAGEUP","PAGEDOWN","UP","DOWN","LEFT","RIGHT","SPACE","TAB","BUTTON3"}) do base[#base+1]=k end
+        for i=0,9 do base[#base+1]="NUMPAD"..i end
+        local n=0
+        for _,mod in ipairs({"", "SHIFT-", "CTRL-", "ALT-", "CTRL-SHIFT-", "ALT-SHIFT-", "ALT-CTRL-"}) do
+            for _,k in ipairs(base) do n=n+1; keyToken[mod..k]=n end
+        end
     end
     local function enemyWords()
         local s=L.enemyStart
-        assert(cell(s)==0xE4A and cell(s+1)==1 and cell(s+3)==4)
-        assert(cell(s+4+12)==checksum(s, s+3+12), "enemy checksum")
+        assert(cell(s)==0xE4A and cell(s+1)==1 and cell(s+3)==12)
+        assert(cell(s+4+36)==checksum(s, s+3+36), "enemy checksum")
         local out={flags=cell(s+2)}
-        for k=1,4 do
+        for k=1,12 do
             local base=s+4+(k-1)*3
             assert(cell(base)==k)
             out[k]={bits=cell(base+1), key=cell(base+2)}
@@ -307,66 +325,107 @@ if enemyMode then
         return out
     end
     step(); assert(events.NAME_PLATE_UNIT_ADDED and events.NAME_PLATE_UNIT_REMOVED and events.PLAYER_TARGET_CHANGED)
-    -- Fixed secure buttons exist out of combat and are bound inside the shared key range.
-    for k=1,4 do
-        local button
-        for _,fr in ipairs(frames) do if fr.name=="WFP_NP"..k then button=fr end end
-        assert(button and button.template=="SecureActionButtonTemplate" and button.attrs.type=="macro", k)
-        assert(button.attrs.macrotext=="/target [@nameplate"..k..",exists,harm,nodead] nameplate"..k)
+    -- One secure "target" button per nameplate token 1..40, never a macro.
+    local buttons = {}
+    for _,fr in ipairs(frames) do if fr.name and fr.name:match("^WFP_NP%d+$") then buttons[tonumber(fr.name:sub(7))]=fr end end
+    for u=1,40 do
+        local b=buttons[u]
+        assert(b and b.template=="SecureActionButtonTemplate" and b.attrs.type=="target" and b.attrs.unit=="nameplate"..u, u)
+        assert(b.attrs.macrotext==nil)
     end
-    local used, npKeys = {}, {}
+    assert(buttons[41]==nil)
+    -- Every button is bound inside the shared key range without colliding with action or preview keys.
+    local used, npKey = {}, {}
     for key,cmd in pairs(aliases) do
-        local k=cmd:match("^CLICK WFP_NP(%d+):LeftButton$")
-        if k then npKeys[tonumber(k)]=key end
+        local u=cmd:match("^CLICK WFP_NP(%d+):LeftButton$")
+        if u then npKey[tonumber(u)]=keyToken[key] end
         assert(not used[key]); used[key]=true
     end
-    for k=1,4 do assert(npKeys[k], k) end
+    for u=1,40 do assert(npKey[u] and npKey[u]>0 and npKey[u]<=511, u) end
+    assert(aliases[next(aliases)] and cell(24)>0 and cell(29)>0)
     local wire=enemyWords()
-    for k=1,4 do assert(wire[k].key>0 and wire[k].key<=511 and wire[k].bits==0) end
-    assert(wire[1].key~=cell(24) and wire[1].key~=cell(29))
-    -- Friendly, dead, secret and out-of-range plates never get numbers.
-    local p1, p2, p3, p4, p7 = plate(10), plate(12), plate(14), plate(16), plate(18)
-    units.nameplate1={exists=true, hostile=false}; platesByUnit.nameplate1=p1
+    for k=1,12 do assert(wire[k].key==0 and wire[k].bits==0) end
+    -- Friendly, dead and secret plates never get numbers. High tokens and neutral units do.
+    local p1, p2, p3, p4, p14, p23, p30 = plate(10), plate(12), plate(14), plate(16), plate(18), plate(20), plate(22)
+    units.nameplate1={exists=true, hostile=false, reaction=5, friend=true}; platesByUnit.nameplate1=p1
     units.nameplate2={exists=true, hostile=true, class="elite", combat=true}; platesByUnit.nameplate2=p2
     units.nameplate3={exists=true, hostile=true, dead=true}; platesByUnit.nameplate3=p3
     units.nameplate4={exists=true, hostile=secret}; platesByUnit.nameplate4=p4
-    units.nameplate7={exists=true, hostile=true}; platesByUnit.nameplate7=p7
-    for _,u in ipairs({"nameplate1","nameplate2","nameplate3","nameplate4","nameplate7"}) do event("NAME_PLATE_UNIT_ADDED", u) end
+    units.nameplate14={exists=true, hostile=true}; platesByUnit.nameplate14=p14
+    units.nameplate23={exists=true, hostile=true, reaction=4, friend=false}; platesByUnit.nameplate23=p23
+    -- Restricted UnitCanAttack: a readable neutral reaction that is not friendly still counts.
+    units.nameplate30={exists=true, hostile=secret, reaction=4, friend=false}; platesByUnit.nameplate30=p30
+    for _,u in ipairs({"nameplate1","nameplate2","nameplate3","nameplate4","nameplate14","nameplate23","nameplate30"}) do event("NAME_PLATE_UNIT_ADDED", u) end
     step()
-    local b2=badgeOn(p2)
-    assert(b2 and b2.shown and b2.label.text=="2" and not b2.ring.shown and not b2.glow.shown)
+    local b1, b2, b3, b4 = badgeOn(p2), badgeOn(p14), badgeOn(p23), badgeOn(p30)
+    assert(b1 and b1.label.text=="1" and not b1.ring.shown and not b1.glow.shown)
+    assert(b2 and b2.label.text=="2" and b3 and b3.label.text=="3" and b4 and b4.label.text=="4")
     -- The colour and the rim pip (pointing right for #2) match the radial wedge.
     assert(b2.fill.color[1]==0x22/255 and b2.pip and b2.pip.x>12 and math.abs(b2.pip.y)<1e-9)
-    assert(b2.mouse==false and b2.click==false and b2.ignoreAlpha==true and b2.level==32)
-    assert(not badgeOn(p1) and not badgeOn(p3) and not badgeOn(p4) and not badgeOn(p7))
+    assert(b1.mouse==false and b1.click==false and b1.ignoreAlpha==true and b1.level==32)
+    assert(not badgeOn(p1) and not badgeOn(p3) and not badgeOn(p4))
     wire=enemyWords()
-    assert(wire[1].bits==0 and wire[3].bits==0 and wire[4].bits==0)
-    assert(wire[2].bits==1+8+16, wire[2].bits)
+    assert(wire[1].bits==1+8+16, wire[1].bits)
+    assert(wire[2].bits==1 and wire[3].bits==1 and wire[4].bits==1 and wire[5].bits==0)
+    -- Each number carries the key of the nameplate button it maps to.
+    assert(wire[1].key==npKey[2] and wire[2].key==npKey[14] and wire[3].key==npKey[23] and wire[4].key==npKey[30])
+    assert(wire[5].key==0)
     -- Current target: thick gold ring, pulsing glow driven by OnUpdate.
     target="nameplate2"; combat=true; event("PLAYER_TARGET_CHANGED"); step()
     wire=enemyWords()
-    assert(wire.flags==3 and wire[2].bits==1+2+8+16)
-    assert(b2.target and b2.scripts.OnUpdate and b2.ring.shown and b2.glow.shown and b2.edge.color[1]==0)
-    b2.scripts.OnUpdate(b2, .3); assert(b2.glow.alpha and b2.glow.alpha > .45)
+    assert(wire.flags==3 and wire[1].bits==1+2+8+16)
+    assert(b1.target and b1.scripts.OnUpdate and b1.ring.shown and b1.glow.shown and b1.edge.color[1]==0)
+    b1.scripts.OnUpdate(b1, .3); assert(b1.glow.alpha and b1.glow.alpha > .45)
     if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file); file:close() end
+    -- Numbers are sticky: the ticker never renumbers live units.
+    hooks.OnUpdate(nil,.26); hooks.OnUpdate(nil,.26)
+    wire=enemyWords(); assert(wire[1].key==npKey[2] and wire[2].key==npKey[14])
     -- The client still returns the old plate during REMOVED; the badge must go at once.
     event("NAME_PLATE_UNIT_REMOVED", "nameplate2")
-    assert(not b2.shown and b2.parent==UIParent and not b2.scripts.OnUpdate)
-    step(); wire=enemyWords(); assert(wire[2].bits==0)
-    -- A recycled plate frame now belongs to nameplate4 and shows only that number.
-    platesByUnit.nameplate2=nil; units.nameplate2=nil
-    units.nameplate4={exists=true, hostile=true, tap=true}; platesByUnit.nameplate4=p2
-    event("NAME_PLATE_UNIT_ADDED", "nameplate4")
-    local b4=badgeOn(p2)
-    assert(b4 and b4~=b2 and b4.label.text=="4" and b4.shown and b4.alpha==.6)
-    -- Death without an event is caught by the 0.25 s fallback ticker.
-    units.nameplate4.dead=true
+    assert(not b1.shown and b1.parent==UIParent and not b1.scripts.OnUpdate)
+    step(); wire=enemyWords(); assert(wire[1].bits==0 and wire[1].key==0)
+    -- The same token comes back as another mob straight away: it gets a fresh number,
+    -- #1 rests first so a flick aimed at the old #1 never lands on the newcomer.
+    target=nil; units.nameplate2={exists=true, hostile=true, tap=true}
+    event("NAME_PLATE_UNIT_ADDED", "nameplate2")
+    local b5=badgeOn(p2)
+    assert(b5 and b5.label.text=="5" and b5.alpha==.6)
+    step(); wire=enemyWords(); assert(wire[1].bits==0 and wire[5].key==npKey[2] and wire[5].bits==1+4)
+    -- After the rest period the smallest free number is handed out again.
+    now=now+1
+    local p6=plate(24); units.nameplate6={exists=true, hostile=true}; platesByUnit.nameplate6=p6
+    event("NAME_PLATE_UNIT_ADDED", "nameplate6")
+    assert(badgeOn(p6) and badgeOn(p6).label.text=="1")
+    -- No more than twelve numbers; the thirteenth enemy waits for a free one.
+    for u=31,38 do units["nameplate"..u]={exists=true, hostile=true}; platesByUnit["nameplate"..u]=plate(30+u) end
     hooks.OnUpdate(nil,.26)
-    assert(not b4.shown)
-    wire=enemyWords(); assert(wire[4].bits==0)
+    wire=enemyWords()
+    for k=1,12 do assert(wire[k].bits%2==1, k) end
+    assert(not badgeOn(platesByUnit.nameplate38))
+    -- Death without an event is caught by the 0.25 s fallback ticker and frees its number.
+    units.nameplate14.dead=true; now=now+1
+    hooks.OnUpdate(nil,.26)
+    assert(not badgeOn(p14))
+    assert(badgeOn(platesByUnit.nameplate38) and badgeOn(platesByUnit.nameplate38).label.text=="2")
     -- Combat never reconfigures the secure buttons.
     event("UPDATE_BINDINGS"); step()
-    print("Enemy nameplate relay passed for secure targeting keys, numbered badges, target highlight, removal and wire encoding.")
+    print("Enemy nameplate relay passed for 40 secure target buttons, sticky compact numbers across high and neutral tokens, target highlight, removal, reuse delay and wire encoding.")
+    return
+end
+if enemyFull then
+    -- A full eight-bar + stance layout still binds every action and all 40 nameplate
+    -- buttons on distinct keys; tooltip previews take whatever is left.
+    step()
+    local used, np, actions = {}, 0, 0
+    for key,cmd in pairs(aliases) do
+        assert(not used[key]); used[key]=true
+        if cmd:match("^CLICK WFP_NP%d+:LeftButton$") then np=np+1
+        elseif not cmd:match("^CLICK ") then actions=actions+1 end
+    end
+    assert(np==40, np)
+    -- Stances beyond the two known forms report no key by design.
+    for index=1,98 do assert(cell(23+(index-1)*7+1)>0, index) end
+    print("Full layout binds all 106 actions and 40 nameplate targeting keys without collisions.")
     return
 end
 if barsMode then

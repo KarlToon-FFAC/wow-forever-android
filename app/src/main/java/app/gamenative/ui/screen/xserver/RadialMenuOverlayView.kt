@@ -71,11 +71,12 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         setWillNotDraw(false)
     }
 
-    fun show(menu: RadialMenu, x: Float, y: Float, grid: GridMenuLayout? = null) {
+    fun show(menu: RadialMenu, x: Float, y: Float, grid: GridMenuLayout? = null,
+             slots: List<RadialMenu.Slot> = menu.selectionSlots) {
         this.menu = menu
         gridLayout = grid
         if (grid != null) density = grid.cellHeight / 52f
-        slots = menu.selectionSlots
+        this.slots = slots
         icons = slots.map { slot ->
             if (slot.isEnabled && slot.wowIconKey.isNotEmpty()) {
                 WowButtonIcons.bitmap(context, slot.wowIconKey)
@@ -314,7 +315,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             textPaint.isFakeBoldText = active
             val iconSize = min(36f * density, min(grid.cellWidth, grid.cellHeight) * .75f)
             if (drawIconAndLabel(canvas, index, cellBounds.centerX(), cellBounds.centerY(), iconSize, grid.cellWidth * .9f)) continue
-            val label = if (slot.isEnabled) slot.displayLabel else "—"
+            val label = if (slot.isEnabled || slot.label.isNotEmpty()) slot.displayLabel else "—"
             canvas.drawText(
                 fitLabel(label, (grid.cellWidth - 8f * density).coerceAtLeast(1f)),
                 cellBounds.centerX(), centeredTextBaseline(cellBounds.centerY(), textPaint), textPaint,
@@ -353,7 +354,8 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.color = Color.WHITE
         textPaint.textSize = textSizePx
         textPaint.isFakeBoldText = selectedIndex >= 0
-        val label = slots.getOrNull(selectedIndex)?.displayLabel ?: centerLabel
+        val label = slots.getOrNull(selectedIndex)?.displayLabel
+            ?: slots.singleOrNull()?.takeIf { !it.isEnabled && it.label.isNotEmpty() }?.label ?: centerLabel
         val maxLabelWidth = if (slots.any { it.actionBarSlot > 0 || it.enemyIndex > 0 } || icons.any { it != null }) iconRadius * 1.4f else radius * 1.65f
         canvas.drawText(fitLabel(label, maxLabelWidth), centerX, centeredTextBaseline(centerY, textPaint), textPaint)
     }

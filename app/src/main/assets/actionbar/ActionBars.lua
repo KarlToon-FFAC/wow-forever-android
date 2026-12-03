@@ -2,9 +2,13 @@
 -- The launcher supplies a sorted list of logical slots (1..96, then 97..106 for stances) in Slots.lua.
 local _, ns = ...
 local slots = ns.slots or {}
--- ns.enemy = {count=N, dirs={[k]=degrees}} maps radial menu slots onto nameplate1..N.
+-- ns.enemy = {count=N, dirs={[k]=degrees}} turns on enemy numbering. Visible non-friendly
+-- nameplates (any nameplate1..40 token) receive sticky compact numbers 1..12; count only
+-- enables the feature, every number up to 12 is always tracked and relayed.
 local enemyConfig = type(ns.enemy)=="table" and ns.enemy or {}
-local enemyCount = math.max(0, math.min(12, math.floor(tonumber(enemyConfig.count) or 0)))
+local enemyEnabled = (tonumber(enemyConfig.count) or 0) > 0 or enemyConfig.nearby == true
+local enemyCount = enemyEnabled and 12 or 0
+local enemyUnits = enemyEnabled and 40 or 0
 local enemyDirs = type(enemyConfig.dirs)=="table" and enemyConfig.dirs or {}
 local f = CreateFrame("Frame", nil, UIParent)
 local owner = CreateFrame("Frame")
@@ -81,17 +85,19 @@ local function previewButton(id)
     previewButtons[id] = name
     return name
 end
--- Fixed secure targeting buttons. The conditions keep a missing, friendly or
--- dead nameplate unit from clearing the current target.
+-- One fixed secure targeting button per nameplate token, created and bound out of combat.
+-- The secure "target" action calls TargetUnit directly, without the macro parser or
+-- macrotext restrictions. Android only presses a key while its compact number maps onto a
+-- live non-friendly unit in a fresh frame, so a vanished unit is never targeted on purpose.
 local npButtons, npTokens = {}, {}
-local function npButton(k)
-    if npButtons[k] then return npButtons[k] end
-    local name = "WFP_NP"..k
+local function npButton(u)
+    if npButtons[u] then return npButtons[u] end
+    local name = "WFP_NP"..u
     local button = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
     button:RegisterForClicks("AnyUp", "AnyDown")
-    button:SetAttribute("type", "macro")
-    button:SetAttribute("macrotext", "/target [@nameplate"..k..",exists,harm,nodead] nameplate"..k)
-    npButtons[k] = name
+    button:SetAttribute("type", "target")
+    button:SetAttribute("unit", "nameplate"..u)
+    npButtons[u] = name
     return name
 end
 local bindingDirty, applying = true, false
@@ -149,7 +155,7 @@ local function bind()
     end
     -- Targeting keys outrank tooltip previews when a full layout exhausts the chords.
     npTokens = {}
-    for k=1,enemyCount do npTokens[k] = bindClick(npButton(k)) end
+    for u=1,enemyUnits do npTokens[u] = bindClick(npButton(u)) end
     hideToken, previewTokens = nil, {}
     if #slots > 0 then hideToken = bindClick(previewButton(0)) end
     if hideToken then
@@ -424,14 +430,20 @@ local function publishIdentity(now)
         for i=pos+1,oldEnd do cells[i]:Hide(); previous[i]=nil end
     end
 end
--- Enemy nameplates. nameplate1..N map directly onto radial slots 1..N. Only
--- readable answers count; secret or failing calls are treated as "no".
+-- Enemy nameplates. The client hands out nameplate tokens from a shared pool (friendly
+-- plates, recycled frames), so a nearby enemy is often nameplate14 or nameplate23. Every
+-- visible non-friendly token (hostile or attackable neutral) gets the smallest free compact
+-- number 1..12 and keeps it until its plate goes away; a freed number rests briefly before
+-- it is handed out again, so a flick aimed at the old number never lands on a newcomer.
+-- Only readable answers count; secret or failing calls are treated as "no".
 -- Badge colours are shared with EnemyBadge.kt so each number matches its wedge.
 local enemyColors = {0xFFD60A, 0x22D3EE, 0xFB923C, 0x4ADE80, 0xF472B6, 0x3B82F6,
     0xF8FAFC, 0xA78BFA, 0xA3E635, 0x2DD4BF, 0xF87171, 0xD97706}
 local classCodes = {normal=0, elite=1, rare=2, rareelite=3, worldboss=4, trivial=5, minus=5}
 local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local badges, plates, enemies = {}, {}, {}
+local numberOf, unitOf, freedAt = {}, {}, {}
+local REUSE_DELAY = .75
 local enemyElapsed, enemyDirty = 0, true
 local function readable(fn, ...)
     if not fn then return nil end
@@ -440,8 +452,8 @@ local function readable(fn, ...)
 end
 local function nameplateIndex(unit)
     if type(unit) ~= "string" or not public(unit) then return end
-    local k = tonumber(unit:match("^nameplate(%d+)$"))
-    if k and k >= 1 and k <= enemyCount then return k end
+    local u = tonumber(unit:match("^nameplate(%d+)$"))
+    if u and u >= 1 and u <= enemyUnits then return u end
 end
 local function disc(parent, layer, sublevel, size, hex)
     local t = parent:CreateTexture(nil, layer, nil, sublevel)
@@ -508,7 +520,23 @@ local function unmount(k)
     end
     plates[k] = nil
 end
-local function detach(k) unmount(k); enemies[k] = nil end
+local function release(u)
+    local k = numberOf[u]
+    if not k then return end
+    unmount(k)
+    enemies[k], unitOf[k], numberOf[u] = nil, nil, nil
+    freedAt[k] = GetTime()
+end
+local function assign(u)
+    local now, resting = GetTime(), nil
+    for k=1,enemyCount do
+        if not unitOf[k] then
+            if not freedAt[k] or now - freedAt[k] >= REUSE_DELAY then return k end
+            resting = resting or k
+        end
+    end
+    return resting
+end
 local function mount(k, unit)
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return false end
     local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
@@ -526,10 +554,24 @@ local function mount(k, unit)
     b:Show()
     return true
 end
-local function updateEnemy(k)
-    local unit = "nameplate"..k
-    if not readable(UnitExists, unit) or not readable(UnitCanAttack, "player", unit) or readable(UnitIsDead, unit) then
-        detach(k); return
+-- Hostile and neutral units both pass UnitCanAttack. When that answer is restricted, a
+-- readable reaction of neutral or worse that is not marked friendly counts as well.
+local function attackable(unit)
+    local can = readable(UnitCanAttack, "player", unit)
+    if can ~= nil then return can == true end
+    local reaction = readable(UnitReaction, unit, "player")
+    return type(reaction) == "number" and reaction <= 4 and readable(UnitIsFriend, "player", unit) == false
+end
+local function updateUnit(u)
+    local unit = "nameplate"..u
+    if not readable(UnitExists, unit) or not attackable(unit) or readable(UnitIsDead, unit) then
+        release(u); return
+    end
+    local k = numberOf[u]
+    if not k then
+        k = assign(u)
+        if not k then return end -- More than twelve: wait for a number to free up.
+        numberOf[u], unitOf[k], freedAt[k] = k, u, nil
     end
     local state = enemies[k] or {}
     state.target = readable(UnitIsUnit, unit, "target") == true
@@ -540,8 +582,8 @@ local function updateEnemy(k)
     if mount(k, unit) then style(badges[k], state) else unmount(k) end
 end
 -- Enemy trailer: magic, version, flags (1 combat, 2 has target), count, then per
--- slot its number, state bits (1 exists, 2 target, 4 tap denied, 8 in combat,
--- 16*classification) and key token.
+-- number its value, state bits (1 exists, 2 target, 4 tap denied, 8 in combat,
+-- 16*classification) and the key token of the nameplate button it currently maps to.
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
@@ -550,10 +592,13 @@ local function publishEnemies()
     if readable(UnitExists, "target") then flags=flags+2 end
     emit(0xE4A); emit(1); emit(flags); emit(enemyCount)
     for k=1,enemyCount do
-        local state=enemies[k]
-        local bits=0
-        if state then bits=1+(state.target and 2 or 0)+(state.tap and 4 or 0)+(state.combat and 8 or 0)+state.class*16 end
-        emit(k); emit(bits); emit(npTokens[k] or 0)
+        local state, u = enemies[k], unitOf[k]
+        local bits, key = 0, 0
+        if state and u then
+            bits=1+(state.target and 2 or 0)+(state.tap and 4 or 0)+(state.combat and 8 or 0)+state.class*16
+            key=npTokens[u] or 0
+        end
+        emit(k); emit(bits); emit(key)
     end
     put(pos,sum)
 end
@@ -597,8 +642,8 @@ local function publish()
 end
 f:SetScript("OnEvent", function(_, event, unit)
     if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED" then
-        local k=nameplateIndex(unit)
-        if k and event=="NAME_PLATE_UNIT_REMOVED" then detach(k) elseif k then pcall(updateEnemy,k) end
+        local u=nameplateIndex(unit)
+        if u and event=="NAME_PLATE_UNIT_REMOVED" then release(u) elseif u then pcall(updateUnit,u) end
         dirty=true
         return
     end
@@ -621,7 +666,7 @@ f:SetScript("OnUpdate",function(_,dt)
         enemyElapsed=enemyElapsed+dt
         if enemyDirty or enemyElapsed>=.25 then
             enemyElapsed,enemyDirty=0,false
-            for k=1,enemyCount do pcall(updateEnemy,k) end
+            for u=1,enemyUnits do pcall(updateUnit,u) end
             dirty=true
         end
     end
