@@ -187,7 +187,10 @@ local rows = #slots > 0 and dialRow or math.ceil(barStart/cols)
 -- offsets above never move; it starts on a fresh pixel row.
 local partyRow = #slots > 0 and (dialRow + math.ceil(#slots/16)*8) or math.ceil(barStart/cols)
 local partyStart = partyRow * cols
-if partyEnabled then rows = partyRow + math.ceil(PARTY_CELLS/cols) end
+-- Below the trailer sit one 64x2 health strip per entry (four per pixel row), driven by StatusBar
+-- widgets that accept the secret health values of combat. Android measures them in pixels.
+local partyBarRow = partyRow + math.ceil(PARTY_CELLS/cols)
+if partyEnabled then rows = partyBarRow + math.ceil(PARTY_ENTRIES/4) end
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
 local function scale()
@@ -792,9 +795,10 @@ local function utf8Clip(s, limit)
     return s:sub(1, cut)
 end
 -- Health percent 0..100 for a unit, or nil when it cannot be read right now. Plain numbers are
--- divided here; in combat UnitHealth/UnitHealthMax come back secret, so UnitHealthPercent is asked
--- next (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
--- A secret answer is never compared, formatted or used as a key.
+-- divided here; when the client hides them (combat, instances) UnitHealthPercent is asked next
+-- (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
+-- A secret answer is never compared, formatted or used as a key: such a member is relayed as
+-- "unknown" in the trailer and its health is read from the pixel strip below instead.
 local function healthPercent(unit)
     local cur, max = readable(UnitHealth, unit), readable(UnitHealthMax, unit)
     if type(cur) == "number" and type(max) == "number" and max > 0 then
@@ -808,6 +812,34 @@ local function healthPercent(unit)
             return math.max(0, math.min(100, math.floor(pct + .5)))
         end
     end
+end
+local partyBars = {}
+local function partyBar(e)
+    if partyBars[e] then return partyBars[e] end
+    local x, y = (e%4)*64, -(partyBarRow + math.floor(e/4))*2
+    local back = f:CreateTexture(nil, "OVERLAY")
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(64, 2); back:SetColorTexture(0, 0, 0, 1)
+    local bar = CreateFrame("StatusBar", nil, f)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+2, y); bar:SetSize(60, 2)
+    bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0); bar:EnableMouse(false)
+    partyBars[e] = bar
+    return bar
+end
+-- StatusBar:SetMinMaxValues/SetValue take secret numbers, so the raw UnitHealth/UnitHealthMax pair
+-- (the idiom every unit frame uses) keeps the strip correct while Lua itself can read nothing.
+local function driveHealthBar(e, unit, exists)
+    local bar = partyBar(e)
+    if exists then
+        if UnitHealth and UnitHealthMax and pcall(function()
+            bar:SetMinMaxValues(0, UnitHealthMax(unit)); bar:SetValue(UnitHealth(unit))
+        end) then return end
+        local scale = CurveConstants and CurveConstants.ScaleTo100
+        if UnitHealthPercent and scale and pcall(function()
+            bar:SetMinMaxValues(0, 100); bar:SetValue(UnitHealthPercent(unit, false, scale))
+        end) then return end
+    end
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0)
 end
 local function updateParty()
     for e=0,PARTY_ENTRIES-1 do
@@ -824,12 +856,15 @@ local function updateParty()
             if classOk and public(token) and type(token) == "string" then st.class = partyClassIds[token] or 0 end
             st.dead = readable(UnitIsDeadOrGhost, unit) == true
             st.offline = readable(UnitIsConnected, unit) == false
+            -- A reading that is unreadable now is never replaced by an old one: the trailer says
+            -- "unknown" and the strip (driven below) carries the live value.
             local hp = healthPercent(unit)
             if st.dead then hp = 0 end
-            if hp ~= nil then st.hp = hp end
+            st.hp = hp
         elseif exists ~= nil then
             st.name, st.class, st.dead, st.offline, st.hp = nil, nil, false, false, nil
         end
+        if st.exists ~= nil then driveHealthBar(e, unit, st.exists and not st.dead) end
     end
 end
 -- Party trailer: magic, version, entry count, reserved flags, then per entry state bits (1 exists,
@@ -894,7 +929,7 @@ local function publish()
     if #slots>0 then publishBars(beat) end
     if enemyCount>0 then publishEnemies() end
     if partyEnabled then
-        if now >= partyDue then partyDue = now + .5; pcall(updateParty) end
+        if now >= partyDue then partyDue = now + .25; pcall(updateParty) end
         publishParty()
     end
 end
@@ -910,6 +945,12 @@ f:SetScript("OnEvent", function(_, event, unit)
     end
     if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty=true,true; return end
     if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then partyDue,dirty=0,true; return end
+    -- Health changes refresh the roster at once. Unit events are registered for the party only; a
+    -- client without RegisterUnitEvent delivers every unit, so the token is filtered here.
+    if event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_CONNECTION" then
+        if public(unit) and type(unit)=="string" and (unit=="player" or unit:match("^party%d$")) then partyDue,dirty=0,true end
+        return
+    end
     if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then flushReserved() end
     if applying then return end
     if event=="PLAYER_ENTERING_WORLD" then inWorld=true; nextIdentity=0 end
@@ -924,6 +965,10 @@ end)
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
 if partyEnabled then
     for _,event in ipairs({"GROUP_ROSTER_UPDATE","UNIT_NAME_UPDATE","PARTY_MEMBERS_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+    for _,event in ipairs({"UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_CONNECTION"}) do
+        if f.RegisterUnitEvent then pcall(f.RegisterUnitEvent,f,event,"player","party1","party2","party3","party4")
+        else pcall(f.RegisterEvent,f,event) end
+    end
 end
 if enemyCount > 0 then
     for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_TARGET_CHANGED","PLAYER_REGEN_DISABLED","ZONE_CHANGED_NEW_AREA"}) do pcall(f.RegisterEvent,f,event) end

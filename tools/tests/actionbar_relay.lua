@@ -1,6 +1,7 @@
 -- Run with Lua 5.1+ from the project root. Drive the real addon with WoW API fixtures.
 -- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars, targetonly, party.
 local hooks, cells, events, aliases = {}, {}, {}, {}
+local unitEvents = {}
 local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
 local cdStart = 1000
@@ -56,6 +57,7 @@ local function frame(kind, name, parent, template)
         function f:Hide() f.shown=false end
     end
     function f:RegisterEvent(k) events[k]=true end
+    function f:RegisterUnitEvent(k, ...) events[k]=true; unitEvents[k]={...} end
     function f:EnableMouse(v) f.mouse=v end
     function f:SetMouseClickEnabled(v) f.click=v end
     function f:SetIgnoreParentAlpha(v) f.ignoreAlpha=v end
@@ -77,6 +79,7 @@ local function frame(kind, name, parent, template)
     end
     if kind=="StatusBar" then
         function f:SetValue(v) f.value=v; f.timer=nil end
+        function f:SetMinMaxValues(lo, hi) f.lo, f.hi = lo, hi end
     elseif kind=="Cooldown" then
         function f:SetCooldown(start,duration)
             if brokenCooldown then error("cooldown widget unavailable") end
@@ -357,23 +360,60 @@ if partyMode then
     assert(entry(4).bits==1+0*2+64)
     roster[4].class="EVOKER"; refresh(); assert(entry(4).bits==1+13*2+64)
     if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file, P+5+5*ENTRY); file:close() end
-    -- Combat: names, classes and raw health turn secret. The percent API (with a curve) still answers,
-    -- and anything unreadable keeps the last readable value instead of poisoning the frame.
+    -- The strips below the trailer: one StatusBar per entry, driven by the raw health pair, which widgets
+    -- accept even when it is secret. Absent members and the dead sit at zero.
+    local barRow = P/64 + math.ceil((4 + 5*ENTRY + 1)/64)
+    local function barOf(e)
+        local x, y = (e%4)*64+2, -(barRow + math.floor(e/4))*2
+        for _,fr in ipairs(frames) do if fr.kind=="StatusBar" and fr.x==x and fr.y==y then return fr end end
+    end
+    local function barFill(e)
+        local bar = barOf(e); assert(bar, "party strip "..e)
+        local hi = reveal(bar.hi)
+        if not hi or hi <= 0 then return 0 end
+        return math.max(0, math.min(1, reveal(bar.value) / hi))
+    end
+    assert(near(barFill(0), .8) and near(barFill(1), .5) and near(barFill(2), 1) and near(barFill(3), 0) and near(barFill(4), .9),
+        "strips follow readable health")
+    -- Strips are 60 px wide with two black pixels either side, four to a pixel row, like the cooldown strips.
+    local b1 = barOf(1); assert(b1.w==60 and b1.h==2 and b1.mouse==false, "strip geometry")
+    -- Combat: names, classes and raw health turn secret. The percent API (with a curve) still answers.
     combat=true
     secretFields={name=true, class=true, health=true}
     roster[1].hp, roster[1].max = 33, 100
     refresh(); validTrailer()
     assert(entry(1).hp==33 and entry(1).name=="Aelin" and entry(1).bits==1+1*2, "secret name/class keep the last readable")
+    assert(near(barFill(1), .33), "the strip is driven by the secret raw pair")
     -- Without a curve the client answers with a 0..1 fraction.
-    CurveConstants=nil; roster[1].hp=.5; roster[1].max=1; refresh(); assert(entry(1).hp==50)
+    CurveConstants=nil; roster[1].hp=.5; roster[1].max=1; refresh(); assert(entry(1).hp==50 and near(barFill(1), .5))
     -- Zero maximum health is not divided: the percent API is used instead.
     secretFields={}; roster[1].hp, roster[1].max = 0, 0; refresh(); assert(entry(1).hp==0, "zero max falls back to the percent API")
-    -- A secret percent as well: the previous reading stays.
+    -- Everything health-related is secret (combat in an instance): the trailer says "unknown" (101), never a
+    -- stale number, and the live level is carried by the strip alone.
     CurveConstants={ScaleTo100={}}
-    secretFields={health=true, percent=true}; roster[1].hp, roster[1].max = 10, 100; refresh()
-    assert(entry(1).hp~=10 and entry(1).hp~=101, "an unreadable percent never replaces the last reading")
+    secretFields={health=true, percent=true}
+    roster[1].hp, roster[1].max = 10, 100; roster[2].hp, roster[2].max = 70, 100; roster[4].hp, roster[4].max = 35, 100
+    refresh(); validTrailer()
+    assert(entry(1).hp==101 and entry(2).hp==101 and entry(4).hp==101, "unreadable health is unknown, not stale")
+    assert(near(barFill(1), .10) and near(barFill(2), .70) and near(barFill(4), .35), "strips keep moving in combat")
+    -- It keeps following damage and healing while the numbers stay hidden.
+    roster[1].hp = 90; refresh(); assert(near(barFill(1), .90) and entry(1).hp==101)
     secretFields={}; combat=false
+    roster[1].hp, roster[1].max = 55, 100; refresh(); assert(entry(1).hp==55 and near(barFill(1), .55), "readable again")
     roster[2].hp, roster[2].max = 30, 60; refresh(); assert(entry(2).hp==50, "health is relative to max health")
+    -- Health events refresh the trailer at once, without waiting for the periodic tick, but only for the
+    -- player and party units; a nameplate or target event is ignored.
+    assert(events.UNIT_HEALTH and events.UNIT_MAXHEALTH and events.UNIT_CONNECTION and events.GROUP_ROSTER_UPDATE)
+    local registered = {}
+    for _,u in ipairs(unitEvents.UNIT_HEALTH or {}) do registered[u]=true end
+    assert(registered.player and registered.party1 and registered.party2 and registered.party3 and registered.party4 and not registered.target)
+    roster[2].hp, roster[2].max = 15, 60
+    event("UNIT_HEALTH", "target"); step(); assert(entry(2).hp==50, "other units never refresh the roster")
+    event("UNIT_HEALTH", "party2"); step(); assert(entry(2).hp==25, "UNIT_HEALTH refreshes at once")
+    roster[2].hp = 6; event("UNIT_MAXHEALTH", "party2"); step(); assert(entry(2).hp==10)
+    roster[2].hp = 30
+    step(); assert(entry(2).hp==10, "nothing changes between events inside the tick")
+    now=now+.3; step(); assert(entry(2).hp==50, "the periodic tick still catches a missed event")
     -- Members who leave clear their whole entry, including stale name bytes.
     roster[2].gone=true; roster[3].gone=true; event("GROUP_ROSTER_UPDATE"); step()
     validTrailer()

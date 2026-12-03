@@ -16,7 +16,7 @@ internal class WirePixels(private val words: List<Int>, val slots: Int, extraRow
     val stripRow = barEnd / 64 + 1
     val dialRow = stripRow + (slots + 3) / 4
     val height = maxOf((words.size + 63) / 64 * 2, (dialRow + (slots + 15) / 16 * 8) * 2,
-        (PartyWire.start(slots) / 64 + (PartyWire.CELLS + 63) / 64) * 2) + extraRows
+        (PartyWire.stripRow(PartyWire.start(slots)) + PartyWire.STRIP_ROWS) * 2) + extraRows
     val pixels: IntBuffer = IntBuffer.allocate(STRIDE * height)
 
     init {
@@ -29,9 +29,13 @@ internal class WirePixels(private val words: List<Int>, val slots: Int, extraRow
 
     private fun grey(level: Float): Int { val c = (level.coerceIn(0f, 1f) * 255 + .5f).toInt(); return c shl 16 or (c shl 8) or c }
 
-    fun strip(i: Int, fill: Float) {
-        val x0 = i % 4 * 64
-        val y0 = (stripRow + i / 4) * 2
+    fun strip(i: Int, fill: Float) = drawStrip(i % 4 * 64, (stripRow + i / 4) * 2, fill)
+
+    /** The health strip below the party trailer for entry [e] (0 = player), as the StatusBar widget would draw it. */
+    fun partyStrip(e: Int, fill: Float) =
+        drawStrip(e % 4 * 64, (PartyWire.stripRow(PartyWire.start(slots)) + e / 4) * 2, fill)
+
+    private fun drawStrip(x0: Int, y0: Int, fill: Float) {
         val lit = fill * 60
         for (y in y0..y0 + 1) for (x in 0 until 64) {
             val p = x - 2

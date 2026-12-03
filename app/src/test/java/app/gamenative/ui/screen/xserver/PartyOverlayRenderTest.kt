@@ -132,4 +132,22 @@ class PartyOverlayRenderTest {
         val low = renderGrid(slots).first
         assertFalse(full.sameAs(low))
     }
+
+    @Test fun aThinLineMarksTheHealthLevelAndUnknownHealthIsWashedOut() {
+        publish(member(2, 1, 40), member(3, 1, 100), member(4, 1, -1))
+        val (image, grid, center) = renderGrid(party(2, 3, 4))
+        val density = context.resources.displayMetrics.density
+        fun at(index: Int, fx: Float, y: Float) = image.getPixel((center + grid.left(index) + grid.cellWidth * fx).toInt(), y.toInt())
+        // 40%: a dark line (readable on the bright Warrior colour) sits right at the top edge of the fill.
+        val edge = center + grid.top(0) + grid.cellHeight * .6f
+        val line = at(0, .12f, edge + .8f * density)
+        assertTrue("line is dark: ${Integer.toHexString(line)}", luma(line) < 70)
+        assertTrue(near(at(0, .12f, edge + 4f * density), PartyClasses.color(1)))
+        assertTrue(luma(at(0, .12f, edge - 3f * density)) < 90)
+        // A full tile has no line. Unknown health is full height but clearly not the healthy class colour.
+        assertTrue(near(at(1, .12f, center + grid.top(1) + 1.2f * density), PartyClasses.color(1)))
+        val unknown = at(2, .12f, center + grid.top(2) + grid.cellHeight * .9f)
+        assertFalse(near(unknown, PartyClasses.color(1), 40))
+        assertTrue(luma(unknown) > 40)
+    }
 }
