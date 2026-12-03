@@ -4,10 +4,8 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 
@@ -81,16 +79,17 @@ final class ControlClickHaptics {
 
     static final long PRESS_MIN_GAP_MS = 25;
     static final long SELECT_MIN_GAP_MS = 45;
-    private static final long SYSTEM_RECHECK_MS = 2000;
 
-    private static final float[] PRESS_TICK_SCALE = {.55f, .85f, 1f};
-    private static final float[] PRESS_CLICK_SCALE = {.35f, .5f, 1f};
-    private static final float[] SELECT_TICK_SCALE = {.3f, .45f, .65f};
-    private static final float[] SELECT_CLICK_SCALE = {.2f, .3f, .45f};
-    private static final long[] PRESS_ONE_SHOT_MS = {8, 12, 16};
-    private static final int[] PRESS_ONE_SHOT_AMP = {80, 140, 220};
-    private static final long[] SELECT_ONE_SHOT_MS = {6, 8, 10};
-    private static final int[] SELECT_ONE_SHOT_AMP = {50, 80, 120};
+    // Scales are deliberately high: several OEM motors (Xiaomi/OPPO/vivo/OnePlus/Samsung) report the primitive as
+    // supported but render anything below ~0.5 as an imperceptible flutter. Even "light" must be clearly felt.
+    private static final float[] PRESS_TICK_SCALE = {.7f, .9f, 1f};
+    private static final float[] PRESS_CLICK_SCALE = {.55f, .75f, 1f};
+    private static final float[] SELECT_TICK_SCALE = {.4f, .55f, .75f};
+    private static final float[] SELECT_CLICK_SCALE = {.3f, .4f, .55f};
+    private static final long[] PRESS_ONE_SHOT_MS = {10, 14, 20};
+    private static final int[] PRESS_ONE_SHOT_AMP = {110, 180, 255};
+    private static final long[] SELECT_ONE_SHOT_MS = {8, 10, 12};
+    private static final int[] SELECT_ONE_SHOT_AMP = {70, 110, 160};
 
     /** Picks the best available mechanism. Pure function of the device capabilities. */
     static Plan plan(Capabilities caps, Kind kind, ClickHapticStrength strength) {
@@ -140,11 +139,7 @@ final class ControlClickHaptics {
     private Vibrator vibrator;
     private Capabilities capabilities;
     private boolean vibratorFailed;
-    private boolean systemAllows = true;
-    private boolean systemChecked;
-    private long systemCheckedAt;
     private long lastFired = -1;
-    private VibrationAttributes touchAttributes;
 
     ControlClickHaptics(View view) { this.view = view; }
 
@@ -152,15 +147,24 @@ final class ControlClickHaptics {
 
     void press() { fire(Kind.PRESS); }
 
-    void select() { fire(Kind.SELECT); }
+    void select() { fire(Kind.SELECT, false); }
 
-    private void fire(Kind kind) {
+    /**
+     * Plays one press right now, ignoring the rate limit. Used as the try-it pulse when the user flips the switch or
+     * changes the strength in the menu, so the setting can be verified on the spot.
+     */
+    void preview() { fire(Kind.PRESS, true); }
+
+    private void fire(Kind kind) { fire(kind, false); }
+
+    private void fire(Kind kind, boolean force) {
         try {
             Context context = view.getContext();
             if (!ClickHapticSettings.isEnabled(context)) return;
             long now = android.os.SystemClock.uptimeMillis();
-            if (!gateAllows(now, lastFired, kind)) return;
-            if (!systemAllows(context, now)) return;
+            if (!force && !gateAllows(now, lastFired, kind)) return;
+            // The system "touch feedback" switch is intentionally NOT consulted: the user turned this app option on
+            // explicitly, and many ROMs ship that switch off (or report 0) while the motor works fine.
             ensureProbed(context);
             ClickHapticStrength strength = ClickHapticSettings.strength(context);
             Plan plan = planFor(kind, strength);
@@ -171,17 +175,6 @@ final class ControlClickHaptics {
             vibratorFailed = true;
             plansReset();
         }
-    }
-
-    private boolean systemAllows(Context context, long now) {
-        if (!systemChecked || now - systemCheckedAt >= SYSTEM_RECHECK_MS || now < systemCheckedAt) {
-            systemChecked = true;
-            systemCheckedAt = now;
-            // Honour the system "touch feedback" switch: with it off the user asked for no tap haptics at all.
-            systemAllows = view.isHapticFeedbackEnabled() && Settings.System.getInt(context.getContentResolver(),
-                    Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0;
-        }
-        return systemAllows;
     }
 
     private void ensureProbed(Context context) {
@@ -238,14 +231,13 @@ final class ControlClickHaptics {
         switch (plan.mode) {
             case PRIMITIVE: case PREDEFINED: case ONE_SHOT:
                 if (effect == null || vibrator == null) return;
-                if (Build.VERSION.SDK_INT >= 33) {
-                    if (touchAttributes == null) touchAttributes = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH);
-                    vibrator.vibrate(effect, touchAttributes);
-                }
-                else vibrator.vibrate(effect);
+                // Plain vibrate(effect), exactly like the stick-direction detents that are known to work. Do NOT pass
+                // VibrationAttributes.USAGE_TOUCH: on Android 13+ that usage is muted by the system touch-feedback switch.
+                vibrator.vibrate(effect);
                 break;
             case VIEW:
-                view.performHapticFeedback(kind == Kind.SELECT ? HapticFeedbackConstants.CLOCK_TICK : HapticFeedbackConstants.KEYBOARD_TAP);
+                view.performHapticFeedback(kind == Kind.SELECT ? HapticFeedbackConstants.CLOCK_TICK : HapticFeedbackConstants.KEYBOARD_TAP,
+                        HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING | HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                 break;
             default:
                 break;
