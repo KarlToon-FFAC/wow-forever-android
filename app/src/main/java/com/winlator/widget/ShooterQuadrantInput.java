@@ -240,6 +240,7 @@ final class ShooterQuadrantInput {
         if (validTap) {
             Binding tap = Binding.fromString(c.config.getTap());
             if (tap != Binding.NONE && !held.containsKey(tap)) {
+                view.performTapHaptic();
                 if (mouseButton(tap) != null) {
                     send(tap, true);
                     send(tap, false);

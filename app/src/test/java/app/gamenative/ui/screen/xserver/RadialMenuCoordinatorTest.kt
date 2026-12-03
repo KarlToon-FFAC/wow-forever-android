@@ -98,6 +98,22 @@ class RadialMenuCoordinatorTest {
         verify(controls).handleInputEvent(Binding.KEY_7, false, 0f)
     }
 
+    @Test
+    fun steppingOntoASectorTicksOnceAndLeavingItStaysSilent() {
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "mounts"))
+        verify(controls, never()).performSelectionHaptic()    // opening is the control's press haptic
+        menu.onRadialMenuTouchMove(3, 500f, 60f)
+        verify(controls, org.mockito.kotlin.times(1)).performSelectionHaptic()
+        menu.onRadialMenuTouchMove(3, 502f, 58f)              // same sector: no repeat
+        verify(controls, org.mockito.kotlin.times(1)).performSelectionHaptic()
+        menu.onRadialMenuTouchMove(3, 500f, 450f)             // back to the dead zone: nothing selected
+        verify(controls, org.mockito.kotlin.times(1)).performSelectionHaptic()
+        menu.onRadialMenuTouchMove(3, 500f, 60f)              // landing on it again ticks again
+        verify(controls, org.mockito.kotlin.times(2)).performSelectionHaptic()
+        menu.onRadialMenuTouchEnd(3, false)
+        verify(controls, org.mockito.kotlin.times(2)).performSelectionHaptic() // closing never ticks
+    }
+
     // Token 303 is Ctrl+Shift+K in the shared key table: the player's "target nearest enemy" key here.
     private fun frameWith(target: Int, alive: Set<Int>, cycleKey: Int = 303) = app.gamenative.actionbar.EnemyFrame(true, target != 0,
         (1..12).map { app.gamenative.actionbar.EnemySlot(it, it in alive, it == target, false, true, 0, 0) }, cycleKey)
