@@ -26,14 +26,25 @@ public class GamepadState {
     }
 
     public void writeTo(ByteBuffer buffer) {
+        writeTo(buffer, false);
+    }
+
+    /** As {@link #writeTo(ByteBuffer)}; with [neutralSticks] both thumbsticks are reported centred. */
+    public void writeTo(ByteBuffer buffer, boolean neutralSticks) {
         buffer.putShort(buttons);
         buffer.put(getPovHat());
-        buffer.putShort(encodeThumbAxis(thumbLX));
-        buffer.putShort(encodeThumbAxis(thumbLY));
-        buffer.putShort(encodeThumbAxis(thumbRX));
-        buffer.putShort(encodeThumbAxis(thumbRY));
+        buffer.putShort(neutralSticks ? 0 : encodeThumbAxis(thumbLX));
+        buffer.putShort(neutralSticks ? 0 : encodeThumbAxis(thumbLY));
+        buffer.putShort(neutralSticks ? 0 : encodeThumbAxis(thumbRX));
+        buffer.putShort(neutralSticks ? 0 : encodeThumbAxis(thumbRY));
         buffer.put((byte)(triggerL * 255));
         buffer.put((byte)(triggerR * 255));
+    }
+
+    /** Either thumbstick is off centre by more than [threshold] (0..1). */
+    public boolean sticksDeflected(float threshold) {
+        return Math.abs(thumbLX) > threshold || Math.abs(thumbLY) > threshold
+                || Math.abs(thumbRX) > threshold || Math.abs(thumbRY) > threshold;
     }
 
     public static short encodeThumbAxis(float value) {

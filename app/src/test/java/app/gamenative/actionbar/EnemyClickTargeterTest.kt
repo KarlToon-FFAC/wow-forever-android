@@ -25,13 +25,20 @@ class EnemyClickTargeterTest {
         }
         override fun press(button: NameplateClickButton) {
             log += if (button == NameplateClickButton.LEFT) "press" else "press right"
-            times["press"] = now; presses += now to at
+            times["press"] = now; presses += now to at; heldAtPress += sticksHeld
         }
         override fun release(button: NameplateClickButton) {
             log += if (button == NameplateClickButton.LEFT) "release" else "release right"
             times["release"] = now
         }
         override fun lockMotion(locked: Boolean) { this.locked = locked; log += if (locked) "lock" else "unlock" }
+        /** Thumbstick holds, kept out of [log]; and whether they were held at each press. */
+        val stickHolds = mutableListOf<Boolean>()
+        var sticksHeld = false
+        val heldAtPress = mutableListOf<Boolean>()
+        var stickIdle = Long.MAX_VALUE
+        override fun holdSticks(held: Boolean) { sticksHeld = held; stickHolds += held }
+        override fun stickIdleMs() = stickIdle
         /** The log without the motion lock entries. */
         val moves get() = log.filter { it != "lock" && it != "unlock" }
         /** Cursor jumps onto a bar: every move except the final way back. */
@@ -57,11 +64,13 @@ class EnemyClickTargeterTest {
     private var gameLagMs: Long? = null
     private val trail = mutableListOf<Pair<Long, ActionBarSync.ScreenPoint>>()
     private var urgent = false
+    /** The game's input mode over time, as the relay reports it (0 = unknown, the default). */
+    private var modeAt: (Long) -> Int = { 0 }
     private val urgentLog = mutableListOf<Boolean>()
 
     /** The relayed frame with each live slot's hover word filled in from [gameLagMs]. */
     private fun relayed(): EnemyFrame? {
-        val base = current ?: return null
+        val base = current?.copy(inputMode = modeAt(now)) ?: return null
         val lag = gameLagMs ?: return base
         val plates = world?.invoke(now).orEmpty()
         // The game still has the cursor where it was [lag] ms ago (nowhere known yet: on no plate).
@@ -502,5 +511,128 @@ class EnemyClickTargeterTest {
         val (pressedAt, where) = pointer.presses.single()
         assertTrue(EnemyClickTargeter.onBar(where, plateAt(pressedAt)))
         assertEquals(1, pointer.hops.size)
+    }
+
+    // Touching a stick (or gyro-as-right-stick) right before a click.
+
+    private val gamepadMode = EnemyFrame.INPUT_KNOWN or EnemyFrame.INPUT_GAMEPAD
+    private val mouseMode = EnemyFrame.INPUT_KNOWN
+
+    @Test fun sticksReadCentredForTheWholeClickAndComeBackAfter() {
+        gameLagMs = 40
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now)
+        assertTrue("held before the first scan", pointer.sticksHeld)
+        run(onTick = confirmOnRelease(2))
+        assertEquals(listOf(true, false), pointer.stickHolds)
+        assertEquals(listOf(true), pointer.heldAtPress)
+        assertFalse(pointer.sticksHeld)
+        assertEquals(0, targeter.wakes)
+        assertEquals(listOf("lock", "move 300,210", "press", "release", "move 640,360", "unlock"), pointer.log)
+    }
+
+    @Test fun gamepadModeIsLeftBeforeTheCursorGoesToThePlate() {
+        // The stick was just used: the game is in gamepad mode (cursor hidden, plates take no mouse).
+        // A one-pixel mouse move wakes it; only once the relay shows mouse mode does the cursor jump.
+        gameLagMs = 40
+        var awokeAt: Long? = null
+        modeAt = { t -> if (pointer.log.any { it == "move 641,360" } && (awokeAt ?: t.also { awokeAt = it + 50 }) <= t) mouseMode else gamepadMode }
+        world = { mapOf(2 to at(80, 210)) }
+        targeter.start(2, now)
+        assertEquals("no scan while the game is not taking the mouse", 0, scans)
+        run(onTick = confirmOnRelease(2))
+        val moves = pointer.moves.filter { it.startsWith("move") }
+        assertEquals("move 641,360", moves.first())
+        val jump = pointer.moves.indexOf("move 80,210")
+        assertTrue(pointer.log.toString(), jump > 0 && pointer.moves.subList(0, jump).all { it == "move 641,360" || it == "move 640,360" })
+        assertTrue("the plate was read after the wake", scans >= 2)
+        assertEquals(1, targeter.wakes)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+        assertEquals(1, targeter.attempts)
+        assertEquals(listOf(true), pointer.heldAtPress)
+        assertEquals("the way back is the spot from before the wake", "move 640,360", pointer.moves.last())
+        assertFalse(pointer.locked || pointer.sticksHeld)
+    }
+
+    @Test fun mouselookOrFreeLookAfterTheRightStickAlsoWakesTheMouse() {
+        for (look in listOf(EnemyFrame.INPUT_MOUSELOOK, EnemyFrame.INPUT_FREELOOK)) {
+            pointer.log.clear(); current = frame(0); scans = 0; trail.clear()
+            gameLagMs = 40
+            modeAt = { if (pointer.log.any { it == "move 641,360" }) mouseMode else mouseMode or look }
+            world = { mapOf(2 to at(300, 210)) }
+            targeter.start(2, now)
+            run(onTick = confirmOnRelease(2))
+            assertEquals(1, targeter.wakes)
+            assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+            assertTrue(pointer.log.toString(), pointer.moves.indexOf("move 641,360") < pointer.moves.indexOf("move 300,210"))
+        }
+    }
+
+    @Test fun noRelayedModeButAStickJustMovedStillWakesBriefly() {
+        gameLagMs = 40
+        pointer.stickIdle = 300
+        world = { mapOf(2 to at(300, 210)) }
+        val started = now
+        targeter.start(2, now)
+        run(onTick = confirmOnRelease(2))
+        assertEquals(1, targeter.wakes)
+        assertEquals("move 641,360", pointer.moves.first())
+        assertTrue(pointer.times.getValue("lastMove") >= started + EnemyClickTargeter.WAKE_BLIND_MS)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+        // Sticks untouched for long: no wake at all.
+        pointer.stickIdle = EnemyClickTargeter.STICK_RECENT_MS + 1; pointer.log.clear(); current = frame(0)
+        targeter.start(2, now)
+        run(onTick = confirmOnRelease(2))
+        assertEquals(0, targeter.wakes)
+        assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.moves)
+    }
+
+    @Test fun gameThatStaysInGamepadModeIsFedMouseInputThenClickedAnyway() {
+        modeAt = { gamepadMode }
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now)
+        run(onTick = confirmOnRelease(2))
+        val nudges = pointer.moves.takeWhile { it != "move 300,210" }
+        assertTrue("repeated mouse input while waiting: $nudges", nudges.size >= 3)
+        assertTrue(pointer.times.getValue("press") - 1_000 >= EnemyClickTargeter.WAKE_TIMEOUT_MS)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+        assertFalse(pointer.sticksHeld || pointer.locked)
+    }
+
+    @Test fun cursorPutBackByTheGameIsAimedAgainInsteadOfClickedThere() {
+        // Leaving gamepad mode the game may return its cursor to the spot it hid it at.
+        gameLagMs = 40
+        var warped = false
+        world = { mapOf(2 to at(80, 210)) }
+        targeter.start(2, now)
+        run(onTick = {
+            if (!warped && pointer.log.lastOrNull() == "move 80,210") { warped = true; pointer.at = at(640, 432) }
+            confirmOnRelease(2)(it)
+        })
+        assertEquals(listOf("move 80,210", "move 80,210", "press", "release", "move 640,360"), pointer.moves)
+        assertTrue(EnemyClickTargeter.onBar(pointer.presses.single().second, at(80, 210)))
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+    }
+
+    @Test fun cancelWhileWakingRestoresUnlocksAndFreesTheSticks() {
+        modeAt = { gamepadMode }
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now)
+        run(maxMs = 60)
+        assertTrue(targeter.active && pointer.sticksHeld && pointer.locked)
+        targeter.cancel()
+        assertEquals(EnemyClickTargeter.Outcome.CANCELLED, targeter.outcome)
+        assertFalse(pointer.sticksHeld || pointer.locked)
+        assertEquals("move 640,360", pointer.moves.last())
+        assertTrue(pointer.log.none { it.startsWith("press") })
+    }
+
+    @Test fun noJobLeavesTheSticksHeld() {
+        // Ends without a click (no plate, unusable pointer, already targeted): sticks are never left centred.
+        targeter.start(2, now); run()
+        current = frame(target = 2); targeter.start(2, now)
+        pointer.usableNow = false; current = frame(0); targeter.start(2, now)
+        assertFalse(pointer.sticksHeld)
+        assertEquals(pointer.stickHolds.count { it }, pointer.stickHolds.count { !it })
     }
 }

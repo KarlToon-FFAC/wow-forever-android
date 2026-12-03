@@ -37,7 +37,7 @@ class EnemyWireTest {
         val frame = WirePixels(damaged, 1).decode()!!
         assertNull(frame.enemies)
         assertNotNull(frame.slots[1])
-        val unknownVersion = words.toMutableList().apply { this[enemyStart + 1] = 4 }
+        val unknownVersion = words.toMutableList().apply { this[enemyStart + 1] = 5 }
         assertNull(WirePixels(unknownVersion, 1).decode()!!.enemies)
         assertNull(WirePixels(words.take(enemyStart), 1).decode()!!.enemies)
     }
@@ -71,6 +71,28 @@ class EnemyWireTest {
         assertTrue(old.slots.all { it.hovered == null } && !old.targetHovered && old.cycleKey == cycle)
         v2[enemyStart + 2] = v2[enemyStart + 2] + 2048; resum(v2)
         assertNull(WirePixels(v2, 1).decode()!!.enemies)
+    }
+
+    @Test fun versionFourCarriesTheGamesInputModeInTheCountWord() {
+        val fromLua = WirePixels(words, 1).decode()!!.enemies!!
+        assertEquals(0, fromLua.inputMode)
+        assertNull("no input API in the fixture: unknown", fromLua.mouseReady)
+        for ((mode, ready) in listOf(EnemyFrame.INPUT_KNOWN to true,
+                EnemyFrame.INPUT_KNOWN + EnemyFrame.INPUT_GAMEPAD to false,
+                EnemyFrame.INPUT_KNOWN + EnemyFrame.INPUT_MOUSELOOK to false,
+                EnemyFrame.INPUT_KNOWN + EnemyFrame.INPUT_FREELOOK to false)) {
+            val w = words.toMutableList()
+            w[enemyStart + 3] = 12 + 16 * mode; resum(w)
+            val enemies = WirePixels(w, 1).decode()!!.enemies!!
+            assertEquals(12, enemies.slots.size)
+            assertEquals(mode, enemies.inputMode)
+            assertEquals(mode.toString(), ready, enemies.mouseReady)
+            assertEquals(fromLua.slots, enemies.slots)
+        }
+        // Before version 4 the same word is a plain count: a mode there is damage.
+        val v3 = words.toMutableList()
+        v3[enemyStart + 1] = 3; v3[enemyStart + 3] = 12 + 16 * 3; resum(v3)
+        assertNull(WirePixels(v3, 1).decode()!!.enemies)
     }
 
     @Test fun versionOneTrailersStillDecodeWithoutACycleKey() {
