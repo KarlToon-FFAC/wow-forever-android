@@ -651,17 +651,71 @@ local function levelOf(frame)
     local level = frame and readable(frame.GetFrameLevel, frame)
     return type(level) == "number" and level or 0
 end
+-- Nameplates live on WorldFrame at BACKGROUND; the minimap (MinimapCluster / Minimap) sits in
+-- UIParent at LOW or MEDIUM. Plater often raises its unitFrame or healthBar above that, which
+-- is why its bars clear the minimap while a badge that only inherited the raw plate's
+-- BACKGROUND strata would be covered. Overlays use at least HIGH (above the default minimap,
+-- below DIALOG / FULLSCREEN_DIALOG / TOOLTIP popups) and follow the host when it is already higher.
+local STRATA_RANK = {
+    BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4,
+    DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8
+}
+local OVERLAY_MIN_STRATA = "HIGH"
+local function strataOf(frame)
+    local s = frame and readable(frame.GetFrameStrata, frame)
+    if type(s) == "string" and STRATA_RANK[s] then return s end
+end
+local function maxStrata(...)
+    local best, bestRank = OVERLAY_MIN_STRATA, STRATA_RANK[OVERLAY_MIN_STRATA]
+    for i = 1, select("#", ...) do
+        local s = select(i, ...)
+        local r = type(s) == "string" and STRATA_RANK[s]
+        if r and r > bestRank then best, bestRank = s, r end
+    end
+    return best
+end
+local function uiFrame(name)
+    local ok, v = pcall(function() return _G[name] end)
+    if ok and type(v) == "table" and public(v) then return v end
+end
+local function overlayStrata(plate, bar)
+    return maxStrata(
+        OVERLAY_MIN_STRATA,
+        strataOf(plate),
+        strataOf(bar),
+        strataOf(field(plate, "unitFrame")),
+        strataOf(field(plate, "UnitFrame"))
+    )
+end
+local function overlayBaseLevel(plate, bar, strata)
+    local base = math.max(levelOf(plate), levelOf(bar))
+    local function consider(name)
+        local mm = uiFrame(name)
+        if not mm then return end
+        -- Only frames in the same strata compete; a MEDIUM minimap cannot cover a HIGH overlay.
+        local s = strataOf(mm)
+        if not s or s == strata then base = math.max(base, levelOf(mm)) end
+    end
+    consider("MinimapCluster")
+    consider("Minimap")
+    return base
+end
+-- Raises frame above the minimap and at least as high as the plate / Plater bar.
+-- offset 10 = marker (on the bar), 20 = badge (beside it, above the marker).
+local function applyOverlayLayer(frame, plate, bar, offset)
+    local strata = overlayStrata(plate, bar)
+    if frame.SetFrameStrata then pcall(frame.SetFrameStrata, frame, strata) end
+    local base = overlayBaseLevel(plate, bar, strata)
+    frame:SetFrameLevel(math.min(9000, base + offset))
+    return base
+end
 -- Puts marker m on the plate's health bar; returns the base frame level of plate and bar.
 local function anchorMarker(m, plate, bar)
-    local holder = plate
-    if bar ~= plate and pcall(m.SetParent, m, bar) then holder = bar else pcall(m.SetParent, m, plate) end
-    local strata = readable(holder.GetFrameStrata, holder)
-    if type(strata) == "string" and m.SetFrameStrata then pcall(m.SetFrameStrata, m, strata) end
-    local base = math.max(levelOf(plate), levelOf(bar))
+    if not (bar ~= plate and pcall(m.SetParent, m, bar)) then pcall(m.SetParent, m, plate) end
+    local base = applyOverlayLayer(m, plate, bar, 10)
     -- Vertically centred on the bar, just left of its centre text (offsets are physical pixels).
     -- A plate drawn in front also hides this marker, so a click never lands on the wrong unit.
     m:ClearAllPoints(); m:SetPoint("CENTER", bar, "CENTER", MARK_X, 0)
-    m:SetFrameLevel(math.min(9000, base + 10))
     if m.SetIgnoreParentScale then m:SetIgnoreParentScale(true) end
     if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(true) end
     markerScale(m)
@@ -680,13 +734,15 @@ local function mount(k, unit)
         -- The marker overlaps the bar, so it lives on the bar itself: Plater can give its unit frame a
         -- different strata from the Blizzard plate (or reparent it), and a marker left on the plate is
         -- then drawn underneath the bar it marks while the badge beside it still shows.
-        local base = anchorMarker(m, plate, bar)
+        anchorMarker(m, plate, bar)
         -- Numbers sit left of the bar, so overlapping plates still show them in a column.
         b:ClearAllPoints(); b:SetPoint("RIGHT", bar, "LEFT", -4, 0)
-        b:SetFrameLevel(math.min(9000, base + 20))
         if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
         plates[k], bars[k] = plate, bar
     end
+    -- Re-apply every scan so a late Plater strata change or a HIGH minimap is picked up.
+    applyOverlayLayer(m, plate, bar, 10)
+    applyOverlayLayer(b, plate, bar, 20)
     if showBadges then b:Show() else b:Hide() end
     m:Show()
     return true
@@ -751,6 +807,7 @@ local function updateTargetMarker()
         anchorMarker(m, plate, bar)
         targetPlate, targetBar = plate, bar
     end
+    applyOverlayLayer(m, plate, bar, 10)
     m:Show()
 end
 -- What the game itself has under the cursor, so the phone presses only once the game has taken
