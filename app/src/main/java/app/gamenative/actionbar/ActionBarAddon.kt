@@ -60,7 +60,7 @@ object ActionBarAddon {
             val selection = menu.selectionSlots
             selection.forEachIndexed { index, slot ->
                 if (slot.enemyIndex == 0) return@forEachIndexed
-                val direction = if (menu.style == RadialMenu.Style.GRID) null
+                val direction = if (app.gamenative.ui.screen.xserver.GridMenuLayout.usesGrid(menu.style, selection.size)) null
                     else Math.round(index * 360f / selection.size) % 360
                 if (into[slot.enemyIndex] == null) into[slot.enemyIndex] = direction
             }

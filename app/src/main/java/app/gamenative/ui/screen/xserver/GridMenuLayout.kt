@@ -1,6 +1,8 @@
 package app.gamenative.ui.screen.xserver
 
+import kotlin.math.ceil
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /** Rectangular cells share the same geometry for drawing and hit testing. */
 internal class GridMenuLayout private constructor(
@@ -43,23 +45,55 @@ internal class GridMenuLayout private constructor(
     }
 
     companion object {
-        fun create(count: Int, density: Float, width: Float, height: Float, sizePercent: Int = 100): GridMenuLayout {
-            require(count in 1..12)
-            val columns = when (count) {
-                1 -> 1
-                2, 4 -> 2
-                in 3..9 -> 3
-                else -> 4
+        /** Wheels and quick directions get too cramped past this many cells, so they become grids. */
+        const val AUTO_GRID_ABOVE = 8
+        const val MAX_COUNT = 40
+        private const val CELL_W_DP = 72f
+        private const val CELL_H_DP = 52f
+        private const val GAP_DP = 5f
+        /** The size setting stays within a comfortable thumb target: about 58x42 dp up to 115x83 dp per cell. */
+        private const val MIN_SCALE = .8f
+        private const val MAX_SCALE = 1.6f
+        /** Screen share the whole grid may take; edges keep a margin on top of that. */
+        private const val MAX_WIDTH_SHARE = .92f
+        private const val MAX_HEIGHT_SHARE = .85f
+
+        /** One rule for drawing and hit testing: a grid menu, or any other style with too many cells. */
+        fun usesGrid(style: com.winlator.inputcontrols.RadialMenu.Style, count: Int) =
+            style == com.winlator.inputcontrols.RadialMenu.Style.GRID || count > AUTO_GRID_ABOVE
+
+        /** Short-wide rectangles: columns never fewer than rows, about 1.4-2.0 times wider than tall. */
+        fun columnsFor(count: Int): Int = when {
+            count <= 3 -> count
+            count == 4 -> 2
+            count <= 6 -> 3
+            count <= 8 -> 4
+            count == 9 -> 3
+            count <= 12 -> 4
+            else -> {
+                var rows = ceil(sqrt(count / 2.2)).toInt()
+                // Keep the whole grid from stretching beyond about 2.4:1.
+                while (((count + rows - 1) / rows).let { it * (CELL_W_DP + GAP_DP) - GAP_DP } >
+                    2.4f * (rows * (CELL_H_DP + GAP_DP) - GAP_DP)) rows++
+                (count + rows - 1) / rows
             }
+        }
+
+        fun create(count: Int, density: Float, width: Float, height: Float, sizePercent: Int = 100): GridMenuLayout {
+            require(count in 1..MAX_COUNT)
+            val columns = columnsFor(count)
             val rows = (count + columns - 1) / columns
-            val cellWidth = 72f * density
-            val cellHeight = 52f * density
-            val gap = 5f * density
+            val cellWidth = CELL_W_DP * density
+            val cellHeight = CELL_H_DP * density
+            val gap = GAP_DP * density
             val totalWidth = columns * cellWidth + (columns - 1) * gap
             val totalHeight = rows * cellHeight + (rows - 1) * gap
             val margin = 8f * density
-            val scale = min(sizePercent.coerceIn(50, 200) / 100f, min((width - 2f * margin).coerceAtLeast(1f) / totalWidth,
-                (height - 2f * margin).coerceAtLeast(1f) / totalHeight))
+            val wanted = (sizePercent.coerceIn(50, 200) / 100f).coerceIn(MIN_SCALE, MAX_SCALE)
+            // The screen always wins over the comfort range: a grid never overflows the viewport.
+            val fitWidth = min(width - 2f * margin, width * MAX_WIDTH_SHARE).coerceAtLeast(1f)
+            val fitHeight = min(height - 2f * margin, height * MAX_HEIGHT_SHARE).coerceAtLeast(1f)
+            val scale = min(wanted, min(fitWidth / totalWidth, fitHeight / totalHeight))
             return GridMenuLayout(count, columns, rows, cellWidth * scale, cellHeight * scale, gap * scale)
         }
     }

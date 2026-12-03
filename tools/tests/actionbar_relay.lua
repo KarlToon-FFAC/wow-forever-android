@@ -101,7 +101,10 @@ function SetOverrideBindingClick(owner,priority,key,name,button)
     SetOverrideBinding(owner,priority,key,"CLICK "..name..":"..button)
 end
 function GetBindingAction(key, overrides) return (overrides and aliases[key]) or busy[key] or "" end
-function GetBindingKey(cmd) if cmd=="ACTIONBUTTON1" then return "1" end end
+function GetBindingKey(cmd)
+    if cmd=="ACTIONBUTTON1" then return "1" end
+    for key,bound in pairs(busy) do if bound==cmd and cmd=="TARGETNEARESTENEMY" then return key end end
+end
 local touched={}
 -- Per-slot overrides: perSlot[slot] = {start=, duration=, charges=}.
 local perSlot = {}
@@ -190,6 +193,7 @@ if enemyMode then
     function UnitIsFriend(_,u) return unitField(u,"friend") end
     C_NamePlate={GetNamePlateForUnit=function(u) return platesByUnit[u] end}
 end
+if enemyMode then busy["TAB"]="TARGETNEARESTENEMY" end
 local enemyConfig = enemyMode and {count=4, dirs={[1]=0,[2]=90,[3]=180,[4]=270}} or nil
 if enemyFull then enemyConfig = {count=12, nearby=true, dirs={}} end
 loading=true
@@ -314,37 +318,26 @@ if enemyMode then
     end
     local function enemyWords()
         local s=L.enemyStart
-        assert(cell(s)==0xE4A and cell(s+1)==1 and cell(s+3)==12)
+        assert(cell(s)==0xE4A and cell(s+1)==2 and cell(s+3)==12)
         assert(cell(s+4+36)==checksum(s, s+3+36), "enemy checksum")
-        local out={flags=cell(s+2)}
+        local out={flags=cell(s+2)%4, cycle=math.floor(cell(s+2)/4)}
         for k=1,12 do
             local base=s+4+(k-1)*3
-            assert(cell(base)==k)
-            out[k]={bits=cell(base+1), key=cell(base+2)}
+            assert(cell(base)==k and cell(base+2)==0, "reserved word")
+            out[k]={bits=cell(base+1)}
         end
         return out
     end
     step(); assert(events.NAME_PLATE_UNIT_ADDED and events.NAME_PLATE_UNIT_REMOVED and events.PLAYER_TARGET_CHANGED)
-    -- One secure "target" button per nameplate token 1..40, never a macro.
-    local buttons = {}
-    for _,fr in ipairs(frames) do if fr.name and fr.name:match("^WFP_NP%d+$") then buttons[tonumber(fr.name:sub(7))]=fr end end
-    for u=1,40 do
-        local b=buttons[u]
-        assert(b and b.template=="SecureActionButtonTemplate" and b.attrs.type=="target" and b.attrs.unit=="nameplate"..u, u)
-        assert(b.attrs.macrotext==nil)
-    end
-    assert(buttons[41]==nil)
-    -- Every button is bound inside the shared key range without colliding with action or preview keys.
-    local used, npKey = {}, {}
-    for key,cmd in pairs(aliases) do
-        local u=cmd:match("^CLICK WFP_NP(%d+):LeftButton$")
-        if u then npKey[tonumber(u)]=keyToken[key] end
-        assert(not used[key]); used[key]=true
-    end
-    for u=1,40 do assert(npKey[u] and npKey[u]>0 and npKey[u]<=511, u) end
-    assert(aliases[next(aliases)] and cell(24)>0 and cell(29)>0)
+    -- nameplateN cannot be targeted by addon code (/target nameplateN, [@nameplateN] and a secure
+    -- "target" button are all ignored by the client), so no per-nameplate button may exist.
+    for _,fr in ipairs(frames) do assert(not (fr.name and fr.name:match("^WFP_NP")), fr.name) end
+    for _,cmd in pairs(aliases) do assert(not cmd:match("WFP_NP"), cmd) end
     local wire=enemyWords()
-    for k=1,12 do assert(wire[k].key==0 and wire[k].bits==0) end
+    -- The player's own Tab binding is relayed as the cycle key, with no new override binding.
+    assert(wire.cycle==keyToken["TAB"] and wire.cycle>0 and wire.cycle<=511, wire.cycle)
+    assert(aliases["TAB"]==nil)
+    for k=1,12 do assert(wire[k].bits==0) end
     -- Friendly, dead and secret plates never get numbers. High tokens and neutral units do.
     local p1, p2, p3, p4, p14, p23, p30 = plate(10), plate(12), plate(14), plate(16), plate(18), plate(20), plate(22)
     units.nameplate1={exists=true, hostile=false, reaction=5, friend=true}; platesByUnit.nameplate1=p1
@@ -367,9 +360,6 @@ if enemyMode then
     wire=enemyWords()
     assert(wire[1].bits==1+8+16, wire[1].bits)
     assert(wire[2].bits==1 and wire[3].bits==1 and wire[4].bits==1 and wire[5].bits==0)
-    -- Each number carries the key of the nameplate button it maps to.
-    assert(wire[1].key==npKey[2] and wire[2].key==npKey[14] and wire[3].key==npKey[23] and wire[4].key==npKey[30])
-    assert(wire[5].key==0)
     -- Current target: thick gold ring, pulsing glow driven by OnUpdate.
     target="nameplate2"; combat=true; event("PLAYER_TARGET_CHANGED"); step()
     wire=enemyWords()
@@ -379,18 +369,18 @@ if enemyMode then
     if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file); file:close() end
     -- Numbers are sticky: the ticker never renumbers live units.
     hooks.OnUpdate(nil,.26); hooks.OnUpdate(nil,.26)
-    wire=enemyWords(); assert(wire[1].key==npKey[2] and wire[2].key==npKey[14])
+    wire=enemyWords(); assert(wire[1].bits==1+2+8+16 and wire[2].bits==1)
     -- The client still returns the old plate during REMOVED; the badge must go at once.
     event("NAME_PLATE_UNIT_REMOVED", "nameplate2")
     assert(not b1.shown and b1.parent==UIParent and not b1.scripts.OnUpdate)
-    step(); wire=enemyWords(); assert(wire[1].bits==0 and wire[1].key==0)
+    step(); wire=enemyWords(); assert(wire[1].bits==0)
     -- The same token comes back as another mob straight away: it gets a fresh number,
     -- #1 rests first so a flick aimed at the old #1 never lands on the newcomer.
     target=nil; units.nameplate2={exists=true, hostile=true, tap=true}
     event("NAME_PLATE_UNIT_ADDED", "nameplate2")
     local b5=badgeOn(p2)
     assert(b5 and b5.label.text=="5" and b5.alpha==.6)
-    step(); wire=enemyWords(); assert(wire[1].bits==0 and wire[5].key==npKey[2] and wire[5].bits==1+4)
+    step(); wire=enemyWords(); assert(wire[1].bits==0 and wire[5].bits==1+4)
     -- After the rest period the smallest free number is handed out again.
     now=now+1
     local p6=plate(24); units.nameplate6={exists=true, hostile=true}; platesByUnit.nameplate6=p6
@@ -409,23 +399,25 @@ if enemyMode then
     assert(badgeOn(platesByUnit.nameplate38) and badgeOn(platesByUnit.nameplate38).label.text=="2")
     -- Combat never reconfigures the secure buttons.
     event("UPDATE_BINDINGS"); step()
-    print("Enemy nameplate relay passed for 40 secure target buttons, sticky compact numbers across high and neutral tokens, target highlight, removal, reuse delay and wire encoding.")
+    print("Enemy nameplate relay passed for the relayed target-nearest-enemy key, sticky compact numbers across high and neutral tokens, target highlight, removal, reuse delay and wire encoding.")
     return
 end
 if enemyFull then
-    -- A full eight-bar + stance layout still binds every action and all 40 nameplate
-    -- buttons on distinct keys; tooltip previews take whatever is left.
+    -- A full eight-bar + stance layout still binds every action on a distinct key, and with no
+    -- Tab binding of its own the cycle key gets an override binding on a spare chord first.
     step()
-    local used, np, actions = {}, 0, 0
+    local used, cycle, actions = {}, nil, 0
     for key,cmd in pairs(aliases) do
         assert(not used[key]); used[key]=true
-        if cmd:match("^CLICK WFP_NP%d+:LeftButton$") then np=np+1
+        if cmd=="TARGETNEARESTENEMY" then cycle=key
         elseif not cmd:match("^CLICK ") then actions=actions+1 end
     end
-    assert(np==40, np)
+    assert(cycle, "cycle key bound")
+    local s=L.enemyStart
+    assert(cell(s)==0xE4A and cell(s+1)==2 and math.floor(cell(s+2)/4)>0)
     -- Stances beyond the two known forms report no key by design.
     for index=1,98 do assert(cell(23+(index-1)*7+1)>0, index) end
-    print("Full layout binds all 106 actions and 40 nameplate targeting keys without collisions.")
+    print("Full layout binds all 106 actions plus the target-nearest-enemy key without collisions.")
     return
 end
 if barsMode then

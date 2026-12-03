@@ -10,23 +10,23 @@ class EnemyWireTest {
     private val words = WirePixels.csv("relay-enemy-frame.csv").single()
     private val enemyStart = 24 + 7 + 1 + ActionBarWire.IDENTITY_CELLS
 
-    @Test fun decodesNumberedEnemiesTargetAndKeysFromLua() {
+    @Test fun decodesNumberedEnemiesTargetAndCycleKeyFromLua() {
         val frame = WirePixels(words, 1).decode()!!
         val enemies = frame.enemies!!
         assertTrue(enemies.inCombat && enemies.hasTarget)
         assertEquals(12, enemies.slots.size)
         val first = enemies.slot(1)!!
         assertTrue(first.exists && first.target && first.inCombat && first.elite && !first.tapDenied)
+        assertEquals(1, enemies.targetIndex)
         assertEquals(List(4) { true } + List(8) { false }, enemies.slots.map { it.exists })
         assertEquals((1..4).toList(), EnemySync.run { reset(); update(enemies, 0); nearby(1).map { it.index } })
         EnemySync.reset()
-        val keys = enemies.slots.take(4).map { it.key }
-        assertTrue(keys.all { it in 1..511 } && keys.toSet().size == 4)
-        // Free numbers carry no key, so a stale number can never fire a binding.
-        assertTrue(enemies.slots.drop(4).all { it.key == 0 })
-        // Targeting keys never collide with the action or tooltip keys of the same frame.
+        // The fixture binds Tab to "target nearest enemy"; its token is relayed in the flags word.
+        assertEquals(BindingCombo.of(com.winlator.inputcontrols.Binding.KEY_TAB), ActionBarSync.keyCombo(enemies.cycleKey))
+        // Numbers carry no key of their own any more: nameplateN cannot be targeted.
+        assertTrue(enemies.slots.all { it.key == 0 })
         val action = frame.slots[1]!!
-        assertFalse(action.key in keys || action.previewKey in keys || frame.dismissKey in keys)
+        assertFalse(enemies.cycleKey == action.previewKey || enemies.cycleKey == frame.dismissKey)
         assertNull(enemies.slot(13))
     }
 
@@ -35,27 +35,42 @@ class EnemyWireTest {
         val frame = WirePixels(damaged, 1).decode()!!
         assertNull(frame.enemies)
         assertNotNull(frame.slots[1])
-        val unknownVersion = words.toMutableList().apply { this[enemyStart + 1] = 2 }
+        val unknownVersion = words.toMutableList().apply { this[enemyStart + 1] = 3 }
         assertNull(WirePixels(unknownVersion, 1).decode()!!.enemies)
         assertNull(WirePixels(words.take(enemyStart), 1).decode()!!.enemies)
     }
 
-    @Test fun bindingOnlyForLiveFreshEnemies() {
+    @Test fun versionOneTrailersStillDecodeWithoutACycleKey() {
+        // Same layout, but the old flags word (0..3) and checksum: the cycle key is simply unknown.
+        val old = words.toMutableList()
+        val flags = old[enemyStart + 2] and 3
+        old[enemyStart + 1] = 1; old[enemyStart + 2] = flags
+        var sum = 0
+        for (i in enemyStart until enemyStart + 4 + 36) sum = wireSum(sum, old[i])
+        old[enemyStart + 4 + 36] = sum
+        val enemies = WirePixels(old, 1).decode()!!.enemies!!
+        assertEquals(0, enemies.cycleKey)
+        assertEquals(1, enemies.targetIndex)
+        // A version 1 trailer must not carry a key token.
+        val smuggled = old.toMutableList().apply { this[enemyStart + 2] = flags + 4 * 100 }
+        assertNull(WirePixels(smuggled, 1).decode()!!.enemies)
+    }
+
+    @Test fun nearbyListsOnlyLiveFreshEnemies() {
         EnemySync.reset()
         val enemies = WirePixels(words, 1).decode()!!.enemies!!
         EnemySync.update(enemies, 10_000)
-        val combo = EnemySync.binding(2, 10_100)
-        assertFalse(combo.isEmpty)
-        assertEquals(ActionBarSync.keyCombo(enemies.slot(2)!!.key), combo)
-        assertEquals(BindingCombo.none(), EnemySync.binding(5, 10_100))
-        assertEquals(BindingCombo.none(), EnemySync.binding(13, 10_100))
-        assertEquals(BindingCombo.none(), EnemySync.binding(2, 10_000 + EnemySync.STALE_MS))
+        assertEquals(listOf(1, 2, 3, 4), EnemySync.nearby(10_100).map { it.index })
+        assertNull(EnemySync.slot(5, 10_100))
+        assertNull(EnemySync.slot(2, 10_000 + EnemySync.STALE_MS))
         assertTrue(EnemySync.nearby(10_000 + EnemySync.STALE_MS).isEmpty())
         // A frame without the trailer keeps the last one, which then simply goes stale.
+        val before = EnemySync.sequence
         EnemySync.update(null, 10_200)
-        assertFalse(EnemySync.binding(2, 10_300).isEmpty)
+        assertEquals(before, EnemySync.sequence)
+        assertNotNull(EnemySync.slot(2, 10_300))
         EnemySync.reset()
-        assertTrue(EnemySync.binding(2, 10_300).isEmpty)
+        assertNull(EnemySync.slot(2, 10_300))
     }
 
     @Test fun paletteGivesEachNumberItsOwnOpaqueColour() {
