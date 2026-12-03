@@ -16,6 +16,13 @@ public abstract class MouseEventFlags {
     public static final int VIRTUALDESK = 0x4000;
     public static final int ABSOLUTE = 0x8000;
 
+    /** Buttons still down after [flags] is sent, given those down before, as LEFTDOWN/RIGHTDOWN/MIDDLEDOWN bits. */
+    public static int updateHeldButtons(int held, int flags) {
+        int down = flags & (LEFTDOWN | RIGHTDOWN | MIDDLEDOWN);
+        int up = (flags & (LEFTUP | RIGHTUP | MIDDLEUP)) >> 1;
+        return (held | down) & ~up;
+    }
+
     public static int getFlagFor(Pointer.Button button, boolean isActionDown) {
         switch (button) {
             case BUTTON_LEFT:

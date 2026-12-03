@@ -103,11 +103,13 @@ internal object EnemyMarker {
         fun read(x: Int, y: Int): Hit? {
             val first = whiteRun(x, y, MAX_CELL + 1)
             if (first < MIN_CELL || first > MAX_CELL) return null
-            // The closing sentinel starts about four cells later; its end fixes the real cell pitch.
+            // The closing sentinel starts about four cells later; its end fixes the real cell pitch. On a
+            // half-pixel position each cell loses one edge column to blending, so the first run can be a
+            // pixel short of the pitch and the search reaches one pixel per cell further.
             val guess = first.toFloat()
             var endB = -1
             val from = (x + 3.5f * guess).toInt()
-            val to = (x + 4.5f * guess).roundToInt()
+            val to = (x + 4.5f * (guess + 1f)).roundToInt()
             for (sx in from..to) if (white(sx, y)) {
                 val run = whiteRun(sx, y, MAX_CELL + 2)
                 if (run >= MIN_CELL - 1) { endB = sx + run; break }

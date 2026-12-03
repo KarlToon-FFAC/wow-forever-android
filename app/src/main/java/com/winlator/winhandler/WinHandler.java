@@ -68,7 +68,8 @@ public class WinHandler {
     private volatile int currentControllerId;
     private byte dinputMapperType;
     private final List<Integer> gamepadClients;
-    private boolean initReceived;
+    private volatile boolean initReceived;
+    private volatile int heldMouseButtons;
     private InetAddress localhost;
     private OnGetProcessInfoListener onGetProcessInfoListener;
     private PreferredInputApi preferredInputApi;
@@ -428,7 +429,18 @@ public class WinHandler {
         });
     }
 
+    /** Win32 mouse buttons this side has pressed and not yet released, as LEFTDOWN/RIGHTDOWN/MIDDLEDOWN flags. */
+    public int getHeldMouseButtons() {
+        return heldMouseButtons;
+    }
+
+    /** True once winhandler.exe has connected, so mouse and keyboard events are delivered. */
+    public boolean isConnected() {
+        return initReceived;
+    }
+
     public void mouseEvent(final int flags, final int dx, final int dy, final int wheelDelta) {
+        heldMouseButtons = MouseEventFlags.updateHeldButtons(heldMouseButtons, flags);
         if (this.initReceived) {
             addAction(() -> {
                 this.sendData.rewind();

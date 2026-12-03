@@ -3,7 +3,7 @@
     <string name="gyro_motion_style">转向方式</string>
     <string name="gyro_rate_aim">体感瞄准</string>
     <string name="gyro_screen_roll">歪头转向</string>
-    <string name="gyro_screen_roll_help">启用时的握姿为中位。选择歪头转向后，像转方向盘一样向左或向右歪手机，保持倾斜会持续转动视角，回正即停止。</string>
+    <string name="gyro_screen_roll_help">手机垂直地面（竖直）为中位，除非你自行校准。像转方向盘一样向左或向右歪手机，保持倾斜会持续转动视角，回正即停止。</string>
     <string name="gyro_roll_sensitivity_help">灵敏度越高，达到右摇杆最大水平输入所需的倾角越小。</string>
     <string name="gyro_roll_threshold">转向触发阈值</string>
     <string name="batch_select">多选</string>
@@ -69,10 +69,10 @@
     <string name="quadrant_touchpad_sensitivity_help">在该象限拖动时鼠标移动的速度倍率，1.0× 为原速度。</string>
     <string name="gyro_section_calibration">校准</string>
     <string name="gyro_calibrate">校准陀螺仪 / 设为当前零点</string>
-    <string name="gyro_calibrate_help">以舒适的游戏姿势握住手机保持不动后点击。左右倾斜将以此为中心对称计算，同时消除陀螺仪零漂。</string>
+    <string name="gyro_calibrate_help">默认以手机垂直地面为零点。若想改用自己习惯的姿势，请以该姿势握稳手机后点击，之后左右倾斜将以此为中心对称计算，同时消除陀螺仪零漂。</string>
     <string name="gyro_calibrating">请保持不动…</string>
     <string name="gyro_calibration_saved">已校准：握持角度 %1$.0f°，零漂 %2$.2f°/秒</string>
-    <string name="gyro_calibration_none">未校准：每次启动陀螺仪时以当时姿势为零点</string>
+    <string name="gyro_calibration_none">未校准（默认以手机垂直地面为零点）</string>
     <string name="gyro_calibration_failed_motion">校准失败：手机在移动，请保持静止后重试。</string>
     <string name="gyro_calibration_failed_sensor">校准失败：没有传感器数据</string>
     <string name="gyro_calibration_reset">重置校准</string>

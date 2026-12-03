@@ -3,7 +3,7 @@
     <string name="gyro_motion_style">Motion style</string>
     <string name="gyro_rate_aim">Motion aiming</string>
     <string name="gyro_screen_roll">Screen roll steering</string>
-    <string name="gyro_screen_roll_help">For screen roll, hold the phone in your playing position when gyro activates. Roll left or right like a steering wheel to turn the camera; return to center to stop.</string>
+    <string name="gyro_screen_roll_help">For screen roll, hold the phone upright and roll left or right like a steering wheel to turn the camera; upright (vertical to the ground) is the center unless you calibrate.</string>
     <string name="gyro_roll_sensitivity_help">Higher sensitivity reaches full horizontal stick input with less tilt.</string>
     <string name="gyro_roll_threshold">Turn threshold</string>
     <string name="batch_select">Multi-select</string>
@@ -69,10 +69,10 @@
     <string name="quadrant_touchpad_sensitivity_help">Scales cursor movement when dragging in this quadrant. 1.0× keeps the previous speed.</string>
     <string name="gyro_section_calibration">Calibration</string>
     <string name="gyro_calibrate">Calibrate / set current pose as center</string>
-    <string name="gyro_calibrate_help">Hold the phone still in your comfortable playing pose, then tap. Tilting left and right is measured from this center, symmetrically. Also removes gyroscope drift.</string>
+    <string name="gyro_calibrate_help">By default the center is the phone vertical to the ground. To use your own pose instead, hold the phone still in it and tap; left and right tilts are then measured symmetrically from there. Also removes gyroscope drift.</string>
     <string name="gyro_calibrating">Hold still…</string>
     <string name="gyro_calibration_saved">Calibrated: grip angle %1$.0f°, drift %2$.2f°/s</string>
-    <string name="gyro_calibration_none">Not calibrated: the center is taken when gyro starts</string>
+    <string name="gyro_calibration_none">Not calibrated (default: phone vertical to the ground is the zero point)</string>
     <string name="gyro_calibration_failed_motion">Calibration failed: the phone moved. Hold it still and try again.</string>
     <string name="gyro_calibration_failed_sensor">Calibration failed: no sensor data</string>
     <string name="gyro_calibration_reset">Reset calibration</string>

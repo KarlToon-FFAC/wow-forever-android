@@ -11,9 +11,15 @@ class EnemyClickTargeterTest {
         val log = mutableListOf<String>()
         val times = mutableMapOf<String, Long>()
         var at = ActionBarSync.ScreenPoint(640, 360)
+        /** Offset a relative move lands at, as a reported Win32 cursor position would show; used once per move. */
+        val landings = ArrayDeque<Pair<Int, Int>>()
         override val usable get() = usableNow
         override fun position() = at
-        override fun moveTo(x: Int, y: Int) { at = ActionBarSync.ScreenPoint(x, y); log += "move $x,$y"; times.putIfAbsent("move", now) }
+        override fun moveTo(x: Int, y: Int) {
+            val (ox, oy) = landings.removeFirstOrNull() ?: (0 to 0)
+            at = ActionBarSync.ScreenPoint(x + ox, y + oy); log += "move $x,$y"; times.putIfAbsent("move", now)
+            times["lastMove"] = now
+        }
         override fun pressLeft() { log += "press"; times["press"] = now }
         override fun releaseLeft() { log += "release"; times["release"] = now }
     }
@@ -57,6 +63,8 @@ class EnemyClickTargeterTest {
         assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.log)
         assertTrue(pressedAt - movedAt >= EnemyClickTargeter.SETTLE_MS)
         assertTrue(releasedAt - pressedAt >= EnemyClickTargeter.HOLD_MS)
+        // The cursor stays on the bar until WoW has handled the button-up.
+        assertTrue(pointer.times.getValue("lastMove") - releasedAt >= EnemyClickTargeter.RESTORE_DELAY_MS)
         assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
         assertEquals(ActionBarSync.ScreenPoint(300, 210), targeter.clickedAt)
         assertFalse(targeter.active)
@@ -136,7 +144,9 @@ class EnemyClickTargeterTest {
         targeter.start(2, now)
         pending!!.onMarkers(mapOf(2 to ActionBarSync.ScreenPoint(300, 210)))
         now += 16; targeter.step(now)          // moved
-        now += 30; targeter.step(now)          // pressed
+        now += EnemyClickTargeter.SETTLE_MS - 1; targeter.step(now)
+        assertEquals("still settling", listOf("move 300,210"), pointer.log)
+        now += 1; targeter.step(now)           // pressed
         assertEquals(listOf("move 300,210", "press"), pointer.log)
         targeter.cancel()
         assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.log)
@@ -146,5 +156,45 @@ class EnemyClickTargeterTest {
         targeter.start(2, now)
         targeter.cancel()
         assertNull(pending)
+    }
+
+    @Test fun timingSpansSeveralGameFrames() {
+        // At 30 fps a frame is 33 ms: the press waits three frames after the move, the cursor stays four
+        // more after the release.
+        assertTrue(EnemyClickTargeter.SETTLE_MS >= 99)
+        assertTrue(EnemyClickTargeter.HOLD_MS >= 50)
+        assertTrue(EnemyClickTargeter.RESTORE_DELAY_MS >= 132)
+    }
+
+    @Test fun cancelAfterReleaseOnlyRestores() {
+        targeter.start(2, now)
+        pending!!.onMarkers(mapOf(2 to ActionBarSync.ScreenPoint(300, 210)))
+        now += 16; targeter.step(now)
+        now += EnemyClickTargeter.SETTLE_MS; targeter.step(now)
+        now += EnemyClickTargeter.HOLD_MS; targeter.step(now)
+        assertEquals(listOf("move 300,210", "press", "release"), pointer.log)
+        now += EnemyClickTargeter.RESTORE_DELAY_MS / 2; targeter.step(now)
+        assertEquals("cursor still on the bar", listOf("move 300,210", "press", "release"), pointer.log)
+        targeter.cancel()
+        assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.log)
+        assertEquals(EnemyClickTargeter.Outcome.CANCELLED, targeter.outcome)
+    }
+
+    @Test fun relativeMoveReportedOffTargetIsAimedAgain() {
+        pointer.landings += 9 to -7               // Win32 cursor report: landed 9,-7 off
+        targeter.start(2, now)
+        pending!!.onMarkers(mapOf(2 to ActionBarSync.ScreenPoint(300, 210)))
+        run { if (pointer.log.contains("release")) current = frame(target = 2) }
+        assertEquals(listOf("move 300,210", "move 300,210", "press", "release", "move 640,360"), pointer.log)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+    }
+
+    @Test fun cursorThatNeverReachesTheMarkerIsNotClicked() {
+        repeat(EnemyClickTargeter.MAX_CORRECTIONS + 1) { pointer.landings += 40 to 40 }
+        targeter.start(2, now)
+        pending!!.onMarkers(mapOf(2 to ActionBarSync.ScreenPoint(300, 210)))
+        run()
+        val moves = List(EnemyClickTargeter.MAX_CORRECTIONS + 1) { "move 300,210" }
+        assertMissedQuietly(moves + "move 640,360")
     }
 }

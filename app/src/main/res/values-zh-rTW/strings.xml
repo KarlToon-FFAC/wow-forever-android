@@ -89,9 +89,9 @@
     <string name="quick_menu_tab_mechanics">公共機制</string>
     <string name="enemy_targeting_mode_title">敵對目標切換方式</string>
     <string name="enemy_targeting_click">滑鼠點擊血條</string>
-    <string name="enemy_targeting_click_description">只點擊編號對應血條上的標記來選中目標；標記被遮擋、找不到或點擊未選中時不做任何事，不會按 Tab。</string>
+    <string name="enemy_targeting_click_description">點血條上的編號標記選中；找不到就不操作。</string>
     <string name="enemy_targeting_tab">Tab 閉環切換</string>
-    <string name="enemy_targeting_tab_description">只循環「選擇最近的敵人」直到選中該編號；不掃描畫面，也不點擊。</string>
+    <string name="enemy_targeting_tab_description">循環「選擇最近的敵人」直到選中該編號。</string>
     <string name="performance_hud">效能 HUD</string>
     <string name="performance_hud_position_lock">鎖定 HUD 位置</string>
     <string name="performance_hud_position_lock_summary">鎖定後，點擊和滑動會傳給下方的按鍵或遊戲。</string>

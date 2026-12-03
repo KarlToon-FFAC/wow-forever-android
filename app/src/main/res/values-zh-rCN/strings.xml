@@ -89,9 +89,9 @@
     <string name="quick_menu_tab_mechanics">公共机制</string>
     <string name="enemy_targeting_mode_title">敌对目标切换方式</string>
     <string name="enemy_targeting_click">鼠标点击血条</string>
-    <string name="enemy_targeting_click_description">只点击编号对应血条上的标记来选中目标；标记被遮挡、找不到或点击未选中时不做任何事，不会按 Tab。</string>
+    <string name="enemy_targeting_click_description">点血条上的编号标记选中；找不到就不操作。</string>
     <string name="enemy_targeting_tab">Tab 闭环切换</string>
-    <string name="enemy_targeting_tab_description">只循环“选择最近的敌人”直到选中该编号；不扫描画面，也不点击。</string>
+    <string name="enemy_targeting_tab_description">循环“选择最近的敌人”直到选中该编号。</string>
     <string name="performance_hud">性能 HUD</string>
     <string name="performance_hud_position_lock">锁定 HUD 位置</string>
     <string name="performance_hud_position_lock_summary">锁定后，点击和滑动会传给下方的按键或游戏。</string>
@@ -684,7 +684,7 @@
     <string name="gyro_output">输出</string>
     <string name="gyro_output_subtitle">选择设备动作所控制的输出。</string>
     <string name="gyro_tilt_steering">倾斜转向</string>
-    <string name="gyro_tilt_steering_subtitle">保持设备倾斜可持续产生摇杆水平输入。每次激活陀螺仪时，当前位置都会被设为中心。</string>
+    <string name="gyro_tilt_steering_subtitle">保持设备倾斜可持续产生摇杆水平输入。中心为手机垂直地面的姿态（或你校准的姿态）。</string>
     <string name="gyro_tilt_unavailable">此设备不提供倾斜转向所需的方向传感器。</string>
     <string name="gyro_activation">激活方式</string>
     <string name="gyro_activation_help">按住、切换和棘轮模式使用分配给陀螺仪的控制。</string>

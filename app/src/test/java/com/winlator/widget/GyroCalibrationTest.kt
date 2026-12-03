@@ -150,3 +150,181 @@ class GyroCalibrationTest {
         assertEquals(settings.neutralUpZ, reset.neutralUpZ, 0f)
     }
 }
+
+/** Drives the real controller with synthetic sensor events for every supported tilt sensor. */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+class GyroVerticalZeroTest {
+    private val sensorTypes = listOf(
+        Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR,
+        Sensor.TYPE_GRAVITY, Sensor.TYPE_ACCELEROMETER,
+    )
+    private val z = floatArrayOf(0f, 0f, 1f)
+
+    private class Rig(val controller: GyroController, val sensor: Sensor, val type: Int) {
+        val sticks = mutableListOf<Triple<Float, Float, Boolean>>()
+        var time = 1_000_000_000L
+    }
+
+    private fun rig(type: Int, rotation: Int = Surface.ROTATION_0, settings: GyroSettings = tilt()): Rig {
+        val manager = org.mockito.kotlin.mock<android.hardware.SensorManager>()
+        val sensor = org.mockito.kotlin.mock<Sensor>()
+        org.mockito.kotlin.whenever(sensor.type).thenReturn(type)
+        org.mockito.kotlin.whenever(manager.getDefaultSensor(type)).thenReturn(sensor)
+        org.mockito.kotlin.whenever(manager.registerListener(
+            org.mockito.kotlin.any<android.hardware.SensorEventListener>(), org.mockito.kotlin.any<Sensor>(), org.mockito.kotlin.any<Int>(),
+        )).thenReturn(true)
+        val display = org.mockito.kotlin.mock<android.view.Display>()
+        org.mockito.kotlin.whenever(display.rotation).thenReturn(rotation)
+        val windows = org.mockito.kotlin.mock<android.view.WindowManager>()
+        org.mockito.kotlin.whenever(windows.defaultDisplay).thenReturn(display)
+        val context = org.mockito.kotlin.mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.content.Context.SENSOR_SERVICE)).thenReturn(manager)
+        org.mockito.kotlin.whenever(context.getSystemService(android.content.Context.WINDOW_SERVICE)).thenReturn(windows)
+        lateinit var rig: Rig
+        val controller = GyroController(context, object : GyroController.Listener {
+            override fun onGyroMouseDelta(x: Int, y: Int) {}
+            override fun onGyroStick(x: Float, y: Float, rightStick: Boolean) { rig.sticks += Triple(x, y, rightStick) }
+            override fun onGyroActiveChanged(active: Boolean) {}
+        })
+        rig = Rig(controller, sensor, type)
+        controller.setSettings(settings)
+        controller.setHasProfile(true)
+        controller.onAttachedToWindow()
+        return rig
+    }
+
+    private fun tilt(mode: Int = GyroSettings.MODE_LEFT_STICK, roll: Boolean = false) = GyroSettings(
+        mode = mode, tiltSteeringEnabled = true, screenRollSteering = roll,
+        tiltFullScaleDegrees = 30f, tiltDeadzoneDegrees = 2f,
+    )
+
+    private fun quaternionFor(up: FloatArray): FloatArray {
+        // Rotation taking the device-frame vector `up` onto world Z; its third matrix row is `up`.
+        val ax = up[1]; val ay = -up[0]
+        val sinAngle = kotlin.math.hypot(ax, ay)
+        val angle = kotlin.math.atan2(sinAngle, up[2])
+        if (sinAngle < 1e-6f) return floatArrayOf(0f, 0f, 0f, if (up[2] > 0) 1f else 0f)
+        val s = sin(angle / 2); val c = cos(angle / 2)
+        return floatArrayOf(ax / sinAngle * s, ay / sinAngle * s, 0f, c)
+    }
+
+    /** Feeds one display-frame up vector (converted to device axes) and returns the stick x it produced. */
+    private fun feed(rig: Rig, displayUp: FloatArray, rotation: Int = Surface.ROTATION_0): Float {
+        val device = when (rotation) {
+            Surface.ROTATION_90 -> floatArrayOf(-displayUp[1], displayUp[0], displayUp[2])
+            Surface.ROTATION_180 -> floatArrayOf(-displayUp[0], -displayUp[1], displayUp[2])
+            Surface.ROTATION_270 -> floatArrayOf(displayUp[1], -displayUp[0], displayUp[2])
+            else -> displayUp
+        }
+        val values = when (rig.type) {
+            Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> quaternionFor(device)
+            else -> floatArrayOf(device[0] * 9.81f, device[1] * 9.81f, device[2] * 9.81f)
+        }
+        val repeats = if (rig.type == Sensor.TYPE_ACCELEROMETER) 150 else 1 // let the accel low-pass settle
+        repeat(repeats) {
+            val event = android.hardware.SensorEvent::class.java.getDeclaredConstructor(Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }.newInstance(values.size)
+            event.sensor = rig.sensor
+            System.arraycopy(values, 0, event.values, 0, values.size)
+            rig.time += 1_000_000_000L
+            event.timestamp = rig.time
+            rig.controller.onSensorChanged(event)
+        }
+        return rig.sticks.lastOrNull()?.first ?: 0f
+    }
+
+    /** Display-frame up for a phone pitched back [pitch]° from vertical, then twisted [roll]° (+ = right). */
+    private fun pose(pitch: Double, roll: Double): FloatArray {
+        val p = Math.toRadians(pitch); val r = Math.toRadians(roll)
+        val a = cos(p); val b = sin(p)
+        return floatArrayOf((-a * sin(r)).toFloat(), (a * cos(r)).toFloat(), b.toFloat())
+    }
+
+    @Test fun enablingGyroWhileTiltedStillDeflectsFromTheVerticalZero() {
+        for (type in sensorTypes) for (pitch in listOf(0.0, 50.0)) {
+            val leftOn = rig(type)
+            assertTrue("type $type pitch $pitch", feed(leftOn, pose(pitch, -15.0)) < -0.1f) // 15° left, first sample
+            val rightOn = rig(type)
+            assertTrue(feed(rightOn, pose(pitch, 15.0)) > 0.1f)
+        }
+    }
+
+    @Test fun uprightIsZeroAtAnyPitchAndNeverDriftsToTheEnablePose() {
+        for (type in sensorTypes) for (roll in listOf(false, true)) {
+            val mode = if (roll) GyroSettings.MODE_RIGHT_STICK else GyroSettings.MODE_LEFT_STICK
+            for (pitch in listOf(0.0, 20.0, 45.0, 60.0)) {
+                val rig = rig(type, settings = tilt(mode, roll))
+                feed(rig, pose(pitch, 0.0))
+                assertTrue("type $type roll $roll pitch $pitch", rig.sticks.all { it.first == 0f })
+            }
+            // Enabled 15° crooked, held there for a long time: still deflected, never re-centered.
+            val rig = rig(type, settings = tilt(mode, roll))
+            val first = feed(rig, pose(50.0, -15.0))
+            repeat(5) { feed(rig, pose(50.0, -15.0)) }
+            assertEquals(first, rig.sticks.last().first, 1e-6f)
+            assertTrue(first < -0.1f)
+            assertEquals(0f, feed(rig, pose(50.0, 0.0)), 0f)
+        }
+    }
+
+    @Test fun plusAndMinusTwentyDegreesAreStrictMirrors() {
+        for (type in sensorTypes) for (roll in listOf(false, true)) for (pitch in listOf(0.0, 30.0, 55.0)) {
+            val mode = if (roll) GyroSettings.MODE_RIGHT_STICK else GyroSettings.MODE_LEFT_STICK
+            val r = rig(type, settings = tilt(mode, roll))
+            val right = feed(r, pose(pitch, 20.0))
+            val left = feed(r, pose(pitch, -20.0))
+            assertTrue("type $type roll $roll pitch $pitch", right > 0.2f)
+            assertEquals(-right, left, 2e-4f)
+        }
+    }
+
+    @Test fun verticalMeansUprightInEveryDisplayRotation() {
+        for (rotation in listOf(Surface.ROTATION_0, Surface.ROTATION_90, Surface.ROTATION_180, Surface.ROTATION_270)) {
+            for (type in listOf(Sensor.TYPE_GRAVITY, Sensor.TYPE_GAME_ROTATION_VECTOR)) {
+                val r = rig(type, rotation)
+                assertEquals(0f, feed(r, pose(45.0, 0.0), rotation), 0f)
+                val right = feed(r, pose(45.0, 20.0), rotation)
+                val left = feed(r, pose(45.0, -20.0), rotation)
+                assertTrue(right > 0.1f)
+                assertEquals(-right, left, 2e-4f)
+            }
+        }
+    }
+
+    @Test fun customCalibrationMovesZeroAndResetReturnsToVertical() {
+        val custom = pose(40.0, -12.0) // user's comfortable crooked grip
+        for (type in sensorTypes) {
+            val calibrated = GyroSettings().withCalibration(custom, null).copy(
+                mode = GyroSettings.MODE_LEFT_STICK, tiltSteeringEnabled = true,
+            )
+            val r = rig(type, settings = calibrated)
+            assertEquals("type $type", 0f, feed(r, custom), 1e-6f)
+            assertTrue(feed(r, pose(40.0, 0.0)) > 0.1f) // vertical is now off-center
+            val rotated = { deg: Double -> floatArrayOf(custom[0], custom[1], custom[2]).let { v ->
+                val a = Math.toRadians(deg).toFloat()
+                floatArrayOf(v[0] * cos(a) - v[1] * sin(a), v[0] * sin(a) + v[1] * cos(a), v[2]) } }
+            val plus = feed(r, rotated(20.0))
+            val minus = feed(r, rotated(-20.0))
+            assertEquals(-plus, minus, 2e-4f)
+            // Reset: true vertical is zero again and the old custom pose deflects.
+            r.controller.setSettings(calibrated.clearCalibration())
+            assertEquals(0f, feed(r, pose(40.0, 0.0)), 0f)
+            assertTrue(feed(r, custom) < -0.05f)
+        }
+    }
+
+    @Test fun verticalTiltMath() {
+        assertEquals(0f, GyroController.verticalTiltRadians(pose(0.0, 0.0), false), 0f)
+        for (pitch in listOf(0.0, 35.0, 70.0)) {
+            val plus = GyroController.verticalTiltRadians(pose(pitch, 20.0), false)
+            val minus = GyroController.verticalTiltRadians(pose(pitch, -20.0), false)
+            assertEquals(-plus, minus, 1e-6f)
+            assertEquals(0f, GyroController.verticalTiltRadians(pose(pitch, 0.0), false), 1e-7f)
+            assertEquals(rad(20.0), GyroController.verticalTiltRadians(pose(pitch, 20.0), true), 1e-5f)
+        }
+        // Phone flat: the wheel angle is undefined and reads 0 instead of jumping.
+        assertEquals(0f, GyroController.verticalTiltRadians(floatArrayOf(0.1f, 0.05f, 0.99f), true), 0f)
+    }
+
+    private fun rad(d: Double) = Math.toRadians(d).toFloat()
+}

@@ -2055,7 +2055,11 @@ private fun SharedMechanicsQuickMenuTab(modifier: Modifier = Modifier) {
     }
 }
 
-/** A settings row with a drop-down choice, styled like [QuickMenuToggleRow]. */
+/**
+ * A settings row with a drop-down choice, styled like [QuickMenuToggleRow]. Stacked vertically (title,
+ * short subtitle, then a full-width selector) so it stays readable in the narrow portrait drawer, where a
+ * side-by-side layout squeezed the text into a one-character column.
+ */
 @Composable
 internal fun QuickMenuDropdownRow(
     title: String,
@@ -2070,7 +2074,7 @@ internal fun QuickMenuDropdownRow(
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     var expanded by remember { mutableStateOf(false) }
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -2096,29 +2100,34 @@ internal fun QuickMenuDropdownRow(
                 onClick = { expanded = true },
             )
             .focusable(interactionSource = interactionSource)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = title,
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                text = subtitle,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
-        Box {
+        Spacer(modifier = Modifier.height(8.dp))
+        // The menu is anchored to this full-width box, so it opens directly under the selector.
+        Box(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .border(1.dp, accentColor.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                     .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -2126,9 +2135,12 @@ internal fun QuickMenuDropdownRow(
             ) {
                 Text(
                     text = options.getOrElse(selectedIndex) { "" },
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
                     imageVector = Icons.Default.ArrowDropDown,

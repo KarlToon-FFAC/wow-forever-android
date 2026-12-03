@@ -114,9 +114,9 @@
     <string name="quick_menu_tab_mechanics">公共机制</string>
     <string name="enemy_targeting_mode_title">敌对目标切换方式</string>
     <string name="enemy_targeting_click">鼠标点击血条</string>
-    <string name="enemy_targeting_click_description">只点击编号对应血条上的标记来选中目标；标记被遮挡、找不到或点击未选中时不做任何事，不会按 Tab。</string>
+    <string name="enemy_targeting_click_description">点血条上的编号标记选中；找不到就不操作。</string>
     <string name="enemy_targeting_tab">Tab 闭环切换</string>
-    <string name="enemy_targeting_tab_description">只循环“选择最近的敌人”直到选中该编号；不扫描画面，也不点击。</string>
+    <string name="enemy_targeting_tab_description">循环“选择最近的敌人”直到选中该编号。</string>
     <string name="tools_wine_processes_running_hint">%1$d running, tap/click a process to close</string>
     <string name="tools_wine_processes_empty">No running EXEs detected.</string>
     <string name="performance_hud">Performance HUD</string>
@@ -673,7 +673,7 @@
     <string name="gyro_output">Output</string>
     <string name="gyro_output_subtitle">Choose what device motion controls.</string>
     <string name="gyro_tilt_steering">Tilt steering</string>
-    <string name="gyro_tilt_steering_subtitle">Hold the device at an angle to sustain horizontal stick input. The current position is centered whenever gyro activates.</string>
+    <string name="gyro_tilt_steering_subtitle">Hold the device at an angle to sustain horizontal stick input. The center is the phone vertical to the ground (or your calibrated pose).</string>
     <string name="gyro_tilt_unavailable">This device does not provide the orientation sensor required for tilt steering.</string>
     <string name="gyro_activation">Activation</string>
     <string name="gyro_activation_help">Hold, Toggle, and Ratchet use a control assigned to Gyro.</string>

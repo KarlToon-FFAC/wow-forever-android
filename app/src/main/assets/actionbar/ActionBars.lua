@@ -636,7 +636,13 @@ local function mount(k, unit)
     if plates[k] ~= plate or bars[k] ~= bar then
         for j, other in pairs(plates) do if j ~= k and other == plate then unmount(j) end end
         if not pcall(b.SetParent, b, plate) then return false end
-        pcall(m.SetParent, m, plate)
+        -- The marker overlaps the bar, so it lives on the bar itself: Plater can give its unit frame a
+        -- different strata from the Blizzard plate (or reparent it), and a marker left on the plate is
+        -- then drawn underneath the bar it marks while the badge beside it still shows.
+        local holder = plate
+        if bar ~= plate and pcall(m.SetParent, m, bar) then holder = bar else pcall(m.SetParent, m, plate) end
+        local strata = readable(holder.GetFrameStrata, holder)
+        if type(strata) == "string" and m.SetFrameStrata then pcall(m.SetFrameStrata, m, strata) end
         local base = math.max(levelOf(plate), levelOf(bar))
         -- Numbers sit left of the bar, so overlapping plates still show them in a column.
         b:ClearAllPoints(); b:SetPoint("RIGHT", bar, "LEFT", -4, 0)

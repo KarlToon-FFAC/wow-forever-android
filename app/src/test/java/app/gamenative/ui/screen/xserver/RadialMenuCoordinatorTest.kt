@@ -213,7 +213,10 @@ class RadialMenuCoordinatorTest {
         scan.onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(321, 123)))
         idle(20)
         assertEquals(listOf("move 321,123"), pointer.log)
-        idle(80)
+        idle(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + app.gamenative.actionbar.EnemyClickTargeter.HOLD_MS + 20)
+        // Released, but the cursor stays on the bar while WoW handles the button-up.
+        assertEquals(listOf("move 321,123", "press", "release"), pointer.log)
+        idle(app.gamenative.actionbar.EnemyClickTargeter.RESTORE_DELAY_MS)
         assertEquals(listOf("move 321,123", "press", "release", "move 700,500"), pointer.log)
         publish(2, setOf(1, 2)); idle(400)
         assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.CLICKED, menu.enemyClicker.outcome)
