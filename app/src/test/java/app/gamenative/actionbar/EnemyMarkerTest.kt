@@ -143,7 +143,7 @@ class EnemyMarkerTest {
 
     /**
      * The in-game layout on a 1152x1152 portrait desktop: thin black-bordered Plater bars, the marker
-     * anchored BOTTOM with a 1-pixel inset, the badge to the left, health text in the bar, and the whole
+     * vertically centred 24 pixels left of the bar centre, the badge to the left, health text in the bar, and the whole
      * plate landing on half-pixel positions so every edge is blended with its neighbour.
      */
     @Test fun platerPlatesAtHalfPixelPositionsOnA1152Desktop() {
@@ -158,10 +158,10 @@ class EnemyMarkerTest {
             val (left, top) = at
             box(left - 1, top - 1, 122, 14, 0x000000)              // Plater border
             box(left, top, 120, 12, 0xB41E1E)                       // 12 px health bar
-            box(left + 30, top + 2, 5, 7, 0xFFFFFF); box(left + 37, top + 2, 4, 7, 0xFFFFFF) // "85%" text
+            box(left + 53, top + 2, 5, 7, 0xFFFFFF); box(left + 60, top + 2, 4, 7, 0xFFFFFF) // centred "85%" text
             box(left - 26, top - 3, 18, 18, 0x000000); box(left - 22, top + 1, 9, 10, 0xFFFFFF) // badge
-            // BOTTOM to BOTTOM, 1 pixel up, horizontally centred: 22x7 marker.
-            EnemyMarker.draw(base, pitch, left + 60 - 11, top + 12 - 1 - 7, k)
+            // CENTER to CENTER, 24 pixels left: 22x7 marker on the 12 px bar.
+            EnemyMarker.draw(base, pitch, left + 60 - 24 - 11, top + 6 - 3, k)
         }
         // Half-pixel placement: every pixel is the mean of itself and its left and upper neighbours.
         val blended = IntArray(base.size)
@@ -180,7 +180,9 @@ class EnemyMarkerTest {
                 val hit = hits.getValue(k)
                 // The click point is on the bar, clear of its border.
                 assertTrue("$name #$k x", hit.x >= at.first + 2 && hit.x <= at.first + 118)
-                assertTrue("$name #$k y ${hit.y}", hit.y >= at.second + 1 && hit.y <= at.second + 12)
+                // ...on its vertical centre (the 12 px bar's middle is top + 6), the most room for motion.
+                assertEquals("$name #$k y", at.second + 6f, hit.y, 1.01f)
+                assertEquals("$name #$k x", at.first + 60f - 24f, hit.x, 1.01f)
             }
         }
     }

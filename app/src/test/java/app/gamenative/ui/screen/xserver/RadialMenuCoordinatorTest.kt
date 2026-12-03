@@ -190,6 +190,11 @@ class RadialMenuCoordinatorTest {
         override fun pressLeft() { log += "press" }
         override fun releaseLeft() { log += "release" }
     }
+    /** Answers every marker scan the click job asks for while the main looper runs for [ms]. */
+    private fun answerScans(ms: Long, markers: Map<Int, app.gamenative.actionbar.ActionBarSync.ScreenPoint>) {
+        var left = ms
+        while (left > 0) { sync.takeMarkerScan()?.onMarkers(markers); idle(minOf(8L, left)); left -= 8 }
+    }
     private val targeting = app.gamenative.actionbar.EnemyTargeting
     private val sync get() = app.gamenative.actionbar.ActionBarSync
 
@@ -213,13 +218,16 @@ class RadialMenuCoordinatorTest {
         scan.onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(321, 123)))
         idle(20)
         assertEquals(listOf("move 321,123"), pointer.log)
-        idle(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + app.gamenative.actionbar.EnemyClickTargeter.HOLD_MS + 20)
-        // Released, but the cursor stays on the bar while WoW handles the button-up.
+        // After settling, the next frame is checked again; the plate has not moved, so it is clicked.
+        answerScans(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + 60, mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(321, 123)))
+        assertEquals(listOf("move 321,123", "press"), pointer.log)
+        // Confirmed right after the release; the cursor still stays on the bar for the button-up.
+        answerScans(app.gamenative.actionbar.EnemyClickTargeter.HOLD_MS + 10, emptyMap())
         assertEquals(listOf("move 321,123", "press", "release"), pointer.log)
-        idle(app.gamenative.actionbar.EnemyClickTargeter.RESTORE_DELAY_MS)
-        assertEquals(listOf("move 321,123", "press", "release", "move 700,500"), pointer.log)
         publish(2, setOf(1, 2)); idle(400)
+        assertEquals(listOf("move 321,123", "press", "release", "move 700,500"), pointer.log)
         assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.CLICKED, menu.enemyClicker.outcome)
+        assertEquals(1, menu.enemyClicker.attempts)
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         enemies.reset()
     }
@@ -242,8 +250,13 @@ class RadialMenuCoordinatorTest {
         publish(0, setOf(1, 2)); idle(500)
         flick("enemies", 500f, 60f)
         requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(50, 40)))
-        for (i in 0 until 200) { publish(if (i > 100) 1 else 0, setOf(1, 2)); idle(20) }
-        assertEquals(listOf("move 50,40", "press", "release", "move 700,500"), pointer.log)
+        for (i in 0 until 200) {
+            publish(if (i > 100) 1 else 0, setOf(1, 2))
+            sync.takeMarkerScan()?.onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(50, 40)))
+            idle(20)
+        }
+        // One fresh second attempt, still only clicks.
+        assertEquals(listOf("move 50,40", "press", "release", "move 50,40", "press", "release", "move 700,500"), pointer.log)
         assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.MISSED, menu.enemyClicker.outcome)
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         // No frame ever arrives: the scan times out and the job ends with no key.

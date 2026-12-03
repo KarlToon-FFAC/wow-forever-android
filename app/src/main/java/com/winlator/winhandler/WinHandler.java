@@ -440,17 +440,29 @@ public class WinHandler {
     }
 
     public void mouseEvent(final int flags, final int dx, final int dy, final int wheelDelta) {
+        mouseEvent(flags, dx, dy, wheelDelta, false);
+    }
+
+    /** As {@link #mouseEvent(int, int, int, int)}; unless [ignoreMotionLock], a locked pointer drops the move part. */
+    public void mouseEvent(int flags, int dx, int dy, final int wheelDelta, boolean ignoreMotionLock) {
+        if (!ignoreMotionLock && (flags & MouseEventFlags.MOVE) != 0 && xServer != null && xServer.isPointerMotionLocked()) {
+            flags &= ~MouseEventFlags.MOVE;
+            dx = 0;
+            dy = 0;
+            if (flags == 0) return;
+        }
+        final int sendFlags = flags, sendDx = dx, sendDy = dy;
         heldMouseButtons = MouseEventFlags.updateHeldButtons(heldMouseButtons, flags);
         if (this.initReceived) {
             addAction(() -> {
                 this.sendData.rewind();
                 this.sendData.put(RequestCodes.MOUSE_EVENT);
                 this.sendData.putInt(10);
-                this.sendData.putInt(flags);
-                this.sendData.putShort((short) dx);
-                this.sendData.putShort((short) dy);
+                this.sendData.putInt(sendFlags);
+                this.sendData.putShort((short) sendDx);
+                this.sendData.putShort((short) sendDy);
                 this.sendData.putShort((short) wheelDelta);
-                this.sendData.put((byte) ((flags & MouseEventFlags.MOVE) != 0 ? 1 : 0)); // cursor pos feedback
+                this.sendData.put((byte) ((sendFlags & MouseEventFlags.MOVE) != 0 ? 1 : 0)); // cursor pos feedback
                 sendPacket(CLIENT_PORT);
             });
         }

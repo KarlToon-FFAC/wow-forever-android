@@ -579,13 +579,15 @@ local function findHealthBar(plate)
         or plater or blizzard or plate
 end
 ns.findHealthBar = findHealthBar
--- Machine-readable micro-marker along the bottom edge of the health bar, shared with EnemyMarker.kt: a
+-- Machine-readable micro-marker on the health bar, shared with EnemyMarker.kt: a
 -- 1-pixel black border around five 4x5-pixel cells [white][d1][d2][check][white], drawn at one unit per
 -- physical pixel. v = k-1, d1 = v/6, d2 = v%6, check = (d1+d2+4)%6, digits as R, G, B, Y, C, M.
--- Anchored BOTTOM to BOTTOM with a 1-pixel inset so it stays inside the clickable bar (its 7-pixel
--- height and centre sit within a 10-14 pixel Plater bar) and clear of centre/left/right text.
+-- Android clicks the marker's centre, so it sits on the bar's vertical centre: the point with the most
+-- room inside a 10-14 pixel bar and its hit area when the plate bobs or the camera turns (a marker on
+-- the bottom edge put the click 4-5 pixels from the edge, and a few pixels of motion missed). It is
+-- MARK_X pixels left of the centre so a centred health text stays readable.
 local markPalette = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
-local MARK_CELL_W, MARK_CELL_H, MARK_CELLS = 4, 5, 5
+local MARK_CELL_W, MARK_CELL_H, MARK_CELLS, MARK_X = 4, 5, 5, -24
 local function markerColors(k)
     local v = k - 1
     local d1, d2 = math.floor(v/6), v%6
@@ -648,10 +650,9 @@ local function mount(k, unit)
         b:ClearAllPoints(); b:SetPoint("RIGHT", bar, "LEFT", -4, 0)
         b:SetFrameLevel(math.min(9000, base + 20))
         if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
-        -- Along the bottom border, 1 pixel inside the bar, so a click on the marker centre lands on
-        -- the health bar even on a thin 10-14 pixel Plater bar, and misses Plater's centre text.
+        -- Vertically centred on the bar, just left of its centre text (offsets are physical pixels).
         -- A plate drawn in front also hides this marker, so a click never lands on the wrong unit.
-        m:ClearAllPoints(); m:SetPoint("BOTTOM", bar, "BOTTOM", 0, 1)
+        m:ClearAllPoints(); m:SetPoint("CENTER", bar, "CENTER", MARK_X, 0)
         m:SetFrameLevel(math.min(9000, base + 10))
         if m.SetIgnoreParentScale then m:SetIgnoreParentScale(true) end
         if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(true) end
