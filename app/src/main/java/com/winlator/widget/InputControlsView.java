@@ -179,6 +179,9 @@ public class InputControlsView extends View {
     /** Click for a discrete tap on a touch zone or quadrant. */
     public void performTapHaptic() { if (!editMode) clickHaptics.press(); }
 
+    /** Try-it pulse for the settings menu: always plays (even in edit mode) so the user can verify the setting. */
+    public static void previewClickHaptic(android.view.View anyView) { new ControlClickHaptics(anyView).preview(); }
+
     public void setSeparateGameSurface(boolean separate) {
         separateGameSurface = separate;
     }
