@@ -1,0 +1,19 @@
+// Redirects mavenCentral() to Google's Maven Central mirror when Maven Central rate-limits the CI runner (HTTP 429).
+def mirrorUrl = System.getenv('MAVEN_CENTRAL_MIRROR_URL') ?: 'https://maven-central.storage-download.googleapis.com/maven2'
+
+def redirectMavenCentral = { repositories ->
+    repositories.configureEach { repo ->
+        if (repo instanceof MavenArtifactRepository && repo.name == 'MavenRepo') {
+            repo.url = uri(mirrorUrl)
+        }
+    }
+}
+
+settingsEvaluated { settings ->
+    redirectMavenCentral(settings.pluginManagement.repositories)
+    redirectMavenCentral(settings.dependencyResolutionManagement.repositories)
+}
+
+allprojects {
+    redirectMavenCentral(buildscript.repositories)
+}
