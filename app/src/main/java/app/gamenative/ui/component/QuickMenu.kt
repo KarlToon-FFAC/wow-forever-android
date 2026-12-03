@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.QueryStats
@@ -128,6 +129,7 @@ private object QuickMenuTab {
     const val EFFECTS = 2
     const val CONTROLLER = 3
     const val TOOLS = 4
+    const val MECHANICS = 5
 }
 
 private class GyroQuickMenuState(private val container: Container) {
@@ -459,6 +461,7 @@ fun QuickMenu(
         QuickMenuTab.LSFG -> R.string.lsfg_tab_title
         QuickMenuTab.EFFECTS -> R.string.screen_effects
         QuickMenuTab.TOOLS -> R.string.task_manager
+        QuickMenuTab.MECHANICS -> R.string.quick_menu_tab_mechanics
         else -> R.string.quick_menu_tab_controller
     }
 
@@ -471,6 +474,7 @@ fun QuickMenu(
     val hudTabFocusRequester = remember { FocusRequester() }
     val controllerTabFocusRequester = remember { FocusRequester() }
     val toolsTabFocusRequester = remember { FocusRequester() }
+    val mechanicsTabFocusRequester = remember { FocusRequester() }
     val hudItemFocusRequester = remember { FocusRequester() }
     val effectsItemFocusRequester = remember { FocusRequester() }
     val controllerItemFocusRequester = remember { FocusRequester() }
@@ -653,6 +657,18 @@ fun QuickMenu(
                                     focusRequester = controllerTabFocusRequester,
                                 )
                                 QuickMenuTabButton(
+                                    icon = Icons.Default.GpsFixed,
+                                    contentDescriptionResId = R.string.quick_menu_tab_mechanics,
+                                    selected = selectedTab == QuickMenuTab.MECHANICS,
+                                    accentColor = PluviaTheme.colors.accentPurple,
+                                    onSelected = {
+                                        selectedTab = QuickMenuTab.MECHANICS
+                                        PrefManager.quickMenuLastTab = selectedTab
+                                    },
+                                    modifier = Modifier.width(56.dp),
+                                    focusRequester = mechanicsTabFocusRequester,
+                                )
+                                QuickMenuTabButton(
                                     icon = Icons.Default.BarChart,
                                     contentDescriptionResId = R.string.task_manager,
                                     selected = selectedTab == QuickMenuTab.TOOLS,
@@ -800,6 +816,10 @@ fun QuickMenu(
                                             firstItemFocusRequester = toolsItemFocusRequester,
                                             modifier = Modifier.fillMaxSize(),
                                         )
+                                    }
+
+                                    QuickMenuTab.MECHANICS -> {
+                                        SharedMechanicsQuickMenuTab(modifier = Modifier.fillMaxSize())
                                     }
 
                                     QuickMenuTab.CONTROLLER -> {
@@ -1984,6 +2004,42 @@ private fun SwipeWheelDirectionToggle(container: Container) {
             container.saveData()
         },
     )
+}
+
+/** "公共机制": switches for gameplay mechanics shared by every layout. */
+@Composable
+private fun SharedMechanicsQuickMenuTab(modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var mode by remember { mutableStateOf(app.gamenative.actionbar.EnemyTargeting.mode(context)) }
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .focusGroup(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.enemy_targeting_mode_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        for ((option, title, subtitle) in listOf(
+            Triple(app.gamenative.actionbar.EnemyTargetingMode.CLICK, R.string.enemy_targeting_click, R.string.enemy_targeting_click_description),
+            Triple(app.gamenative.actionbar.EnemyTargetingMode.TAB, R.string.enemy_targeting_tab, R.string.enemy_targeting_tab_description),
+        )) {
+            QuickMenuToggleRow(
+                title = stringResource(title),
+                subtitle = stringResource(subtitle),
+                enabled = mode == option,
+                accentColor = PluviaTheme.colors.accentPurple,
+                onToggle = {
+                    mode = option
+                    // Saved at once and read on every release, so the radial menu follows immediately.
+                    app.gamenative.actionbar.EnemyTargeting.setMode(context, option)
+                },
+            )
+        }
+    }
 }
 
 @Composable

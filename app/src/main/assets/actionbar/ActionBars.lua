@@ -434,7 +434,7 @@ local enemyColors = {0xFFD60A, 0x22D3EE, 0xFB923C, 0x4ADE80, 0xF472B6, 0x3B82F6,
     0xF8FAFC, 0xA78BFA, 0xA3E635, 0x2DD4BF, 0xF87171, 0xD97706}
 local classCodes = {normal=0, elite=1, rare=2, rareelite=3, worldboss=4, trivial=5, minus=5}
 local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
-local badges, plates, enemies = {}, {}, {}
+local badges, plates, enemies, markers, bars = {}, {}, {}, {}, {}
 local numberOf, unitOf, freedAt = {}, {}, {}
 local REUSE_DELAY = .75
 local enemyElapsed, enemyDirty = 0, true
@@ -511,7 +511,9 @@ local function unmount(k)
         b:Hide(); b:SetScript("OnUpdate", nil); b.target = nil
         b:ClearAllPoints(); pcall(b.SetParent, b, UIParent)
     end
-    plates[k] = nil
+    local m = markers[k]
+    if m then m:Hide(); m:ClearAllPoints(); pcall(m.SetParent, m, UIParent) end
+    plates[k], bars[k] = nil, nil
 end
 local function release(u)
     local k = numberOf[u]
@@ -530,21 +532,91 @@ local function assign(u)
     end
     return resting
 end
+-- The health bar a badge and marker hang on. Plater keeps its own unit frame in plate.unitFrame
+-- (created lazily, possibly after NAME_PLATE_UNIT_ADDED); the default UI uses plate.UnitFrame.
+-- Only plain field reads: nothing on the plate is written or measured (plates are restricted).
+local function field(t, key)
+    if type(t) ~= "table" then return nil end
+    local ok, v = pcall(function() return t[key] end)
+    if ok and type(v) == "table" and public(v) then return v end
+end
+local function findHealthBar(plate)
+    local plater, blizzard = field(plate, "unitFrame"), field(plate, "UnitFrame")
+    return field(plater, "healthBar") or field(blizzard, "healthBar") or field(blizzard, "HealthBarsContainer")
+        or plater or blizzard or plate
+end
+ns.findHealthBar = findHealthBar
+-- Machine-readable micro-marker at the centre of the health bar, shared with EnemyMarker.kt: a 1-pixel
+-- black border around five 4x5-pixel cells [white][d1][d2][check][white], drawn at one unit per
+-- physical pixel. v = k-1, d1 = v/6, d2 = v%6, check = (d1+d2+4)%6, digits as R, G, B, Y, C, M.
+local markPalette = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
+local MARK_CELL_W, MARK_CELL_H, MARK_CELLS = 4, 5, 5
+local function markerColors(k)
+    local v = k - 1
+    local d1, d2 = math.floor(v/6), v%6
+    return {{1,1,1}, markPalette[d1+1], markPalette[d2+1], markPalette[(d1+d2+4)%6+1], {1,1,1}}
+end
+ns.markerColors = markerColors
+local function markerScale(m)
+    local _, h = GetPhysicalScreenSize()
+    if h and h > 0 then m:SetScale(768/h) end
+end
+local function marker(k)
+    if markers[k] then return markers[k] end
+    local m = CreateFrame("Frame", nil, UIParent)
+    m:EnableMouse(false)
+    if m.SetMouseClickEnabled then m:SetMouseClickEnabled(false) end
+    if m.SetMouseMotionEnabled then m:SetMouseMotionEnabled(false) end
+    if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(true) end
+    -- Pixel exact regardless of the plate's own (distance or Plater) scale.
+    if m.SetIgnoreParentScale then m:SetIgnoreParentScale(true) end
+    markerScale(m)
+    m:SetSize(MARK_CELLS*MARK_CELL_W + 2, MARK_CELL_H + 2)
+    local function solid(layer, sub, x, w, rgb)
+        local t = m:CreateTexture(nil, layer, nil, sub)
+        t:SetPoint("TOPLEFT", m, "TOPLEFT", x, -(x == 0 and 0 or 1)); t:SetSize(w, x == 0 and MARK_CELL_H + 2 or MARK_CELL_H)
+        if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
+        if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+        t:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
+        return t
+    end
+    m.border = solid("ARTWORK", 0, 0, MARK_CELLS*MARK_CELL_W + 2, {0,0,0})
+    m.cells = {}
+    for i, rgb in ipairs(markerColors(k)) do m.cells[i] = solid("OVERLAY", 0, 1 + (i-1)*MARK_CELL_W, MARK_CELL_W, rgb) end
+    m:Hide()
+    markers[k] = m
+    return m
+end
+local function levelOf(frame)
+    local level = frame and readable(frame.GetFrameLevel, frame)
+    return type(level) == "number" and level or 0
+end
 local function mount(k, unit)
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return false end
     local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
     if not ok or not public(plate) or type(plate) ~= "table" then return false end
-    local b = badge(k)
-    if plates[k] ~= plate then
+    local b, m = badge(k), marker(k)
+    -- Re-anchor when the plate is recycled or Plater attaches its health bar after the plate appeared.
+    local bar = findHealthBar(plate)
+    if plates[k] ~= plate or bars[k] ~= bar then
         for j, other in pairs(plates) do if j ~= k and other == plate then unmount(j) end end
         if not pcall(b.SetParent, b, plate) then return false end
-        b:ClearAllPoints(); b:SetPoint("BOTTOM", plate, "TOP", 0, 2)
-        local level = readable(plate.GetFrameLevel, plate)
-        b:SetFrameLevel(math.min(9000, (type(level)=="number" and level or 0) + 20))
+        pcall(m.SetParent, m, plate)
+        local base = math.max(levelOf(plate), levelOf(bar))
+        -- Numbers sit left of the bar, so overlapping plates still show them in a column.
+        b:ClearAllPoints(); b:SetPoint("RIGHT", bar, "LEFT", -4, 0)
+        b:SetFrameLevel(math.min(9000, base + 20))
         if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
-        plates[k] = plate
+        -- The marker stays just above its own bar (fill, text, Plater borders), so a plate drawn in
+        -- front also hides this marker and a click never lands on the wrong unit.
+        m:ClearAllPoints(); m:SetPoint("CENTER", bar, "CENTER", 0, 0)
+        m:SetFrameLevel(math.min(9000, base + 10))
+        if m.SetIgnoreParentScale then m:SetIgnoreParentScale(true) end
+        if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(true) end
+        markerScale(m)
+        plates[k], bars[k] = plate, bar
     end
-    b:Show()
+    b:Show(); m:Show()
     return true
 end
 -- Hostile and neutral units both pass UnitCanAttack. When that answer is restricted, a
@@ -647,7 +719,10 @@ f:SetScript("OnEvent", function(_, event, unit)
     if event=="PLAYER_ENTERING_WORLD" then inWorld=true; nextIdentity=0 end
     if event=="PLAYER_LEAVING_WORLD" then inWorld=false; nextIdentity=0; publishIdentity(GetTime()) end
     if event=="PLAYER_LOGIN" or event=="UPDATE_BINDINGS" or event=="PLAYER_REGEN_ENABLED" then bindingDirty=true end
-    if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then scale() end
+    if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then
+        scale()
+        for _, m in pairs(markers) do markerScale(m) end
+    end
     barsDirty,enemyDirty,dirty=true,true,true
 end)
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end

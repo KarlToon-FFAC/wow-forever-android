@@ -35,6 +35,7 @@ internal class WireGrid private constructor(
     private val pixels: IntBuffer, private val width: Int, private val height: Int, private val stride: Int,
     private val ox: Int, private val oy: Int, private val swapped: Boolean, private val levels: Array<IntArray>,
 ) {
+    val isSwapped: Boolean get() = swapped
     private fun sample(x: Int, y: Int): Int {
         val offset = y.toLong() * stride + x
         return if (x in 0 until width && y in 0 until height && offset < pixels.limit()) pixels.get(offset.toInt()) else 0

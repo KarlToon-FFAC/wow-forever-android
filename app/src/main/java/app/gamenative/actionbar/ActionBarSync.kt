@@ -71,9 +71,58 @@ object ActionBarSync {
         return TooltipKeys(show, dismiss)
     }
 
-    @JvmStatic @Synchronized fun onPresent(pixmap: Drawable, width: Int, height: Int, screenWidth: Int, screenHeight: Int, sharedMemory: Boolean) {
+    /** A marker position in X root-window (pointer) coordinates. */
+    data class ScreenPoint(val x: Int, val y: Int)
+    /** Called once, on the present thread, with every marker found in the next large frame. */
+    fun interface MarkerScanCallback { fun onMarkers(markers: Map<Int, ScreenPoint>) }
+    private val markerScan = java.util.concurrent.atomic.AtomicReference<MarkerScanCallback?>()
+
+    /** Asks for one marker scan of the next presented frame. Frames are never scanned otherwise. */
+    @JvmStatic fun requestMarkerScan(callback: MarkerScanCallback) { markerScan.set(callback) }
+    @JvmStatic fun cancelMarkerScan(callback: MarkerScanCallback? = null) {
+        if (callback == null) markerScan.set(null) else markerScan.compareAndSet(callback, null)
+    }
+
+    /**
+     * Scans the mapped frame in place (no copy). The buffer holds the window's pixels at its own size; [originX]
+     * and [originY] are the window's root position, so buffer pixel (px, py) is pointer position
+     * (originX + px * sx, originY + py * sy), sx and sy being window size over pixmap size (normally 1).
+     */
+    internal fun locateMarkers(bytes: java.nio.IntBuffer, bufferWidth: Int, bufferHeight: Int, stride: Int,
+                               sx: Float, sy: Float, originX: Int, originY: Int): Map<Int, ScreenPoint> {
+        val swapped = WireGrid.locate(bytes, bufferWidth, bufferHeight, stride)?.isSwapped ?: false
+        val hits = runCatching { EnemyMarker.scan(bytes, bufferWidth, bufferHeight, stride, swapped) }.getOrDefault(emptyMap())
+        return hits.mapValues { (_, hit) -> ScreenPoint(originX + (hit.x * sx).toInt(), originY + (hit.y * sy).toInt()) }
+    }
+
+    /** Test hook: the pending one-shot scan, removed as the present thread would. */
+    internal fun takeMarkerScan(): MarkerScanCallback? = markerScan.getAndSet(null)
+
+    @JvmStatic @JvmOverloads @Synchronized fun onPresent(pixmap: Drawable, width: Int, height: Int, screenWidth: Int, screenHeight: Int,
+                                                          sharedMemory: Boolean, originX: Int = 0, originY: Int = 0) {
         val now = SystemClock.uptimeMillis()
         val path = if (sharedMemory) 1 else 0
+        val scan = if (width >= screenWidth * .6 && height >= screenHeight * .6) markerScan.getAndSet(null) else null
+        if (scan != null) {
+            var delivered = false
+            synchronized(pixmap.renderLock) {
+                val native = pixmap.texture as? NativeTexture
+                val buffer = if (native != null) native.virtualData else pixmap.data
+                val h = minOf(height, pixmap.height.toInt())
+                val stride = pixmap.stride.toInt()
+                val w = minOf(width, pixmap.width.toInt(), stride)
+                if (buffer != null && h > 0 && w > 0) {
+                    val ints = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).also { it.clear() }.asIntBuffer()
+                    // Present pixmaps match the window size; a differently sized buffer is scaled onto it.
+                    val pw = pixmap.width.toInt().coerceAtLeast(1)
+                    val ph = pixmap.height.toInt().coerceAtLeast(1)
+                    val found = locateMarkers(ints, w, h, stride, width.toFloat() / pw, height.toFloat() / ph, originX, originY)
+                    delivered = true
+                    scan.onMarkers(found)
+                }
+            }
+            if (!delivered) scan.onMarkers(emptyMap())
+        }
         if (!enabled || now < nextRead[path] || width < screenWidth * .6 || height < screenHeight * .6) return
         val readIdentity = now >= nextIdentityRead
         nextRead[path] = now + if (hasActionSlots || EnemySync.enabled) 40 else 500
