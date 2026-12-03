@@ -3,12 +3,22 @@ package com.winlator.widget;
 /**
  * Pairs two completed taps in the same quadrant into a double tap. Single-tap quadrants never use
  * this, so they keep firing on lift with no added delay.
+ *
+ * <p>Both taps must already be clean (short, little movement, one finger). This class only enforces
+ * the gap from the first lift to the second touch-down and the distance between the two contact
+ * points; {@link ShooterQuadrantInput} applies the per-tap duration and movement limits.
  */
 final class QuadrantDoubleTap {
-    /** Matches Android's double-tap timeout: first lift to second touch-down. */
-    static final long WINDOW_MS = 300;
+    /** First lift to second touch-down. Tight enough that a casual second poke does not count. */
+    static final long WINDOW_MS = 210;
     /** Rejects accidental 'bounce' taps that come back faster than a finger can lift and return. */
     static final long MIN_GAP_MS = 30;
+    /** Each individual tap (down to up). A slow press or hold is not a tap. */
+    static final long TAP_MAX_MS = 170;
+    /** Maximum distance between the two contact points, in dp. */
+    static final float SLOP_DP = 32f;
+    /** Maximum movement during each individual tap, in dp. Tighter than a thumb-stick tap. */
+    static final float MOVE_SLOP_DP = 8f;
 
     private final float slop;
     private final boolean[] pending = new boolean[4];

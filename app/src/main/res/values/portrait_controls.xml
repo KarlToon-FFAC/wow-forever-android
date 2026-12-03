@@ -61,7 +61,7 @@
     <string name="canvas_menu_height">Height</string>
     <string name="canvas_opener_size">Opener size</string>
     <string name="quadrant_tap_trigger">Tap trigger</string>
-    <string name="quadrant_tap_trigger_help">Each quadrant binds one tap action: single tap fires instantly on lift; double tap needs two quick taps (within 300 ms) and ignores a lone tap.</string>
+    <string name="quadrant_tap_trigger_help">Each quadrant binds one tap action: single tap fires instantly on lift; double tap needs two quick taps in the same spot (within 200 ms) and ignores a lone tap.</string>
     <string name="quadrant_tap_single">Single tap (instant)</string>
     <string name="quadrant_tap_double">Double tap</string>
     <string name="quadrant_double_tap">Double tap binding</string>

@@ -22,6 +22,7 @@ final class ShooterQuadrantInput {
     static final long TAP_TIMEOUT_MS = 250;
     private final int slop;
     private final float stickTapSlop;
+    private final float doubleTapMoveSlop;
     private final TouchMotionHysteresis pointerMotion;
     private final PointF pointerRemainder = new PointF();
     private BiConsumer<Pointer.Button, Boolean> portraitMouseHoldListener;
@@ -55,8 +56,10 @@ final class ShooterQuadrantInput {
         float density = view.getResources().getDisplayMetrics().density;
         pointerMotion = new TouchMotionHysteresis(density);
         stickTapSlop = Math.max(slop * 2f, density * 16f);
-        // Keep the second tap near the first one; Android's double-tap slop (~100dp) is generous.
-        doubleTaps = new QuadrantDoubleTap(ViewConfiguration.get(view.getContext()).getScaledDoubleTapSlop());
+        // 32 dp between the two taps; 8 dp of movement on each one. Android's ~100 dp
+        // double-tap slop would let two pokes anywhere in the same quadrant count.
+        doubleTapMoveSlop = density * QuadrantDoubleTap.MOVE_SLOP_DP;
+        doubleTaps = new QuadrantDoubleTap(density * QuadrantDoubleTap.SLOP_DP);
         grid.setColor(0xa6a9c4c7);
         grid.setStrokeWidth(Math.max(1f, density));
         grid.setPathEffect(new DashPathEffect(new float[]{6f * density, 5f * density}, 0));
@@ -102,6 +105,15 @@ final class ShooterQuadrantInput {
     void down(int id, float x, float y, long time, int index, ShooterQuadrant config, boolean allowTap) {
         Contact c = new Contact(config, x, y, time, index);
         c.allowTap = allowTap;
+        if (contacts.size() != 0) {
+            // A second finger while another is down is not a clean single-finger tap.
+            for (int i = 0; i < contacts.size(); i++) contacts.valueAt(i).allowTap = false;
+            doubleTaps.clear();
+            c.allowTap = false;
+        } else {
+            // Starting a tap in this quadrant cancels a half-finished double tap elsewhere.
+            for (int i = 0; i < 4; i++) if (i != index) doubleTaps.reset(i);
+        }
         contacts.put(id, c);
         Binding button = dragButton(c);
         if (portraitMouseHoldListener != null && button != Binding.NONE
@@ -154,11 +166,15 @@ final class ShooterQuadrantInput {
         if (!c.dragged) {
             // A thumb lifts over a larger area than a fingertip. While a mapped
             // tap is still possible, keep small corrections out of the stick path.
-            boolean stickTap = c.allowTap && !"NONE".equals(c.config.getTap()) &&
+            boolean doubleTap = c.config.getTapTrigger() == QuadrantTapTrigger.DOUBLE;
+            long tapLimit = doubleTap ? QuadrantDoubleTap.TAP_MAX_MS : TAP_TIMEOUT_MS;
+            boolean stickTap = !doubleTap && c.allowTap && !"NONE".equals(c.config.getTap()) &&
                     (drag == QuadrantDrag.RIGHT_STICK || drag == QuadrantDrag.MOVEMENT_STICK) &&
-                    eventTime - c.time <= TAP_TIMEOUT_MS;
-            if (Math.hypot(x - c.startX, y - c.startY) <= (stickTap ? stickTapSlop : slop)) return;
+                    eventTime - c.time <= tapLimit;
+            float moveSlop = doubleTap ? doubleTapMoveSlop : (stickTap ? stickTapSlop : slop);
+            if (Math.hypot(x - c.startX, y - c.startY) <= moveSlop) return;
             c.dragged = true;
+            if (doubleTap) doubleTaps.clear();
             switch (drag) {
                 case MOVEMENT_STICK: c.ownsStick = view.startShooterJoystickPointer(id, c.startX, c.startY); break;
                 case RIGHT_STICK: c.ownsStick = view.startRightJoystickPointer(id, c.startX, c.startY); break;
@@ -226,8 +242,9 @@ final class ShooterQuadrantInput {
         }
         if (c.pressed != Binding.NONE) release(c.pressed);
         if (c.mouseHold != null) c.mouseHold.clear();
-        boolean validTap = !canceled && c.allowTap && !c.dragged && time >= c.time && time - c.time <= TAP_TIMEOUT_MS;
         boolean doubleTap = c.config.getTapTrigger() == QuadrantTapTrigger.DOUBLE;
+        long tapLimit = doubleTap ? QuadrantDoubleTap.TAP_MAX_MS : TAP_TIMEOUT_MS;
+        boolean validTap = !canceled && c.allowTap && !c.dragged && time >= c.time && time - c.time <= tapLimit;
         if (doubleTap) {
             // A double-tap quadrant fires only on the second valid tap; a lone tap does nothing.
             if (!validTap || "NONE".equals(c.config.getTap())) {
