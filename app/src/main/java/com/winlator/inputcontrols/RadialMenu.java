@@ -22,6 +22,14 @@ public class RadialMenu {
     private Style style = Style.WHEEL;
     private int sizePercent = 100;
     private boolean showIconLabels;
+    /**
+     * When set, the whole menu targets nearby non-friendly units (hostile and neutral): its
+     * cells are rebuilt from the live nameplate numbers each time it opens, one per visible
+     * unit, and the configured slots are ignored.
+     */
+    private boolean nearbyEnemies;
+    public boolean isNearbyEnemies() { return nearbyEnemies; }
+    public void setNearbyEnemies(boolean nearby) { nearbyEnemies = nearby; }
     public int getSizePercent() { return sizePercent; }
     public void setSizePercent(int percent) { sizePercent = Math.max(50, Math.min(200, percent)); }
     public boolean getShowIconLabels() { return showIconLabels; }
@@ -193,6 +201,7 @@ public class RadialMenu {
             object.put("sizePercent", sizePercent);
             object.put("showIconLabels", showIconLabels);
             if (style != Style.WHEEL) object.put("style", style.name());
+            if (nearbyEnemies) object.put("nearbyEnemies", true);
 
             JSONArray slotsJson = new JSONArray();
             for (Slot slot : slots) slotsJson.put(slot.toJSONObject());
@@ -211,6 +220,7 @@ public class RadialMenu {
         menu.setId(object.optString("id", DEFAULT_ID));
         menu.setSizePercent(object.optInt("sizePercent", 100));
         menu.setShowIconLabels(object.optBoolean("showIconLabels", false));
+        menu.setNearbyEnemies(object.optBoolean("nearbyEnemies", false));
         if (Style.DIRECTIONAL.name().equals(object.optString("style"))) menu.setStyle(Style.DIRECTIONAL);
         else if (Style.GRID.name().equals(object.optString("style"))) menu.setStyle(Style.GRID);
         menu.setName(object.optString("name", "Radial Menu"));

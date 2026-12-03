@@ -46,12 +46,17 @@ object ActionBarAddon {
     }
     /**
      * Enemy numbers used by radial slots, each with the flick direction (degrees clockwise from up)
-     * of the first wheel or quick-direction slot that holds it. Grid cells have no direction.
+     * of the first wheel or quick-direction slot that holds it. Grid cells have no direction, and a
+     * menu bound to nearby non-friendly units uses every number without a fixed direction.
      */
     internal fun collectEnemies(profile: JSONObject, into: MutableMap<Int, Int?> = sortedMapOf()): MutableMap<Int, Int?> {
         val menus = profile.optJSONArray("radialMenus") ?: return into
         for (i in 0 until menus.length()) {
             val menu = RadialMenu.fromJSONObject(menus.optJSONObject(i) ?: continue)
+            if (menu.isNearbyEnemies) {
+                for (k in 1..RadialMenu.MAX_ENEMY_INDEX) if (!into.containsKey(k)) into[k] = null
+                continue
+            }
             val selection = menu.selectionSlots
             selection.forEachIndexed { index, slot ->
                 if (slot.enemyIndex == 0) return@forEachIndexed

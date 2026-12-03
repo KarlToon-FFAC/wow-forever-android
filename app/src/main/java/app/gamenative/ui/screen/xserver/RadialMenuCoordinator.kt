@@ -391,7 +391,10 @@ class RadialMenuCoordinator(
     }
 
     private fun openAt(point: PointF, menu: RadialMenu, source: Opener): Boolean {
-        if (openMenu != null || menu.enabledSlots.isEmpty()) return false
+        if (openMenu != null || (!menu.isNearbyEnemies && menu.enabledSlots.isEmpty())) return false
+        // A nearby-enemies menu takes one cell per unit visible right now; the layout then stays
+        // fixed while the finger is down, and release re-checks that the unit is still there.
+        val slots = radialSelectionSlots(menu, app.gamenative.actionbar.EnemySync.nearby())
         inputControlsView?.let { overlayView.setControlsStyle(it.primaryColor, it.secondaryColor) }
         inputControlsView?.setRadialMenuOpen(true)
         openMenu = menu
@@ -405,14 +408,14 @@ class RadialMenuCoordinator(
         val density = context.resources.displayMetrics.density
         overlayView.prepareGeometry(menu, width, height)
         val grid = if (menu.style == RadialMenu.Style.GRID)
-            GridMenuLayout.create(menu.selectionSlots.size, density, width, height, menu.sizePercent) else null
+            GridMenuLayout.create(slots.size, density, width, height, menu.sizePercent) else null
         activeGrid = grid
         val center = if (grid != null) {
             val (cx, cy) = grid.centerNear(point.x, point.y, width, height, 8f * density, source == Opener.CONTROL)
             PointF(cx, cy)
         } else clampCenter(point, menu.style)
         wheelCenter.set(center)
-        overlayView.show(menu, center.x, center.y, grid)
+        overlayView.show(menu, center.x, center.y, grid, slots)
         return true
     }
 
@@ -691,4 +694,17 @@ class RadialMenuCoordinator(
         winHandler?.sendGamepadState()
         winHandler?.sendVirtualGamepadState(state)
     }
+}
+
+internal const val NO_NEARBY_ENEMIES = "附近没有非友方目标"
+
+/**
+ * The cells a menu shows when it opens: its configured slots, or for a menu bound to nearby
+ * non-friendly units one cell per live nameplate number (in number order, so colours match the
+ * badges). With nobody around a single inert cell explains why nothing can be chosen.
+ */
+internal fun radialSelectionSlots(menu: RadialMenu, nearby: List<app.gamenative.actionbar.EnemySlot>): List<RadialMenu.Slot> {
+    if (!menu.isNearbyEnemies) return menu.selectionSlots
+    if (nearby.isEmpty()) return listOf(RadialMenu.Slot(NO_NEARBY_ENEMIES, BindingCombo.none()))
+    return nearby.take(RadialMenu.MAX_SLOTS).map { enemy -> RadialMenu.Slot().apply { enemyIndex = enemy.index } }
 }

@@ -111,8 +111,11 @@ fun RadialMenuSettingsContent(
                     colors = settingsTileColors(),
                     title = { Text(menu.name) },
                     subtitle = {
-                        Text(if (menu.id == defaultMenuId) stringResource(R.string.radial_menu_default_hint)
-                            else stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size))
+                        Text(when {
+                            menu.id == defaultMenuId -> stringResource(R.string.radial_menu_default_hint)
+                            menu.isNearbyEnemies -> NEARBY_ENEMIES_TITLE
+                            else -> stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size)
+                        })
                     },
                     action = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -162,6 +165,10 @@ fun RadialMenuSettingsContent(
     }
 }
 
+internal const val NEARBY_ENEMIES_TITLE = "绑定到周围非友方（敌对 + 中立单位）"
+internal const val NEARBY_ENEMIES_HINT =
+    "打开时按周围可攻击的敌对和中立单位数量自动生成 1–12 格，编号和颜色与姓名板徽标一致；无需逐格绑定敌方 #x"
+
 internal fun newRadialMenu(name: String): RadialMenu = RadialMenu().apply {
     id = UUID.randomUUID().toString()
     this.name = name
@@ -198,6 +205,7 @@ private fun RadialMenuEditor(
     var menuStyle by remember(menu) { mutableStateOf(menu.style) }
     var menuSize by remember(menu) { mutableIntStateOf(menu.sizePercent) }
     var displayLabels by remember(menu) { mutableStateOf(menu.showIconLabels) }
+    var nearbyEnemies by remember(menu) { mutableStateOf(menu.isNearbyEnemies) }
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
     var slotCount by remember(menu) {
         mutableIntStateOf(initialSlots.size.coerceIn(1, RadialMenu.MAX_SLOTS))
@@ -233,6 +241,7 @@ private fun RadialMenuEditor(
             style = menuStyle
             sizePercent = menuSize
             showIconLabels = displayLabels
+            isNearbyEnemies = nearbyEnemies
         }
         for (index in 0 until slotCount) {
             nextMenu.addSlot(slots[index].toSlot())
@@ -300,55 +309,64 @@ private fun RadialMenuEditor(
                 colors = settingsTileColors(), title = { Text(stringResource(R.string.icon_with_label)) },
                 state = displayLabels, onCheckedChange = { displayLabels = it },
             )
-            SectionHeader(text = stringResource(R.string.radial_menu_slot_count))
-            SlotCountSetting(
-                slotCount = slotCount,
-                onSlotCountChange = ::updateSlotCount,
+            com.alorma.compose.settings.ui.SettingsSwitch(
+                colors = settingsTileColors(),
+                title = { Text(NEARBY_ENEMIES_TITLE) },
+                subtitle = { Text(NEARBY_ENEMIES_HINT) },
+                state = nearbyEnemies, onCheckedChange = { nearbyEnemies = it },
             )
-
-            SectionHeader(text = stringResource(R.string.quick_presets))
-            Row {
-                TextButton(onClick = { choosingRange = true }) { Text(stringResource(R.string.action_range)) }
-                TextButton(onClick = { choosingEnemies = true }) { Text("敌方姓名版 1…N") }
-            }
-            PresetButtons(
-                onCommonPreset = {
-                    applyPreset(
-                        listOf(
-                            "Inventory" to Binding.KEY_I,
-                            "Map" to Binding.KEY_M,
-                            "Journal" to Binding.KEY_J,
-                            "Quick Save" to Binding.KEY_F5,
-                            "Quick Load" to Binding.KEY_F9,
-                            "Escape" to Binding.KEY_ESC,
-                            "Tab" to Binding.KEY_TAB,
-                            "Keyboard" to Binding.SHOW_KEYBOARD,
-                        ),
-                    )
-                },
-                onWeaponsPreset = {
-                    applyPreset((1..8).map { "Weapon $it" to Binding.valueOf("KEY_$it") })
-                },
-            )
-
-            SectionHeader(text = stringResource(R.string.radial_menu_slots))
-            for (index in 0 until slotCount) {
-                SlotSetting(
-                    index = index,
-                    label = slots[index].label,
-                    binding = slots[index].binding,
-                    iconKey = slots[index].icon,
-                    actionSlot = slots[index].actionSlot,
-                    enemyIndex = slots[index].enemyIndex,
-                    onEditAction = { actionSlotToEdit = index },
-                    onEditEnemy = { enemySlotToEdit = index },
-                    count = slotCount,
-                    onMove = { target -> slots.moveRadialItem(index, target) },
-                    onEditIcon = { iconSlotToEdit = index },
-                    onLabelChange = { slots[index] = slots[index].copy(label = it) },
-                    onEditBinding = { bindingSlotToEdit = index },
+            // The configured slots are kept (and restored when the switch goes off) but unused.
+            if (!nearbyEnemies) {
+                SectionHeader(text = stringResource(R.string.radial_menu_slot_count))
+                SlotCountSetting(
+                    slotCount = slotCount,
+                    onSlotCountChange = ::updateSlotCount,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+
+                SectionHeader(text = stringResource(R.string.quick_presets))
+                Row {
+                    TextButton(onClick = { choosingRange = true }) { Text(stringResource(R.string.action_range)) }
+                    TextButton(onClick = { choosingEnemies = true }) { Text("敌方姓名版 1…N") }
+                }
+                PresetButtons(
+                    onCommonPreset = {
+                        applyPreset(
+                            listOf(
+                                "Inventory" to Binding.KEY_I,
+                                "Map" to Binding.KEY_M,
+                                "Journal" to Binding.KEY_J,
+                                "Quick Save" to Binding.KEY_F5,
+                                "Quick Load" to Binding.KEY_F9,
+                                "Escape" to Binding.KEY_ESC,
+                                "Tab" to Binding.KEY_TAB,
+                                "Keyboard" to Binding.SHOW_KEYBOARD,
+                            ),
+                        )
+                    },
+                    onWeaponsPreset = {
+                        applyPreset((1..8).map { "Weapon $it" to Binding.valueOf("KEY_$it") })
+                    },
+                )
+
+                SectionHeader(text = stringResource(R.string.radial_menu_slots))
+                for (index in 0 until slotCount) {
+                    SlotSetting(
+                        index = index,
+                        label = slots[index].label,
+                        binding = slots[index].binding,
+                        iconKey = slots[index].icon,
+                        actionSlot = slots[index].actionSlot,
+                        enemyIndex = slots[index].enemyIndex,
+                        onEditAction = { actionSlotToEdit = index },
+                        onEditEnemy = { enemySlotToEdit = index },
+                        count = slotCount,
+                        onMove = { target -> slots.moveRadialItem(index, target) },
+                        onEditIcon = { iconSlotToEdit = index },
+                        onLabelChange = { slots[index] = slots[index].copy(label = it) },
+                        onEditBinding = { bindingSlotToEdit = index },
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
