@@ -34,6 +34,12 @@
     <string name="game_ime_failed">文字未能送达魔兽窗口，请回到游戏聊天框重试。</string>
     <string name="stick_haptics">移动摇杆方向振动</string>
     <string name="stick_haptics_description">切换方向时轻振，正前方稍强，持续推动时保持安静。</string>
+    <string name="control_click_haptics">控件点击微动</string>
+    <string name="control_click_haptics_description">点击按键、十字键、径向菜单和象限时给出类似输入法打字的清脆微动，拖动摇杆时不会震动。需开启系统“触摸反馈”。</string>
+    <string name="control_click_haptics_strength">微动强度</string>
+    <string name="control_click_haptics_light">轻</string>
+    <string name="control_click_haptics_medium">中</string>
+    <string name="control_click_haptics_strong">强</string>
     <string name="portrait_hide_controls">隐藏按键</string>
     <string name="portrait_show_controls">显示按键</string>
     <string name="mode_shift_behavior">模式键：单击切换</string>

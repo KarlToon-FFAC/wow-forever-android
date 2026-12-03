@@ -97,6 +97,8 @@ import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.R
 import app.gamenative.data.GyroSettings
+import app.gamenative.haptics.ClickHapticSettings
+import app.gamenative.haptics.ClickHapticStrength
 import app.gamenative.ui.component.dialog.GyroSettingsDialog
 import app.gamenative.ui.data.PerformanceHudConfig
 import app.gamenative.ui.data.PerformanceHudSize
@@ -2053,6 +2055,45 @@ private fun SharedMechanicsQuickMenuTab(modifier: Modifier = Modifier) {
             },
         )
         NameplateClickButtonRow()
+        ControlClickHapticsRows()
+    }
+}
+
+/** Optional keyboard-style micro tick when tapping touch controls, with a light/medium/strong choice. */
+@Composable
+private fun ControlClickHapticsRows() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var enabled by remember { mutableStateOf(ClickHapticSettings.isEnabled(context)) }
+    var strength by remember { mutableStateOf(ClickHapticSettings.strength(context)) }
+    val strengths = ClickHapticStrength.entries
+    QuickMenuToggleRow(
+        title = stringResource(R.string.control_click_haptics),
+        subtitle = stringResource(R.string.control_click_haptics_description),
+        enabled = enabled,
+        accentColor = PluviaTheme.colors.accentPurple,
+        onToggle = {
+            enabled = !enabled
+            // Read on every tap, so it applies immediately and survives restarts.
+            ClickHapticSettings.setEnabled(context, enabled)
+        },
+    )
+    if (enabled) {
+        QuickMenuDropdownRow(
+            title = stringResource(R.string.control_click_haptics_strength),
+            options = listOf(
+                stringResource(R.string.control_click_haptics_light),
+                stringResource(R.string.control_click_haptics_medium),
+                stringResource(R.string.control_click_haptics_strong),
+            ),
+            selectedIndex = strengths.indexOf(strength),
+            accentColor = PluviaTheme.colors.accentPurple,
+            onSelected = { index ->
+                strength = strengths[index]
+                ClickHapticSettings.setStrength(context, strengths[index])
+                // Let the user feel the new level right away.
+                PluviaApp.inputControlsView?.performTapHaptic()
+            },
+        )
     }
 }
 

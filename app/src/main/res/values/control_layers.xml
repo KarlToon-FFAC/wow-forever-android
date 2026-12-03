@@ -34,6 +34,12 @@
     <string name="game_ime_failed">Text could not reach the game window. Return to chat and try again.</string>
     <string name="stick_haptics">Movement stick haptics</string>
     <string name="stick_haptics_description">A light tick when movement direction changes, with a stronger tick for forward.</string>
+    <string name="control_click_haptics">Control tap haptics</string>
+    <string name="control_click_haptics_description">A crisp, keyboard-style micro tick when you tap buttons, D-pad, radial menus and quadrants. Never fires while dragging sticks. Needs system touch feedback on.</string>
+    <string name="control_click_haptics_strength">Tap haptic strength</string>
+    <string name="control_click_haptics_light">Light</string>
+    <string name="control_click_haptics_medium">Medium</string>
+    <string name="control_click_haptics_strong">Strong</string>
     <string name="portrait_hide_controls">Hide controls</string>
     <string name="portrait_show_controls">Show controls</string>
     <string name="mode_shift_behavior">Mode keys: tap to toggle</string>

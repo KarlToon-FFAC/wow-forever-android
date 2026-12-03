@@ -1817,6 +1817,9 @@ public class ControlElement {
         }
     }
 
+    /** True while the initial touch is being applied, so the D-pad's first direction doesn't tick twice. */
+    private boolean touchDownInProgress;
+
     public boolean handleTouchDown(int pointerId, float x, float y) {
         if (usesTouchpadSurface()) return notebook().down(getBoundingBox(), pointerId, x, y);
         if (currentPointerId == -1 && containsPoint(x, y)) {
@@ -1864,7 +1867,12 @@ public class ControlElement {
                     if (currentPosition == null) currentPosition = new PointF();
                     currentPosition.set(x, y);
                 }
-                return handleTouchMove(pointerId, x, y);
+                touchDownInProgress = true;
+                try {
+                    return handleTouchMove(pointerId, x, y);
+                } finally {
+                    touchDownInProgress = false;
+                }
             }
         }
         else return false;
@@ -2047,11 +2055,15 @@ public class ControlElement {
                     }
                 }
 
+                boolean newDirection = false;
                 for (byte i = 0; i < 4; i++) {
                     float value = i == 1 || i == 3 ? deltaX : deltaY;
                     if (states[i]) handleBindingInputEvent(i, true, value);
+                    newDirection |= states[i] && !this.states[i];
                     this.states[i] = states[i];
                 }
+                // Sliding onto a new direction ticks lightly; the first touch is covered by the press haptic.
+                if (newDirection && !touchDownInProgress) inputControlsView.performSelectionHaptic();
 
                 inputControlsView.invalidate();
             }

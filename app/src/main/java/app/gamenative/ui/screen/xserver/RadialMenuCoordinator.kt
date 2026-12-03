@@ -547,6 +547,8 @@ class RadialMenuCoordinator(
         previewHandler.removeCallbacks(previewSelectedSlot)
         overlayView.slots.getOrNull(previous)?.let { inputControlsView?.hideActionPreview(it) }
         overlayView.setSelectedIndex(index)
+        // A faint detent each time the finger or stick lands on another sector or cell, not when it leaves them all.
+        if (index >= 0) inputControlsView?.performSelectionHaptic()
         if (index >= 0) previewHandler.postDelayed(previewSelectedSlot, ViewConfiguration.getLongPressTimeout().toLong())
     }
 

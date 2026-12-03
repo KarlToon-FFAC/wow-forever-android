@@ -110,6 +110,7 @@ public class InputControlsView extends View {
 
     private ControlLayer editorLayer = ControlLayer.BASE;
     private final StickDirectionHaptics stickHaptics = new StickDirectionHaptics(this);
+    private final ControlClickHaptics clickHaptics = new ControlClickHaptics(this);
     private final MomentaryControlLayers modeLayers = new MomentaryControlLayers();
     private final SparseArray<ControlElement> modePointers = new SparseArray<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -151,6 +152,32 @@ public class InputControlsView extends View {
     public void setStickHapticsEnabled(boolean value) { stickHaptics.setEnabled(value); }
     public void movementStickMoved(int pointer, float x, float y) { stickHaptics.move(pointer, x, y); }
     public void movementStickReleased(int pointer) { stickHaptics.release(pointer); }
+
+    /**
+     * Haptic for a finger landing on a control. With the optional click micro-haptic on, only real click
+     * controls tick (never a stick or trackpad drag); with it off the long-standing system virtual-key pulse stays.
+     */
+    private void controlPressHaptic(ControlElement element) {
+        if (clickHaptics.isEnabled()) {
+            if (!editMode && ControlClickHaptics.clicks(element.getType())) clickHaptics.press();
+        } else {
+            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        }
+    }
+
+    private void controlPressHaptic() {
+        if (clickHaptics.isEnabled()) {
+            if (!editMode) clickHaptics.press();
+        } else {
+            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        }
+    }
+
+    /** Light tick for stepping to another item (radial sector or grid cell, D-pad direction change). */
+    public void performSelectionHaptic() { if (!editMode) clickHaptics.select(); }
+
+    /** Click for a discrete tap on a touch zone or quadrant. */
+    public void performTapHaptic() { if (!editMode) clickHaptics.press(); }
 
     public void setSeparateGameSurface(boolean separate) {
         separateGameSurface = separate;
@@ -456,7 +483,7 @@ public class InputControlsView extends View {
                 modePointers.put(pointerId, element);
                 modeLayers.pressTouch(pointerId, element.getModeShiftTarget());
                 onLayerChanged(previous);
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                controlPressHaptic(element);
                 invalidate();
                 return true;
             }
@@ -464,7 +491,7 @@ public class InputControlsView extends View {
         }
         if (menu == null) return false;
         if (!radialMenuTouchActive && menu.handleTouchDown(pointerId, x, y)) {
-            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            controlPressHaptic(menu);
         }
         return true;
     }
@@ -478,7 +505,7 @@ public class InputControlsView extends View {
                     if ((shooterModeActive || containerShooterModeRuntime) && e.isShooterLookThrough()) startPendingButtonLookPointer(id, x, y, e);
                     else if (e.isLookThrough()) lookThroughPointerState.tryStart(id, x, y, touchpadPointers.hasPointers());
                 }
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                controlPressHaptic(e);
                 break;
             }
         }
@@ -1871,7 +1898,7 @@ public class InputControlsView extends View {
                     commitGamepadState();
                 }
                 applyShooterMouseInputMode();
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                controlPressHaptic();
                 invalidate();
                 return true;
             }
@@ -1888,7 +1915,7 @@ public class InputControlsView extends View {
                     || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
             overControl |= element.containsPoint(x, y);
             if (element.handleTouchDown(pointerId, x, y)) {
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                controlPressHaptic(element);
                 handled = true;
                 if (allowButtonLookThrough
                         && element.getType() == ControlElement.Type.BUTTON
@@ -2115,7 +2142,7 @@ public class InputControlsView extends View {
                         if (!showTouchscreenControls || !isInCurrentLayer(element) || isStickHiddenByShooterMode(element)
                                 || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
                         if (element.handleTouchDown(pointerId, x, y)) {
-                            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                            controlPressHaptic(element);
                             handled = true;
                             if (event.getToolType(actionIndex) == MotionEvent.TOOL_TYPE_FINGER
                                     && element.getType() == ControlElement.Type.BUTTON
@@ -2251,8 +2278,10 @@ public class InputControlsView extends View {
                             handled = true;
                         }
                         boolean canceled = (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
-                        pulseZoneTap(zoneTaps.finish(pointerId, event.getX(actionIndex), event.getY(actionIndex),
-                                event.getEventTime(), lookThroughTouchSlop, canceled));
+                        Binding zoneTap = zoneTaps.finish(pointerId, event.getX(actionIndex), event.getY(actionIndex),
+                                event.getEventTime(), lookThroughTouchSlop, canceled);
+                        if (zoneTap != Binding.NONE) performTapHaptic();
+                        pulseZoneTap(zoneTap);
                     }
                     for (ControlElement element : layoutMenus.inputTargets()) {
                         if (element.usesTouchpadSurface()) {
