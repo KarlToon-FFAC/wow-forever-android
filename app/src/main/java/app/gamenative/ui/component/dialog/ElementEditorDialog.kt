@@ -89,6 +89,7 @@ fun ElementEditorDialog(
     val originalType by remember { mutableStateOf(element.type) }
     var onRelease by remember(element) { mutableStateOf(element.isActivateOnRelease) }
     var autoRepeat by remember(element) { mutableStateOf(element.isAutoRepeatEnabled) }
+    var autoRepeatLockMode by remember(element) { mutableStateOf(element.autoRepeatLockMode) }
     var autoRepeatSeconds by remember(element) { mutableFloatStateOf(element.autoRepeatIntervalMs / 1000f) }
     var actionSlot by remember(element) { mutableIntStateOf(element.actionBarSlot) }
     var choosingAction by remember(element) { mutableStateOf(false) }
@@ -283,6 +284,7 @@ fun ElementEditorDialog(
         element.setText(textForSave())
         element.isActivateOnRelease = onRelease
         element.isAutoRepeatEnabled = autoRepeat && types[currentTypeIndex] == ControlElement.Type.BUTTON
+        element.autoRepeatLockMode = autoRepeatLockMode
         element.autoRepeatIntervalMs = (autoRepeatSeconds * 1000f).roundToInt()
         element.actionBarSlot = if (types[currentTypeIndex] == ControlElement.Type.BUTTON) actionSlot else 0
         element.wowIconKey = wowIconKey
@@ -1142,9 +1144,15 @@ fun ElementEditorDialog(
                             },
                         )
                         if (autoRepeat) {
-                            AutoRepeatIntervalSlider(autoRepeatSeconds) {
-                                autoRepeatSeconds = it
+                            AutoRepeatLockModePicker(autoRepeatLockMode) {
+                                autoRepeatLockMode = it
                                 hasUnsavedChanges = true
+                            }
+                            if (autoRepeatLockMode == ControlElement.AutoRepeatLockMode.REPEAT) {
+                                AutoRepeatIntervalSlider(autoRepeatSeconds) {
+                                    autoRepeatSeconds = it
+                                    hasUnsavedChanges = true
+                                }
                             }
                         }
                     }
@@ -1793,8 +1801,12 @@ private fun StickDeadzoneSlider(label: Int, setting: Float, fallback: Float, onC
     }
 }
 
+val AutoRepeatSecondsRange = ControlElement.AUTO_REPEAT_MIN_MS / 1000f..ControlElement.AUTO_REPEAT_MAX_MS / 1000f
+val AutoRepeatSecondsSteps =
+    (ControlElement.AUTO_REPEAT_MAX_MS - ControlElement.AUTO_REPEAT_MIN_MS) / ControlElement.AUTO_REPEAT_STEP_MS - 1
+
 /**
- * Auto-repeat interval picker: 1.0s–3.0s in 0.1s steps, styled like the 调整大小 (size) slider.
+ * Auto-repeat interval picker: 0.1s–3.0s in 0.1s steps, styled like the 调整大小 (size) slider.
  */
 @Composable
 fun AutoRepeatIntervalSlider(seconds: Float, onChange: (Float) -> Unit) {
@@ -1820,10 +1832,10 @@ fun AutoRepeatIntervalSlider(seconds: Float, onChange: (Float) -> Unit) {
             )
         }
         Slider(
-            value = seconds.coerceIn(1.0f, 3.0f),
+            value = seconds.coerceIn(AutoRepeatSecondsRange.start, AutoRepeatSecondsRange.endInclusive),
             onValueChange = { onChange(autoRepeatSecondsStep(it)) },
-            valueRange = 1.0f..3.0f,
-            steps = 19,
+            valueRange = AutoRepeatSecondsRange,
+            steps = AutoRepeatSecondsSteps,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(32.dp)
@@ -1831,4 +1843,5 @@ fun AutoRepeatIntervalSlider(seconds: Float, onChange: (Float) -> Unit) {
     }
 }
 
-fun autoRepeatSecondsStep(value: Float): Float = ((value * 10).roundToInt() / 10f).coerceIn(1.0f, 3.0f)
+fun autoRepeatSecondsStep(value: Float): Float =
+    ControlElement.clampAutoRepeatInterval((value * 1000f).roundToInt()) / 1000f

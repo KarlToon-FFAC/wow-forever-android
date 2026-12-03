@@ -850,6 +850,8 @@ if enemyMode then
     checkBadge(bb, blizzBar); checkMarker(markerOn(bp), 1, blizzBar)
     assert(markerOn(bp).parent==blizzBar and bb.parent==bp, "marker lives on the bar, badge on the plate")
     assert(bb.level==44+20 and markerOn(bp).level==44+10 and bb.mouse==false)
+    -- Default / unset host strata is below the minimap; both overlays rise to HIGH, not to DIALOG.
+    assert(bb.strata=="HIGH" and markerOn(bp).strata=="HIGH")
     -- Plater creates plate.unitFrame.healthBar after NAME_PLATE_UNIT_ADDED: start on the plate,
     -- then follow the bar on the next scan tick.
     local pp=plate(50)
@@ -862,8 +864,9 @@ if enemyMode then
     hooks.OnUpdate(nil,.26)
     assert(badgeOn(pp)==pb); checkBadge(pb, platerBar); checkMarker(markerOn(pp), 2, platerBar)
     assert(pb.level==80 and markerOn(pp).level==70)
-    -- Plater's bar sits in another strata than the plate: the marker follows the bar, never under it.
+    -- Plater's bar sits in another strata than the plate: badge and marker follow the bar, never under it.
     assert(markerOn(pp).parent==platerBar and markerOn(pp).strata=="HIGH" and pb.parent==pp)
+    assert(pb.strata=="HIGH", "badge follows the raised Plater bar, not the raw plate")
     -- Removing the plate hides its marker with the badge.
     event("NAME_PLATE_UNIT_REMOVED", "nameplate8")
     assert(not badgeOn(pp) and not markerOn(pp))
@@ -890,6 +893,53 @@ if enemyMode then
     target="player"; event("PLAYER_TARGET_CHANGED"); step(); assert(not markerOn(self))
     target=nil; event("PLAYER_TARGET_CHANGED"); step()
     for _,fr in ipairs(frames) do if fr.cells and fr.shown then assert(fr.parent~=fp and fr.parent~=self) end end
+    now=now+2
+    -- A BACKGROUND plate (WorldFrame nameplate) is covered by a MEDIUM minimap; Plater raises its
+    -- own bar, so the badge and click marker must rise to HIGH on their own. Levels stay on the
+    -- host because a lower-strata minimap cannot cover them. Mouse stays disabled.
+    local lp=plate(20); lp.strata="BACKGROUND"
+    local lowBar=frame("Frame"); lowBar.level=22; lowBar.strata="BACKGROUND"
+    lp.UnitFrame={healthBar=lowBar}
+    MinimapCluster=frame("Frame"); MinimapCluster.strata="MEDIUM"; MinimapCluster.level=80
+    Minimap=frame("Frame"); Minimap.strata="MEDIUM"; Minimap.level=81
+    units.nameplate9={exists=true, hostile=true}; platesByUnit.nameplate9=lp
+    event("NAME_PLATE_UNIT_ADDED", "nameplate9")
+    local lb=badgeOn(lp); assert(lb)
+    local kLow=tonumber(lb.label.text); assert(kLow)
+    checkBadge(lb, lowBar); checkMarker(markerOn(lp), kLow, lowBar)
+    assert(lb.strata=="HIGH" and markerOn(lp).strata=="HIGH", "overlays clear the MEDIUM minimap")
+    assert(lb.level==22+20 and markerOn(lp).level==22+10, "minimap level ignored in a lower strata")
+    assert(lb.mouse==false and markerOn(lp).mouse==false and lb.click==false and markerOn(lp).click==false)
+    -- A HIGH minimap shares the overlay strata: refresh on the next scan so both sit above it,
+    -- including at the minimap edge where pixel sampling would otherwise hit the cluster.
+    MinimapCluster.strata="HIGH"; MinimapCluster.level=100
+    Minimap.strata="HIGH"; Minimap.level=90
+    hooks.OnUpdate(nil,.26)
+    assert(markerOn(lp).strata=="HIGH" and lb.strata=="HIGH")
+    assert(markerOn(lp).level==100+10 and lb.level==100+20, "same-strata minimap is stacked under the overlays")
+    -- Host already in DIALOG: follow it so the marker is not drawn under the bar. We never pick
+    -- DIALOG or TOOLTIP on our own (the BACKGROUND plate above stayed at HIGH).
+    local dp=plate(30); dp.strata="BACKGROUND"
+    local dialogBar=frame("Frame"); dialogBar.level=40; dialogBar.strata="DIALOG"
+    dp.unitFrame={healthBar=dialogBar}
+    units.nameplate10={exists=true, hostile=true}; platesByUnit.nameplate10=dp
+    event("NAME_PLATE_UNIT_ADDED", "nameplate10")
+    local db=badgeOn(dp); assert(db)
+    local kDialog=tonumber(db.label.text); assert(kDialog and kDialog~=kLow)
+    checkBadge(db, dialogBar); checkMarker(markerOn(dp), kDialog, dialogBar)
+    assert(db.strata=="DIALOG" and markerOn(dp).strata=="DIALOG", "overlays follow a higher host")
+    assert(db.level==40+20 and markerOn(dp).level==40+10, "DIALOG is above the HIGH minimap, host level wins")
+    -- Friendly target marker 13 uses the same raise, including above a HIGH minimap.
+    local fp2=plate(12); fp2.strata="BACKGROUND"
+    local friendLow=frame("Frame"); friendLow.level=8; friendLow.strata="BACKGROUND"
+    fp2.UnitFrame={healthBar=friendLow}
+    units.nameplate21={exists=true, hostile=false, reaction=5, friend=true}; platesByUnit.nameplate21=fp2
+    event("NAME_PLATE_UNIT_ADDED","nameplate21")
+    target="nameplate21"; event("PLAYER_TARGET_CHANGED"); step()
+    checkMarker(markerOn(fp2), 13, friendLow)
+    assert(markerOn(fp2).strata=="HIGH" and markerOn(fp2).level==100+10)
+    MinimapCluster, Minimap = nil, nil
+    print("Nameplate overlay strata passed: HIGH above the minimap, follow a higher Plater/DIALOG host, click marker included, no mouse.")
     print("Target nameplate marker passed for unnumbered (friendly) targets, numbered targets, plate removal, self-target and no target.")
     print("Enemy badge and marker passed for left-of-bar anchoring on Blizzard and lazily created Plater bars, deterministic 1..12 marker codes and mouse-transparent frames.")
     print("Enemy nameplate relay passed for the relayed target-nearest-enemy key, sticky compact numbers across high and neutral tokens, target highlight, removal, reuse delay and wire encoding.")

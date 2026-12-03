@@ -2063,6 +2063,7 @@ private fun SharedMechanicsQuickMenuTab(modifier: Modifier = Modifier) {
 @Composable
 private fun ControlClickHapticsRows() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val hostView = androidx.compose.ui.platform.LocalView.current
     var enabled by remember { mutableStateOf(ClickHapticSettings.isEnabled(context)) }
     var strength by remember { mutableStateOf(ClickHapticSettings.strength(context)) }
     val strengths = ClickHapticStrength.entries
@@ -2075,6 +2076,8 @@ private fun ControlClickHapticsRows() {
             enabled = !enabled
             // Read on every tap, so it applies immediately and survives restarts.
             ClickHapticSettings.setEnabled(context, enabled)
+            // Let the user feel it right away when turning it on.
+            if (enabled) com.winlator.widget.InputControlsView.previewClickHaptic(hostView)
         },
     )
     if (enabled) {
@@ -2091,7 +2094,7 @@ private fun ControlClickHapticsRows() {
                 strength = strengths[index]
                 ClickHapticSettings.setStrength(context, strengths[index])
                 // Let the user feel the new level right away.
-                PluviaApp.inputControlsView?.performTapHaptic()
+                com.winlator.widget.InputControlsView.previewClickHaptic(hostView)
             },
         )
     }

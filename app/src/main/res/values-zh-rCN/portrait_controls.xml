@@ -76,11 +76,15 @@
     <string name="gyro_calibration_failed_motion">校准失败：手机在移动，请保持静止后重试。</string>
     <string name="gyro_calibration_failed_sensor">校准失败：没有传感器数据</string>
     <string name="gyro_calibration_reset">重置校准</string>
-    <string name="button_auto_repeat">长按上滑锁定连发</string>
-    <string name="button_auto_repeat_subtitle">长按按钮后上滑到锁定图标松手即自动连发，再点一下按钮停止</string>
+    <string name="button_auto_repeat">长按上滑锁定</string>
+    <string name="button_auto_repeat_subtitle">长按按钮后上滑到锁定图标松手即锁定，再点一下按钮停止</string>
+    <string name="button_auto_repeat_mode">锁定方式</string>
+    <string name="button_auto_repeat_mode_repeat">连发</string>
+    <string name="button_auto_repeat_mode_hold">长按</string>
     <string name="button_auto_repeat_interval">连发间隔</string>
     <string name="button_auto_repeat_interval_value">%1$.1f 秒</string>
-    <string name="batch_auto_repeat">连发（%1$d 个按钮）</string>
-    <string name="batch_auto_repeat_enable">支持长按锁定连发</string>
+    <string name="batch_auto_repeat">上滑锁定（%1$d 个按钮）</string>
+    <string name="batch_auto_repeat_enable">支持长按上滑锁定</string>
     <string name="batch_auto_repeat_interval">连发速度 · %1$.1f 秒</string>
+    <string name="button_auto_repeat_mode_mixed">所选按钮设置不同，请选择</string>
 </resources>

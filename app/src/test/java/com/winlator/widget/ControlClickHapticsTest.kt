@@ -31,6 +31,20 @@ class ControlClickHapticsTest {
     }
 
     @Test
+    fun noStrengthIsTooFaintToFeelOnOemMotors() {
+        for (c in listOf(linear, caps(pTick = true), caps(pClick = true))) {
+            for (s in ClickHapticStrength.entries) {
+                assertTrue(ControlClickHaptics.plan(c, Kind.PRESS, s).scale >= .5f)
+                assertTrue(ControlClickHaptics.plan(c, Kind.SELECT, s).scale >= .3f)
+            }
+        }
+        val oneShot = caps(sdk = 28, amp = true)
+        for (s in ClickHapticStrength.entries) {
+            assertTrue(ControlClickHaptics.plan(oneShot, Kind.PRESS, s).amplitude >= 100)
+        }
+    }
+
+    @Test
     fun strengthIsMonotonicForEveryKindAndPrimitive() {
         for (kind in Kind.values()) {
             for (c in listOf(linear, caps(pTick = true), caps(pClick = true))) {

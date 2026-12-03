@@ -23,6 +23,7 @@ class ControlClickHapticsEngineTest {
     private var viewPulses = 0
     private val view = object : View(context) {
         override fun performHapticFeedback(feedbackConstant: Int): Boolean { viewPulses++; return true }
+        override fun performHapticFeedback(feedbackConstant: Int, flags: Int): Boolean { viewPulses++; return true }
     }
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
     private val shadow = shadowOf(vibrator)
@@ -73,11 +74,50 @@ class ControlClickHapticsEngineTest {
     }
 
     @Test
-    fun systemTouchFeedbackSwitchSilencesIt() {
+    fun systemTouchFeedbackSwitchDoesNotSilenceTheAppOption() {
+        // Regression: many ROMs ship "touch feedback" off; the user's explicit in-app switch must still vibrate.
         ClickHapticSettings.setEnabled(context, true)
         Settings.System.putInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 0)
+        view.isHapticFeedbackEnabled = false
         ControlClickHaptics(view).press()
+        assertEquals(1, motorPulses())
+    }
+
+    @Test
+    fun viewFallbackAlsoIgnoresTheSystemSwitches() {
+        ClickHapticSettings.setEnabled(context, true)
+        Settings.System.putInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 0)
+        shadow.setHasVibrator(false)
+        ControlClickHaptics(view).press()
+        assertEquals(1, viewPulses)
+    }
+
+    @Test
+    fun previewPlaysImmediatelyEvenInsideTheRateLimit() {
+        ClickHapticSettings.setEnabled(context, true)
+        val engine = ControlClickHaptics(view)
+        engine.press()
+        vibrator.cancel()
+        engine.preview()   // frozen clock: a normal press would be dropped here
+        assertEquals(1, motorPulses())
+    }
+
+    @Test
+    fun previewIsSilentWhileTheOptionIsOff() {
+        ControlClickHaptics(view).preview()
         assertEquals(0, motorPulses() + viewPulses)
+    }
+
+    @Test
+    fun everyStrengthIsClearlyFeltOnAPrimitiveMotor() {
+        ClickHapticSettings.setEnabled(context, true)
+        for (s in ClickHapticStrength.entries) {
+            vibrator.cancel()
+            ClickHapticSettings.setStrength(context, s)
+            ControlClickHaptics(view).press()
+            assertEquals(1, motorPulses())
+            assertTrue("$s scale ${lastPrimitive().scale}", lastPrimitive().scale >= .5f)
+        }
     }
 
     @Test
