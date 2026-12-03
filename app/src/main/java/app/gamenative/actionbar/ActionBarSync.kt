@@ -76,6 +76,9 @@ object ActionBarSync {
     /** Called once, on the present thread, with every marker found in the next large frame. */
     fun interface MarkerScanCallback { fun onMarkers(markers: Map<Int, ScreenPoint>) }
     private val markerScan = java.util.concurrent.atomic.AtomicReference<MarkerScanCallback?>()
+    private val presents = java.util.concurrent.atomic.AtomicLong()
+    /** Full-size game frames presented so far; null before the first one. */
+    @JvmStatic fun presentCount(): Long? = presents.get().takeIf { it > 0 }
 
     /** Asks for one marker scan of the next presented frame. Frames are never scanned otherwise. */
     @JvmStatic fun requestMarkerScan(callback: MarkerScanCallback) { markerScan.set(callback) }
@@ -102,7 +105,9 @@ object ActionBarSync {
                                                           sharedMemory: Boolean, originX: Int = 0, originY: Int = 0) {
         val now = SystemClock.uptimeMillis()
         val path = if (sharedMemory) 1 else 0
-        val scan = if (width >= screenWidth * .6 && height >= screenHeight * .6) markerScan.getAndSet(null) else null
+        val large = width >= screenWidth * .6 && height >= screenHeight * .6
+        if (large) presents.incrementAndGet()
+        val scan = if (large) markerScan.getAndSet(null) else null
         if (scan != null) {
             var delivered = false
             synchronized(pixmap.renderLock) {

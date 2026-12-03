@@ -330,7 +330,7 @@ if enemyMode then
         assert(m and m.mouse==false and m.click==false and m.motion==false, "marker never takes the mouse")
         assert(m.ignoreScale==true and m.ignoreAlpha==true and math.abs(m.scale-768/1152)<1e-9, "pixel-exact marker")
         assert(m.w==22 and m.h==7, "22x7 pixels")
-        assert(m.anchor[1]=="BOTTOM" and m.anchor[2]==bar and m.anchor[3]=="BOTTOM" and m.anchor[4]==0 and m.anchor[5]==1, "marker on the bar's bottom edge")
+        assert(m.anchor[1]=="CENTER" and m.anchor[2]==bar and m.anchor[3]=="CENTER" and m.anchor[4]==-24 and m.anchor[5]==0, "marker on the bar's vertical centre, left of the centre text")
         local want=expectedMarker(k)
         assert(sameColor(m.border.rgb,{0,0,0}) and m.border.w==22 and m.border.h==7)
         for i=1,5 do

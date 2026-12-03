@@ -77,6 +77,24 @@ public class XServer {
         setupExtensions();
     }
 
+    /** Upper bound on a motion lock, so a lost unlock can never strand the pointer. */
+    public static final long MAX_POINTER_MOTION_LOCK_MS = 2000;
+    private volatile long pointerMotionLockUntil;
+
+    /**
+     * While locked, relative pointer motion (gyro, touchpad and stick deltas, on the X and the Win32
+     * relative paths) is dropped, so an automated click is not dragged off its target. Absolute warps
+     * still apply. Expires on its own after {@link #MAX_POINTER_MOTION_LOCK_MS}.
+     */
+    public void setPointerMotionLocked(boolean locked) {
+        pointerMotionLockUntil = locked ? System.nanoTime() / 1_000_000L + MAX_POINTER_MOTION_LOCK_MS : 0;
+    }
+
+    public boolean isPointerMotionLocked() {
+        long until = pointerMotionLockUntil;
+        return until != 0 && System.nanoTime() / 1_000_000L < until;
+    }
+
     public boolean isRelativeMouseMovement() {
         return relativeMouseMovement;
     }
@@ -189,6 +207,7 @@ public class XServer {
 
     public void injectPointerMoveDelta(int dx, int dy) {
         if (dx == 0 && dy == 0) return;
+        if (isPointerMotionLocked()) return;
 
         WinHandler handler = winHandler;
         if (relativeMouseMovement && handler != null) {
