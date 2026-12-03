@@ -114,6 +114,7 @@ fun RadialMenuSettingsContent(
                         Text(when {
                             menu.id == defaultMenuId -> stringResource(R.string.radial_menu_default_hint)
                             menu.isNearbyEnemies -> NEARBY_ENEMIES_TITLE
+                            menu.isNearbyParty -> NEARBY_PARTY_TITLE
                             else -> stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size)
                         })
                     },
@@ -166,6 +167,9 @@ fun RadialMenuSettingsContent(
 }
 
 internal const val NEARBY_ENEMIES_TITLE = "绑定到周围非友方（敌对 + 中立单位）"
+internal const val NEARBY_PARTY_TITLE = "绑定到当前队伍（自己 + 队友）"
+internal const val NEARBY_PARTY_HINT =
+    "打开时按当前队伍里实际存在的成员数自动生成 1–5 格（单人 1 格），显示队友姓名；整格按职业着色，并按当前血量百分比填充，无需逐格绑定队友"
 internal const val NEARBY_ENEMIES_HINT =
     "打开时按周围可攻击的敌对和中立单位数量自动生成 1–12 格，编号和颜色与姓名板徽标一致；无需逐格绑定敌方 #x"
 
@@ -206,6 +210,7 @@ private fun RadialMenuEditor(
     var menuSize by remember(menu) { mutableIntStateOf(menu.sizePercent) }
     var displayLabels by remember(menu) { mutableStateOf(menu.showIconLabels) }
     var nearbyEnemies by remember(menu) { mutableStateOf(menu.isNearbyEnemies) }
+    var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies) }
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
     var slotCount by remember(menu) {
         mutableIntStateOf(initialSlots.size.coerceIn(1, RadialMenu.MAX_SLOTS))
@@ -218,6 +223,7 @@ private fun RadialMenuEditor(
     var choosingRange by remember(menu) { mutableStateOf(false) }
     var actionSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var enemySlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
+    var partySlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var choosingEnemies by remember(menu) { mutableStateOf(false) }
     var iconSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var bindingSlotToEdit by remember { mutableStateOf<Int?>(null) }
@@ -242,6 +248,7 @@ private fun RadialMenuEditor(
             sizePercent = menuSize
             showIconLabels = displayLabels
             isNearbyEnemies = nearbyEnemies
+            isNearbyParty = nearbyParty && !nearbyEnemies
         }
         for (index in 0 until slotCount) {
             nextMenu.addSlot(slots[index].toSlot())
@@ -313,10 +320,16 @@ private fun RadialMenuEditor(
                 colors = settingsTileColors(),
                 title = { Text(NEARBY_ENEMIES_TITLE) },
                 subtitle = { Text(NEARBY_ENEMIES_HINT) },
-                state = nearbyEnemies, onCheckedChange = { nearbyEnemies = it },
+                state = nearbyEnemies, onCheckedChange = { nearbyEnemies = it; if (it) nearbyParty = false },
+            )
+            com.alorma.compose.settings.ui.SettingsSwitch(
+                colors = settingsTileColors(),
+                title = { Text(NEARBY_PARTY_TITLE) },
+                subtitle = { Text(NEARBY_PARTY_HINT) },
+                state = nearbyParty, onCheckedChange = { nearbyParty = it; if (it) nearbyEnemies = false },
             )
             // The configured slots are kept (and restored when the switch goes off) but unused.
-            if (!nearbyEnemies) {
+            if (!nearbyEnemies && !nearbyParty) {
                 SectionHeader(text = stringResource(R.string.radial_menu_slot_count))
                 SlotCountSetting(
                     slotCount = slotCount,
@@ -327,6 +340,8 @@ private fun RadialMenuEditor(
                 Row {
                     TextButton(onClick = { choosingRange = true }) { Text(stringResource(R.string.action_range)) }
                     TextButton(onClick = { choosingEnemies = true }) { Text("敌方姓名版 1…N") }
+                    // Player on top, then party1..4 clockwise: fixed positions, so flicks become habit.
+                    TextButton(onClick = { fillPartySlots(slots); slotCount = RadialMenu.MAX_PARTY_INDEX }) { Text("自己 + 队友 1…4") }
                 }
                 PresetButtons(
                     onCommonPreset = {
@@ -357,8 +372,10 @@ private fun RadialMenuEditor(
                         iconKey = slots[index].icon,
                         actionSlot = slots[index].actionSlot,
                         enemyIndex = slots[index].enemyIndex,
+                        partyIndex = slots[index].partyIndex,
                         onEditAction = { actionSlotToEdit = index },
                         onEditEnemy = { enemySlotToEdit = index },
+                        onEditParty = { partySlotToEdit = index },
                         count = slotCount,
                         onMove = { target -> slots.moveRadialItem(index, target) },
                         onEditIcon = { iconSlotToEdit = index },
@@ -382,14 +399,20 @@ private fun RadialMenuEditor(
     }
     actionSlotToEdit?.let { index ->
         ActionBarPicker(slots[index].actionSlot, onSelect = {
-            slots[index] = slots[index].copy(actionSlot = it, enemyIndex = 0); actionSlotToEdit = null
+            slots[index] = slots[index].copy(actionSlot = it, enemyIndex = 0, partyIndex = 0); actionSlotToEdit = null
         }, onClose = { actionSlotToEdit = null })
     }
     enemySlotToEdit?.let { index ->
         EnemyPicker(slots[index].enemyIndex, onSelect = {
-            slots[index] = slots[index].copy(enemyIndex = it, actionSlot = 0); enemySlotToEdit = null
+            slots[index] = slots[index].copy(enemyIndex = it, actionSlot = 0, partyIndex = 0); enemySlotToEdit = null
         }, onClose = { enemySlotToEdit = null })
     }
+    partySlotToEdit?.let { index ->
+        PartyPicker(slots[index].partyIndex, onSelect = {
+            slots[index] = slots[index].copy(partyIndex = it, actionSlot = 0, enemyIndex = 0); partySlotToEdit = null
+        }, onClose = { partySlotToEdit = null })
+    }
+
     if (choosingEnemies) EnemyRangePicker(slotCount, onClose = { choosingEnemies = false }) { count ->
         fillEnemySlots(slots, count)
         slotCount = count
@@ -414,7 +437,7 @@ private fun RadialMenuEditor(
                 } else {
                     bindingCombo ?: BindingCombo.none()
                 }
-                slots[slotIndex] = slots[slotIndex].copy(binding = binding, actionSlot = 0, enemyIndex = 0)
+                slots[slotIndex] = slots[slotIndex].copy(binding = binding, actionSlot = 0, enemyIndex = 0, partyIndex = 0)
                 bindingSlotToEdit = null
             },
         )
@@ -586,10 +609,17 @@ private fun ActionRangePicker(current: List<Int>, onClose: () -> Unit, apply: (I
 }
 
 internal data class RadialSlotDraft(val label: String, val binding: BindingCombo, val icon: String, val actionSlot: Int = 0,
-                                    val enemyIndex: Int = 0) {
+                                    val enemyIndex: Int = 0, val partyIndex: Int = 0) {
     constructor(slot: RadialMenu.Slot?) : this(slot?.label.orEmpty(), slot?.bindingCombo ?: BindingCombo.none(),
-        slot?.wowIconKey.orEmpty(), slot?.actionBarSlot ?: 0, slot?.enemyIndex ?: 0)
-    fun toSlot() = RadialMenu.Slot(label, binding).also { it.wowIconKey = icon; it.actionBarSlot = actionSlot; it.enemyIndex = enemyIndex }
+        slot?.wowIconKey.orEmpty(), slot?.actionBarSlot ?: 0, slot?.enemyIndex ?: 0, slot?.partyIndex ?: 0)
+    fun toSlot() = RadialMenu.Slot(label, binding).also {
+        it.wowIconKey = icon; it.actionBarSlot = actionSlot; it.enemyIndex = enemyIndex; it.partyIndex = partyIndex
+    }
+}
+
+/** Fills the first five slots with the player and party1..party4 (party numbers 1..5), clearing the rest. */
+internal fun fillPartySlots(slots: MutableList<RadialSlotDraft>) {
+    for (i in slots.indices) slots[i] = RadialSlotDraft(null).copy(partyIndex = if (i < RadialMenu.MAX_PARTY_INDEX) i + 1 else 0)
 }
 
 /** Fills the first [count] slots with enemies 1..count in wheel order, so number k sits at the k-th wedge. */
@@ -615,8 +645,10 @@ private fun SlotSetting(
     iconKey: String,
     actionSlot: Int,
     enemyIndex: Int,
+    partyIndex: Int,
     onEditAction: () -> Unit,
     onEditEnemy: () -> Unit,
+    onEditParty: () -> Unit,
     count: Int,
     onMove: (Int) -> Unit,
     onEditIcon: () -> Unit,
@@ -625,6 +657,7 @@ private fun SlotSetting(
 ) {
     val bindingText = when {
         enemyIndex > 0 -> RadialMenu.enemyLabel(enemyIndex)
+        partyIndex > 0 -> RadialMenu.partyLabel(partyIndex)
         actionSlot > 0 -> app.gamenative.actionbar.ActionBarSlot.label(actionSlot)
         binding.isEmpty -> stringResource(R.string.not_set)
         else -> binding.toString()
@@ -652,7 +685,8 @@ private fun SlotSetting(
     Row(modifier = Modifier.padding(start = 16.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onEditAction) { Text("绑定游戏动作条") }
         TextButton(onClick = onEditEnemy) { Text("绑定敌方姓名版") }
-        if (actionSlot == 0 && enemyIndex == 0) TextButton(onClick = onEditIcon) {
+        TextButton(onClick = onEditParty) { Text("绑定队友") }
+        if (actionSlot == 0 && enemyIndex == 0 && partyIndex == 0) TextButton(onClick = onEditIcon) {
             if (image != null) {
                 Image(image, null, Modifier.size(30.dp))
                 Spacer(Modifier.width(8.dp))

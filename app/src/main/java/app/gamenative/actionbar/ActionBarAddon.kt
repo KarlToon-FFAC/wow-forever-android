@@ -67,6 +67,19 @@ object ActionBarAddon {
         }
         return into
     }
+    /** True when a radial slot is bound to a party member, or a whole menu is bound to the party roster. */
+    internal fun collectParty(profile: JSONObject): Boolean {
+        val menus = profile.optJSONArray("radialMenus") ?: return false
+        for (i in 0 until menus.length()) {
+            val menu = menus.optJSONObject(i) ?: continue
+            if (menu.optBoolean("nearbyParty") && !menu.optBoolean("nearbyEnemies")) return true
+            val items = menu.optJSONArray("slots") ?: continue
+            for (k in 0 until items.length()) {
+                if (items.optJSONObject(k)?.optInt("partyIndex", 0) in 1..RadialMenu.MAX_PARTY_INDEX) return true
+            }
+        }
+        return false
+    }
     /**
      * True when any button, radial slot or controller binding of [profileText] (a saved .icp) uses the
      * "点击当前目标姓名板" action. Bindings are stored by enum name wherever they appear.
@@ -79,8 +92,9 @@ object ActionBarAddon {
      * [targetPlate] asks the addon for the current target's plate marker. Without enemy numbers it only
      * marks plates (the numbered badges stay hidden), so clicking the target works on its own.
      */
-    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>, targetPlate: Boolean = false): String = buildString {
+    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>, targetPlate: Boolean = false, party: Boolean = false): String = buildString {
         append("local _, ns = ...\nns.slots = {${slots.joinToString(",")}}\n")
+        if (party) append("ns.party = true\n")
         val target = if (targetPlate) ", target=true" else ""
         val count = enemies.keys.maxOrNull()
         if (count == null) {
@@ -94,6 +108,7 @@ object ActionBarAddon {
         val slots = sortedSetOf<Int>()
         val enemies = sortedMapOf<Int, Int?>()
         var targetPlate = false
+        var party = false
         InputControlsManager.getProfilesDir(context).listFiles { f -> f.name.endsWith(".icp") }?.forEach { f ->
             runCatching {
                 val text = AtomicFile(f).openRead().bufferedReader().use { it.readText() }
@@ -101,12 +116,14 @@ object ActionBarAddon {
                 slots.addAll(collect(profile))
                 collectEnemies(profile, enemies)
                 if (usesTargetNameplateClick(text)) targetPlate = true
+                if (collectParty(profile)) party = true
             }.onFailure { Log.w("ActionBars", "Cannot read ${f.name}", it) }
         }
         ActionBarSync.hasActionSlots = slots.isNotEmpty()
         EnemySync.enabled = enemies.isNotEmpty() || targetPlate
+        PartySync.enabled = party
         ActionBarSync.enabled = true
-        write(dir, "Slots.lua", slotsLua(slots, enemies, targetPlate).toByteArray())
+        write(dir, "Slots.lua", slotsLua(slots, enemies, targetPlate, party).toByteArray())
     }
     private fun write(dir: File, name: String, bytes: ByteArray) {
         val f = AtomicFile(File(dir, name))

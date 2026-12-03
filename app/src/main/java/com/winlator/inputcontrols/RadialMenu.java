@@ -13,6 +13,14 @@ public class RadialMenu {
     public static final String DEFAULT_ID = "default";
     public static final int MAX_ENEMY_INDEX = 12;
 
+    /** Party numbers: 1 is the player, 2..5 are party1..party4. */
+    public static final int MAX_PARTY_INDEX = 5;
+
+    /** Fallback label while a member's name is unknown: the player, then 队友1..4. */
+    public static String partyLabel(int index) {
+        return index == 1 ? "自己" : "队友" + (index - 1);
+    }
+
     public static String enemyLabel(int index) {
         return "敌方 #" + index;
     }
@@ -30,6 +38,14 @@ public class RadialMenu {
     private boolean nearbyEnemies;
     public boolean isNearbyEnemies() { return nearbyEnemies; }
     public void setNearbyEnemies(boolean nearby) { nearbyEnemies = nearby; }
+    /**
+     * When set, the whole menu targets the player and the party members that exist right now: its
+     * cells are rebuilt from the live roster each time it opens (one per member, named and coloured
+     * by class), and the configured slots are ignored. Mutually exclusive with [nearbyEnemies].
+     */
+    private boolean nearbyParty;
+    public boolean isNearbyParty() { return nearbyParty; }
+    public void setNearbyParty(boolean nearby) { nearbyParty = nearby; }
     public int getSizePercent() { return sizePercent; }
     public void setSizePercent(int percent) { sizePercent = Math.max(50, Math.min(200, percent)); }
     public boolean getShowIconLabels() { return showIconLabels; }
@@ -50,6 +66,10 @@ public class RadialMenu {
         private int enemyIndex;
         public int getEnemyIndex() { return enemyIndex; }
         public void setEnemyIndex(int index) { enemyIndex = index >= 1 && index <= MAX_ENEMY_INDEX ? index : 0; }
+        /** Targets the player (1) or party1..party4 (2..5) by name and class colour; zero when unused. */
+        private int partyIndex;
+        public int getPartyIndex() { return partyIndex; }
+        public void setPartyIndex(int index) { partyIndex = index >= 1 && index <= MAX_PARTY_INDEX ? index : 0; }
         private BindingCombo bindingCombo = BindingCombo.none();
 
         public String getWowIconKey() { return wowIconKey; }
@@ -96,12 +116,13 @@ public class RadialMenu {
         }
 
         public boolean isEnabled() {
-            return actionBarSlot > 0 || enemyIndex > 0 || !bindingCombo.isEmpty();
+            return actionBarSlot > 0 || enemyIndex > 0 || partyIndex > 0 || !bindingCombo.isEmpty();
         }
 
         public String getDisplayLabel() {
             if (!label.isEmpty()) return label;
             if (enemyIndex > 0) return enemyLabel(enemyIndex);
+            if (partyIndex > 0) return partyLabel(partyIndex);
             if (actionBarSlot > 0) return app.gamenative.actionbar.ActionBarSlot.label(actionBarSlot);
             return bindingCombo.toString();
         }
@@ -111,6 +132,7 @@ public class RadialMenu {
             object.put("label", label);
             if (actionBarSlot != 0) object.put("actionBarSlot", actionBarSlot);
             if (enemyIndex != 0) object.put("enemyIndex", enemyIndex);
+            if (partyIndex != 0) object.put("partyIndex", partyIndex);
             if (!wowIconKey.isEmpty()) object.put("wowIcon", wowIconKey);
             object.put("binding", getBinding().name());
             if (!bindingCombo.isSingleBinding()) {
@@ -123,6 +145,7 @@ public class RadialMenu {
             Slot slot = new Slot();
             slot.setActionBarSlot(object.optInt("actionBarSlot"));
             slot.setEnemyIndex(object.optInt("enemyIndex"));
+            slot.setPartyIndex(object.optInt("partyIndex"));
             slot.setWowIconKey(object.optString("wowIcon", ""));
             slot.setLabel(object.optString("label", ""));
             if (object.has("bindings")) {
@@ -202,6 +225,7 @@ public class RadialMenu {
             object.put("showIconLabels", showIconLabels);
             if (style != Style.WHEEL) object.put("style", style.name());
             if (nearbyEnemies) object.put("nearbyEnemies", true);
+            if (nearbyParty) object.put("nearbyParty", true);
 
             JSONArray slotsJson = new JSONArray();
             for (Slot slot : slots) slotsJson.put(slot.toJSONObject());
@@ -221,6 +245,7 @@ public class RadialMenu {
         menu.setSizePercent(object.optInt("sizePercent", 100));
         menu.setShowIconLabels(object.optBoolean("showIconLabels", false));
         menu.setNearbyEnemies(object.optBoolean("nearbyEnemies", false));
+        menu.setNearbyParty(!menu.isNearbyEnemies() && object.optBoolean("nearbyParty", false));
         if (Style.DIRECTIONAL.name().equals(object.optString("style"))) menu.setStyle(Style.DIRECTIONAL);
         else if (Style.GRID.name().equals(object.optString("style"))) menu.setStyle(Style.GRID);
         menu.setName(object.optString("name", "Radial Menu"));

@@ -15,7 +15,8 @@ internal class WirePixels(private val words: List<Int>, val slots: Int, extraRow
     private val barEnd = tail + 1 + ActionBarWire.IDENTITY_CELLS + EnemyWire.CELLS + 3 + slots
     val stripRow = barEnd / 64 + 1
     val dialRow = stripRow + (slots + 3) / 4
-    val height = maxOf((words.size + 63) / 64 * 2, (dialRow + (slots + 15) / 16 * 8) * 2) + extraRows
+    val height = maxOf((words.size + 63) / 64 * 2, (dialRow + (slots + 15) / 16 * 8) * 2,
+        (PartyWire.start(slots) / 64 + (PartyWire.CELLS + 63) / 64) * 2) + extraRows
     val pixels: IntBuffer = IntBuffer.allocate(STRIDE * height)
 
     init {
