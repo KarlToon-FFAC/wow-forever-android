@@ -868,11 +868,17 @@ public class InputControlsView extends View {
     }
 
     public boolean applyButtonProperties(Float scale, Float opacity, ControlElement.Shape shape, Boolean onRelease) {
-        return applyButtonProperties(scale, opacity, shape, onRelease, null, null);
+        return applyButtonProperties(scale, opacity, shape, onRelease, null, null, null);
     }
 
     public boolean applyButtonProperties(Float scale, Float opacity, ControlElement.Shape shape, Boolean onRelease,
                                          Boolean autoRepeat, Integer autoRepeatIntervalMs) {
+        return applyButtonProperties(scale, opacity, shape, onRelease, autoRepeat, autoRepeatIntervalMs, null);
+    }
+
+    public boolean applyButtonProperties(Float scale, Float opacity, ControlElement.Shape shape, Boolean onRelease,
+                                         Boolean autoRepeat, Integer autoRepeatIntervalMs,
+                                         ControlElement.AutoRepeatLockMode autoRepeatLockMode) {
         if (!editMode || !multiSelecting || profile == null || selectedButtons.isEmpty()) return false;
         for (ControlElement button : selectedButtons) {
             if (!profile.getElements().contains(button) || !isInCurrentLayer(button)) return false;
@@ -884,6 +890,7 @@ public class InputControlsView extends View {
             if (onRelease != null && button.supportsTriggerTiming()) button.setActivateOnRelease(onRelease);
             if (button.getType() == ControlElement.Type.BUTTON) {
                 if (autoRepeat != null) button.setAutoRepeatEnabled(autoRepeat);
+                if (autoRepeatLockMode != null) button.setAutoRepeatLockMode(autoRepeatLockMode);
                 if (autoRepeatIntervalMs != null) button.setAutoRepeatIntervalMs(autoRepeatIntervalMs);
             }
         }
@@ -982,6 +989,7 @@ public class InputControlsView extends View {
 
     /** Hides the controls profile from drawing without disabling per-game gyro input. */
     public void hideProfileForOverlay() {
+        stopAllAutoRepeats();
         cancelTouchRouting();
         synchronized (this) {
             this.profile = null;

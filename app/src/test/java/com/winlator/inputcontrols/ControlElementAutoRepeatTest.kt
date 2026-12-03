@@ -70,29 +70,92 @@ class ControlElementAutoRepeatTest {
     @Test
     fun intervalIsClampedToOneTenthSecondStepsAndSerializedOnlyWhenNonDefault() {
         val element = button()
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, element.autoRepeatLockMode)
+        element.autoRepeatIntervalMs = 50
+        assertEquals(100, element.autoRepeatIntervalMs)
+        element.autoRepeatIntervalMs = 100
+        assertEquals(100, element.autoRepeatIntervalMs)
+        element.autoRepeatIntervalMs = 149
+        assertEquals(100, element.autoRepeatIntervalMs)
+        element.autoRepeatIntervalMs = 150
+        assertEquals(200, element.autoRepeatIntervalMs)
         element.autoRepeatIntervalMs = 250
-        assertEquals(1000, element.autoRepeatIntervalMs)
+        assertEquals(300, element.autoRepeatIntervalMs)
         element.autoRepeatIntervalMs = 9000
         assertEquals(3000, element.autoRepeatIntervalMs)
         element.autoRepeatIntervalMs = 1749
         assertEquals(1700, element.autoRepeatIntervalMs)
         element.autoRepeatIntervalMs = 1750
         assertEquals(1800, element.autoRepeatIntervalMs)
-        assertEquals(1000, ControlElement.clampAutoRepeatInterval(Int.MIN_VALUE / 2))
+        assertEquals(100, ControlElement.clampAutoRepeatInterval(Int.MIN_VALUE / 2))
+        assertEquals(100, ControlElement.AUTO_REPEAT_MIN_MS)
+        assertEquals(3000, ControlElement.AUTO_REPEAT_MAX_MS)
+        assertEquals(1500, ControlElement.DEFAULT_AUTO_REPEAT_INTERVAL_MS)
 
         val json = element.toJSONObject()
         assertTrue(json.getBoolean("autoRepeat"))
         assertEquals(1800, json.getInt("autoRepeatIntervalMs"))
+        assertFalse(json.has("autoRepeatLockMode"))
 
         val plain = ControlElement(view).apply { setX(500); setY(500) }.toJSONObject()
         assertFalse(plain.has("autoRepeat"))
         assertFalse(plain.has("autoRepeatIntervalMs"))
+        assertFalse(plain.has("autoRepeatLockMode"))
         assertEquals(ControlElement.DEFAULT_AUTO_REPEAT_INTERVAL_MS, ControlElement(view).autoRepeatIntervalMs)
         assertFalse(ControlElement(view).isAutoRepeatEnabled)
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, ControlElement(view).autoRepeatLockMode)
 
         val copy = element.copyForView(view)
         assertTrue(copy.isAutoRepeatEnabled)
         assertEquals(1800, copy.autoRepeatIntervalMs)
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, copy.autoRepeatLockMode)
+    }
+
+    @Test
+    fun holdModeSerializesAndLegacyJsonDefaultsToRepeat() {
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, ControlElement.AutoRepeatLockMode.fromJson(null))
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, ControlElement.AutoRepeatLockMode.fromJson(""))
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, ControlElement.AutoRepeatLockMode.fromJson("REPEAT"))
+        assertEquals(ControlElement.AutoRepeatLockMode.HOLD, ControlElement.AutoRepeatLockMode.fromJson("hold"))
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, ControlElement.AutoRepeatLockMode.fromJson("unknown"))
+
+        val element = button { autoRepeatLockMode = ControlElement.AutoRepeatLockMode.HOLD }
+        val json = element.toJSONObject()
+        assertTrue(json.getBoolean("autoRepeat"))
+        assertEquals("HOLD", json.getString("autoRepeatLockMode"))
+        assertFalse(json.has("autoRepeatIntervalMs"))
+
+        val copy = element.copyForView(view)
+        assertTrue(copy.isAutoRepeatEnabled)
+        assertEquals(ControlElement.AutoRepeatLockMode.HOLD, copy.autoRepeatLockMode)
+        assertEquals(ControlElement.DEFAULT_AUTO_REPEAT_INTERVAL_MS, copy.autoRepeatIntervalMs)
+    }
+
+    @Test
+    fun highFrequencyRepeatKeepsHoldShorterThanIntervalAndPairsPresses() {
+        val element = button { autoRepeatIntervalMs = 100 }
+        assertEquals(100, element.autoRepeatIntervalMs)
+        assertEquals(50, element.autoRepeatTapHoldMs())
+        holdToBadge(element)
+        slideToLock(element)
+        assertTrue(element.handleTouchUp(1))
+        val lockedAt = scheduler.now
+        assertEquals(listOf(0L to true, lockedAt to false), presses)
+
+        val hold = element.autoRepeatTapHoldMs().toLong()
+        assertTrue(hold < 100)
+        scheduler.advance(100 * 5 + hold + 10)
+        val taps = presses.drop(2)
+        assertEquals(10, taps.size)
+        for (i in 0 until 5) {
+            val downAt = lockedAt + 100L * (i + 1)
+            assertEquals(downAt, taps[i * 2].first)
+            assertTrue(taps[i * 2].second)
+            assertEquals(downAt + hold, taps[i * 2 + 1].first)
+            assertFalse(taps[i * 2 + 1].second)
+            if (i < 4) assertTrue(taps[i * 2 + 1].first < taps[(i + 1) * 2].first)
+        }
+        assertEquals(presses.count { it.second }, presses.count { !it.second })
     }
 
     @Test
@@ -261,5 +324,62 @@ class ControlElementAutoRepeatTest {
         assertFalse(element.isAutoRepeatLockBadgeShown)
         assertEquals(listOf(0L to true, ControlElement.AUTO_REPEAT_LOCK_DELAY_MS to false), presses)
         verify(exactly = 0) { view.flushPendingGamepad() }
+    }
+
+    @Test
+    fun holdModeKeepsKeyDownUntilUnlockWithoutExtraPress() {
+        val element = button { autoRepeatLockMode = ControlElement.AutoRepeatLockMode.HOLD }
+        holdToBadge(element)
+        assertEquals(listOf(0L to true), presses)
+        slideToLock(element)
+        assertTrue(element.handleTouchUp(1))
+        assertTrue(element.isAutoRepeatLocked)
+        assertEquals(-1, element.currentPointerId)
+        assertEquals(listOf(0L to true), presses)
+
+        scheduler.advance(5000)
+        assertEquals(listOf(0L to true), presses)
+        assertEquals(0, scheduler.pending())
+
+        val unlockedAt = scheduler.now
+        assertTrue(element.handleTouchDown(3, 500f, 500f))
+        assertFalse(element.isAutoRepeatLocked)
+        assertEquals(listOf(0L to true, unlockedAt to false), presses)
+        scheduler.advance(5000)
+        assertTrue(element.handleTouchUp(3))
+        assertEquals(2, presses.size)
+        assertEquals(presses.count { it.second }, presses.count { !it.second })
+
+        element.handleTouchDown(4, 500f, 500f)
+        element.handleTouchUp(4)
+        assertEquals(4, presses.size)
+        assertEquals(presses.count { it.second }, presses.count { !it.second })
+    }
+
+    @Test
+    fun holdModeForReleaseTriggeredButtonPressesOnceAndReleasesOnLayerChange() {
+        val element = button {
+            isActivateOnRelease = true
+            autoRepeatLockMode = ControlElement.AutoRepeatLockMode.HOLD
+        }
+        holdToBadge(element)
+        assertTrue(presses.isEmpty())
+        val center = element.autoRepeatLockCenter
+        element.cancelReleaseOutside(1, center.x, center.y)
+        slideToLock(element)
+        assertTrue(element.handleTouchUp(1))
+        assertTrue(element.isAutoRepeatLocked)
+        assertEquals(listOf(scheduler.now to true), presses)
+        scheduler.advance(5000)
+        assertEquals(1, presses.size)
+
+        element.cancelForLayerChange()
+        assertFalse(element.isAutoRepeatLocked)
+        assertEquals(2, presses.size)
+        assertFalse(presses.last().second)
+        assertEquals(presses.count { it.second }, presses.count { !it.second })
+        scheduler.advance(5000)
+        assertEquals(2, presses.size)
+        assertEquals(0, scheduler.pending())
     }
 }

@@ -32,6 +32,7 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
     val repeatable = buttons.filter { it.type == ControlElement.Type.BUTTON }
     var editAutoRepeat by remember { mutableStateOf(false) }
     var autoRepeat by remember { mutableStateOf(repeatable.map { it.isAutoRepeatEnabled }.distinct().singleOrNull() ?: true) }
+    var autoRepeatLockMode by remember { mutableStateOf(repeatable.map { it.autoRepeatLockMode }.distinct().singleOrNull()) }
     var autoRepeatSeconds by remember {
         mutableFloatStateOf((repeatable.firstOrNull()?.autoRepeatIntervalMs ?: ControlElement.DEFAULT_AUTO_REPEAT_INTERVAL_MS) / 1000f)
     }
@@ -53,10 +54,14 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
                             TextButton(onClick = { autoRepeat = !autoRepeat }) { Text(stringResource(R.string.batch_auto_repeat_enable)) }
                         }
                         if (autoRepeat) {
-                            Text(stringResource(R.string.batch_auto_repeat_interval, autoRepeatSeconds))
-                            Slider(value = autoRepeatSeconds, onValueChange = {
-                                autoRepeatSeconds = app.gamenative.ui.component.dialog.autoRepeatSecondsStep(it)
-                            }, valueRange = 1f..3f, steps = 19)
+                            app.gamenative.ui.component.dialog.AutoRepeatLockModePicker(autoRepeatLockMode) { autoRepeatLockMode = it }
+                            if (autoRepeatLockMode == ControlElement.AutoRepeatLockMode.REPEAT) {
+                                Text(stringResource(R.string.batch_auto_repeat_interval, autoRepeatSeconds))
+                                Slider(value = autoRepeatSeconds, onValueChange = {
+                                    autoRepeatSeconds = app.gamenative.ui.component.dialog.autoRepeatSecondsStep(it)
+                                }, valueRange = app.gamenative.ui.component.dialog.AutoRepeatSecondsRange,
+                                    steps = app.gamenative.ui.component.dialog.AutoRepeatSecondsSteps)
+                            }
                         }
                     }
                 }
@@ -84,14 +89,19 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
             }
         },
         confirmButton = {
-            TextButton(enabled = (editSize || editOpacity || editShape || editTiming || editAutoRepeat) && (!editTiming || onRelease != null), onClick = {
+            TextButton(enabled = (editSize || editOpacity || editShape || editTiming || editAutoRepeat)
+                    && (!editTiming || onRelease != null)
+                    && (!editAutoRepeat || !autoRepeat || autoRepeatLockMode != null), onClick = {
                 view.applyButtonProperties(size.takeIf { editSize }, when {
                     !editOpacity -> null
                     inherit -> ControlElement.INHERIT_BUTTON_OPACITY
                     else -> opacity
                 }, shape.takeIf { editShape }, onRelease.takeIf { editTiming },
                     autoRepeat.takeIf { editAutoRepeat },
-                    (autoRepeatSeconds * 1000f).roundToInt().takeIf { editAutoRepeat && autoRepeat })
+                    (autoRepeatSeconds * 1000f).roundToInt().takeIf {
+                        editAutoRepeat && autoRepeat && autoRepeatLockMode == ControlElement.AutoRepeatLockMode.REPEAT
+                    },
+                    autoRepeatLockMode.takeIf { editAutoRepeat && autoRepeat })
                 onClose()
             }) { Text(stringResource(R.string.batch_apply)) }
         },

@@ -186,14 +186,23 @@ public class ControlElement {
     public boolean hasReleaseGesture() { return releaseArmed || gamepadPulse; }
 
     // ---- Long-press slide-to-lock auto repeat (连发) ----
-    public static final int AUTO_REPEAT_MIN_MS = 1000;
+    public static final int AUTO_REPEAT_MIN_MS = 100;
     public static final int AUTO_REPEAT_MAX_MS = 3000;
     public static final int AUTO_REPEAT_STEP_MS = 100;
     public static final int DEFAULT_AUTO_REPEAT_INTERVAL_MS = 1500;
     public static final long AUTO_REPEAT_LOCK_DELAY_MS = 380;
     public static final long AUTO_REPEAT_TAP_HOLD_MS = 60;
     private static final int AUTO_REPEAT_GOLD = 0xFFD54F;
+    public enum AutoRepeatLockMode {
+        REPEAT,
+        HOLD;
+        public static AutoRepeatLockMode fromJson(String value) {
+            if (value != null && value.equalsIgnoreCase("HOLD")) return HOLD;
+            return REPEAT;
+        }
+    }
     private boolean autoRepeatEnabled;
+    private AutoRepeatLockMode autoRepeatLockMode = AutoRepeatLockMode.REPEAT;
     private int autoRepeatIntervalMs = DEFAULT_AUTO_REPEAT_INTERVAL_MS;
     private boolean lockGesturePending, lockBadgeShown, lockBadgeHot;
     private boolean autoRepeatLocked, autoRepeatTapDown, autoRepeatSwallowTouch;
@@ -214,6 +223,17 @@ public class ControlElement {
     }
     public int getAutoRepeatIntervalMs() { return autoRepeatIntervalMs; }
     public void setAutoRepeatIntervalMs(int ms) { autoRepeatIntervalMs = clampAutoRepeatInterval(ms); }
+    public AutoRepeatLockMode getAutoRepeatLockMode() { return autoRepeatLockMode; }
+    public void setAutoRepeatLockMode(AutoRepeatLockMode mode) {
+        AutoRepeatLockMode next = mode != null ? mode : AutoRepeatLockMode.REPEAT;
+        if (autoRepeatLockMode != next && autoRepeatLocked) stopAutoRepeat();
+        autoRepeatLockMode = next;
+    }
+    public boolean isAutoRepeatHoldMode() { return autoRepeatLockMode == AutoRepeatLockMode.HOLD; }
+    /** Hold duration for one auto-repeat tap; always shorter than the interval so key-up precedes the next key-down. */
+    public int autoRepeatTapHoldMs() {
+        return Math.min((int)AUTO_REPEAT_TAP_HOLD_MS, Math.max(1, autoRepeatIntervalMs / 2));
+    }
     /** Ordinary press buttons only: toggles, radial menus, L3/R3 latches, gyro modifiers and menus keep their own gestures. */
     public boolean supportsAutoRepeat() {
         return type == Type.BUTTON && !isLayoutMenu() && !isRadialMenuButton() && !usesToggleSwitch()
@@ -298,22 +318,32 @@ public class ControlElement {
         }
     }
 
-    private void startAutoRepeat(boolean fireNow) {
+    private void startAutoRepeat(boolean pressNow) {
         autoRepeatLocked = true;
         inputControlsView.removeCallbacks(autoRepeatTick);
-        if (fireNow) fireAutoRepeatTap();
-        else inputControlsView.postDelayed(autoRepeatTick, autoRepeatIntervalMs);
+        if (autoRepeatLockMode == AutoRepeatLockMode.HOLD) {
+            if (pressNow && !autoRepeatTapDown) {
+                autoRepeatTapDown = true;
+                handleBindingInputEvent(0, true);
+                handleBindingInputEvent(1, true);
+                inputControlsView.flushPendingGamepad();
+            }
+        } else if (pressNow) {
+            fireAutoRepeatTap();
+        } else {
+            inputControlsView.postDelayed(autoRepeatTick, autoRepeatIntervalMs);
+        }
         inputControlsView.invalidate();
     }
 
     private void fireAutoRepeatTap() {
-        if (!autoRepeatLocked) return;
+        if (!autoRepeatLocked || autoRepeatLockMode == AutoRepeatLockMode.HOLD) return;
         if (autoRepeatTapDown) releaseAutoRepeatTap();
         autoRepeatTapDown = true;
         handleBindingInputEvent(0, true);
         handleBindingInputEvent(1, true);
         inputControlsView.flushPendingGamepad();
-        inputControlsView.postDelayed(autoRepeatRelease, AUTO_REPEAT_TAP_HOLD_MS);
+        inputControlsView.postDelayed(autoRepeatRelease, autoRepeatTapHoldMs());
         inputControlsView.postDelayed(autoRepeatTick, autoRepeatIntervalMs);
         inputControlsView.invalidate();
     }
@@ -360,12 +390,12 @@ public class ControlElement {
         }
     }
 
-    /** Golden edge glow shown while the button is locked into auto repeat; brightens on each fired tap. */
+    /** Golden edge glow shown while locked; auto-repeat brightens on each tap, hold mode stays a steady gold border. */
     private void drawAutoRepeatGlow(Canvas canvas, Paint paint, Rect box, float strokeWidth) {
         Paint.Style style = paint.getStyle();
         int color = paint.getColor();
         float width = paint.getStrokeWidth();
-        boolean flash = autoRepeatTapDown;
+        boolean flash = autoRepeatLockMode == AutoRepeatLockMode.REPEAT && autoRepeatTapDown;
         float unit = Math.max(1.5f, inputControlsView.getSnappingSize() * 0.32f);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(unit * 1.6f);
@@ -858,6 +888,7 @@ public class ControlElement {
         copy.setActionBarSlot(actionBarSlot);
         copy.setActivateOnRelease(activateOnRelease);
         copy.setAutoRepeatEnabled(autoRepeatEnabled);
+        copy.setAutoRepeatLockMode(autoRepeatLockMode);
         copy.setAutoRepeatIntervalMs(autoRepeatIntervalMs);
         copy.setShowIconLabel(showIconLabel);
         copy.setTouchpadSensitivity(touchpadSensitivity);
@@ -1694,6 +1725,7 @@ public class ControlElement {
             elementJSONObject.put("iconId", iconId);
             if (activateOnRelease) elementJSONObject.put("activateOnRelease", true);
             if (autoRepeatEnabled) elementJSONObject.put("autoRepeat", true);
+            if (autoRepeatLockMode == AutoRepeatLockMode.HOLD) elementJSONObject.put("autoRepeatLockMode", autoRepeatLockMode.name());
             if (autoRepeatIntervalMs != DEFAULT_AUTO_REPEAT_INTERVAL_MS) elementJSONObject.put("autoRepeatIntervalMs", autoRepeatIntervalMs);
             if (usesActionBar()) elementJSONObject.put("actionBarSlot", actionBarSlot);
             if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
@@ -2117,11 +2149,14 @@ public class ControlElement {
                 if (lockNow) {
                     boolean neverFired = releaseArmed;
                     clearReleasePreview();
-                    if (currentPointerActivatedButtonBindings) {
+                    boolean keepHeld = !neverFired && currentPointerActivatedButtonBindings
+                            && autoRepeatLockMode == AutoRepeatLockMode.HOLD;
+                    if (currentPointerActivatedButtonBindings && !keepHeld) {
                         handleBindingInputEvent(0, false);
                         handleBindingInputEvent(1, false);
                         inputControlsView.flushPendingGamepad();
                     }
+                    if (keepHeld) autoRepeatTapDown = true;
                     currentPointerActivatedButtonBindings = false;
                     touchTime = null;
                     currentPointerId = -1;
