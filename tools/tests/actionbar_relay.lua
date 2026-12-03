@@ -1,5 +1,5 @@
 -- Run with Lua 5.1+ from the project root. Drive the real addon with WoW API fixtures.
--- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars.
+-- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars, party.
 local hooks, cells, events, aliases = {}, {}, {}, {}
 local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
@@ -143,11 +143,13 @@ local enemyFull = mode=="enemyfull"
 local guidMode = mode=="enemyguid"
 local enemyMode = mode=="enemy" or guidMode
 local barsMode = mode=="bars"
+local partyMode = mode=="party"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
 if enemyMode then selected={1} end
 if enemyFull then selected={}; for id=1,106 do selected[#selected+1]=id end end
 if barsMode then selected={1,2,3,97} end
+if partyMode then selected={1} end
 local surnameMode = mode=="surnames"
 local emptyRealm = mode=="emptyrealm"
 local characterMode = surnameMode or emptyRealm or mode=="character"
@@ -206,8 +208,38 @@ end
 if enemyMode then busy["TAB"]="TARGETNEARESTENEMY" end
 local enemyConfig = enemyMode and {count=4, dirs={[1]=0,[2]=90,[3]=180,[4]=270}} or nil
 if enemyFull then enemyConfig = {count=12, nearby=true, dirs={}} end
+-- Party fixtures: roster[e] describes player (0) and party1..4. secretFields lists what the client
+-- hides in combat, curve says whether UnitHealthPercent has a ScaleTo100 curve to use.
+local roster, secretFields, percentOnly = {}, {}, nil
+if partyMode then
+    local baseBindingKey = GetBindingKey
+    busy["F1"]="TARGETPARTYMEMBER1"
+    function GetBindingKey(cmd) if cmd=="TARGETPARTYMEMBER1" then return "F1" end return baseBindingKey(cmd) end
+    local function member(unit) return roster[unit=="player" and 0 or tonumber(unit:match("^party(%d)$"))] end
+    local function field(unit, name, value)
+        if secretFields[name] then return hidden(value) end
+        return value
+    end
+    function UnitExists(u) local m=member(u); return m ~= nil and not m.gone end
+    function GetUnitName(u) local m=member(u); return m and field(u,"name",m.name) end
+    function UnitName(u) local m=member(u); return m and field(u,"name",m.name) end
+    function UnitClass(u) local m=member(u); if m then return "x", field(u,"class",m.class) end end
+    function UnitIsDeadOrGhost(u) local m=member(u); return m and m.dead or false end
+    function UnitIsConnected(u) local m=member(u); return not (m and m.offline) end
+    function UnitHealth(u) local m=member(u); return m and field(u,"health",m.hp) end
+    function UnitHealthMax(u) local m=member(u); return m and field(u,"health",m.max or 100) end
+    function UnitHealthPercent(u, predicted, curve)
+        local m=member(u); if not m then return end
+        if secretFields.percent then return hidden(50) end
+        local max = m.max or 100
+        if max == 0 then return 0 end
+        if curve then return m.hp / max * 100 end
+        return m.hp / max
+    end
+    CurveConstants = {ScaleTo100={}}
+end
 loading=true
-local addonNs = {slots=selected, enemy=enemyConfig}
+local addonNs = {slots=selected, enemy=enemyConfig, party=partyMode or nil}
 assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars', addonNs)
 loading=false
 local function step() hooks.OnUpdate(nil,.11) end
@@ -228,7 +260,9 @@ local function layout(n)
     local barStart = enemyStart + 41
     local barEnd = barStart + 3 + n
     local stripRow = math.floor(barEnd/64) + 1
-    return {enemyStart=enemyStart, barStart=barStart, barEnd=barEnd, stripRow=stripRow, dialRow=stripRow + math.ceil(n/4)}
+    local dialRow = stripRow + math.ceil(n/4)
+    return {enemyStart=enemyStart, barStart=barStart, barEnd=barEnd, stripRow=stripRow, dialRow=dialRow,
+        partyStart=(n > 0 and dialRow + math.ceil(n/16)*8 or math.ceil(barStart/64))*64}
 end
 local L = layout(#selected)
 local function cell(i) return cells[i+1] end
@@ -258,6 +292,89 @@ local function barsValid()
         cell(L.barEnd)==checksum(L.barStart, L.barEnd-1)
 end
 local function near(a, b) return a and math.abs(a-b) < 1e-6 end
+if partyMode then
+    local P = L.partyStart
+    local ENTRY = 4 + 48
+    local function entry(e)
+        local base = P + 4 + e*ENTRY
+        local size, bytes = cell(base+2), {}
+        for i=1,size do bytes[i]=string.char(cell(base+4+i-1)) end
+        return {bits=cell(base), key=cell(base+1), size=size, hp=cell(base+3), name=table.concat(bytes), base=base}
+    end
+    local function validTrailer()
+        assert(cell(P)==0xA47 and cell(P+1)==1 and cell(P+2)==5 and cell(P+3)==0, "party header")
+        local sum = 0
+        for i=P,P+3 do sum=(sum*31+cell(i))%4093 end
+        for e=0,4 do
+            local en = entry(e)
+            for i=en.base,en.base+3 do sum=(sum*31+cell(i))%4093 end
+            for i=1,en.size do sum=(sum*31+cell(en.base+3+i))%4093 end
+            for i=en.size+1,48 do assert(cell(en.base+3+i)==0, "name padding is zero") end
+        end
+        assert(sum==cell(P+4+5*ENTRY), "party checksum")
+    end
+    local function refresh() now=now+1; step() end
+    -- The trailer starts on its own pixel row, after the last progress dial.
+    assert(P % 64 == 0 and P >= L.barEnd, P)
+    -- Solo: only the player exists, as a Paladin at 80% health; party1..4 are empty entries.
+    roster[0]={name="鬼头大王", class="PALADIN", hp=80}
+    step()
+    validTrailer()
+    local me = entry(0)
+    assert(me.bits==1+2*2 and me.hp==80 and me.name=="鬼头大王" and me.key>0, me.bits)
+    for e=1,4 do local en=entry(e); assert(en.bits==0 and en.size==0 and en.hp==101 and en.name=="", e) end
+    -- Key tokens: the player's own F1 for party1, spare chords for the rest; all distinct.
+    assert(aliases["F1"]==nil and busy["F1"]=="TARGETPARTYMEMBER1")
+    local seen = {}
+    for e=0,4 do local k=entry(e).key; assert(k>0 and not seen[k], e); seen[k]=true end
+    local spareFor = {}
+    for key,cmd in pairs(aliases) do spareFor[cmd]=key end
+    assert(spareFor.TARGETSELF and spareFor.TARGETPARTYMEMBER2 and spareFor.TARGETPARTYMEMBER4 and not spareFor.TARGETPARTYMEMBER1)
+    -- A group: Chinese names are clipped to whole characters within 48 bytes, dead and offline flags.
+    local long = ("长"):rep(20)
+    roster[1]={name="Aelin", class="WARRIOR", hp=50}
+    roster[2]={name=long, class="PRIEST", hp=100}
+    roster[3]={name="Mira", class="MAGE", hp=40, dead=true}
+    roster[4]={name="Zed", class="DEMONHUNTER", hp=90, offline=true}
+    event("GROUP_ROSTER_UPDATE"); step()
+    validTrailer()
+    assert(entry(1).bits==1+1*2 and entry(1).hp==50 and entry(1).name=="Aelin")
+    assert(entry(2).bits==1+5*2 and entry(2).size==48 and entry(2).name==("长"):rep(16) and entry(2).hp==100)
+    assert(entry(3).bits==1+8*2+32 and entry(3).hp==0, "a dead member is at 0%")
+    assert(entry(4).bits==1+12*2+64 and entry(4).hp==90)
+    -- An unknown class is sent as zero, never as a stale value.
+    roster[4].class="BARD"; refresh()
+    assert(entry(4).bits==1+0*2+64)
+    roster[4].class="EVOKER"; refresh(); assert(entry(4).bits==1+13*2+64)
+    if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file, P+5+5*ENTRY); file:close() end
+    -- Combat: names, classes and raw health turn secret. The percent API (with a curve) still answers,
+    -- and anything unreadable keeps the last readable value instead of poisoning the frame.
+    combat=true
+    secretFields={name=true, class=true, health=true}
+    roster[1].hp, roster[1].max = 33, 100
+    refresh(); validTrailer()
+    assert(entry(1).hp==33 and entry(1).name=="Aelin" and entry(1).bits==1+1*2, "secret name/class keep the last readable")
+    -- Without a curve the client answers with a 0..1 fraction.
+    CurveConstants=nil; roster[1].hp=.5; roster[1].max=1; refresh(); assert(entry(1).hp==50)
+    -- Zero maximum health is not divided: the percent API is used instead.
+    secretFields={}; roster[1].hp, roster[1].max = 0, 0; refresh(); assert(entry(1).hp==0, "zero max falls back to the percent API")
+    -- A secret percent as well: the previous reading stays.
+    CurveConstants={ScaleTo100={}}
+    secretFields={health=true, percent=true}; roster[1].hp, roster[1].max = 10, 100; refresh()
+    assert(entry(1).hp~=10 and entry(1).hp~=101, "an unreadable percent never replaces the last reading")
+    secretFields={}; combat=false
+    roster[2].hp, roster[2].max = 30, 60; refresh(); assert(entry(2).hp==50, "health is relative to max health")
+    -- Members who leave clear their whole entry, including stale name bytes.
+    roster[2].gone=true; roster[3].gone=true; event("GROUP_ROSTER_UPDATE"); step()
+    validTrailer()
+    for _,e in ipairs({2,3}) do local en=entry(e); assert(en.bits==0 and en.size==0 and en.hp==101, e) end
+    assert(entry(2).name=="" and entry(3).name=="" and entry(1).name=="Aelin" and entry(4).name=="Zed")
+    -- A member without a name API result still shows as present, with no name bytes.
+    roster[1].name=""; roster[1].class="HUNTER"; refresh()
+    assert(entry(1).bits==1+3*2 and entry(1).name=="Aelin", "empty names never overwrite a readable one")
+    print("Party relay passed for solo and group rosters, clipped UTF-8 names, class IDs, dead/offline flags, key tokens, health percent via raw values, curve and fraction, secret fallbacks and departures.")
+    return
+end
 if surnameMode then
     local function login(expected)
         event("PLAYER_ENTERING_WORLD")

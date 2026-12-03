@@ -358,6 +358,31 @@ class RadialMenuCoordinatorTest {
     }
 
     @Test
+    fun nearbyPartyMenuHasOneCellPerPresentMemberInRosterOrder() {
+        fun member(index: Int, exists: Boolean = true) =
+            app.gamenative.actionbar.PartyMember(index, exists, 2, false, false, 10 + index, "n$index", 60)
+        val menu = RadialMenu().apply { isNearbyParty = true; addSlot(RadialMenu.Slot("x", Binding.KEY_1)) }
+        // Solo: just the player; 3 and 5 members follow the live roster, never fixed placeholders.
+        for (present in listOf(listOf(1), listOf(1, 2, 3), listOf(1, 2, 3, 4, 5), listOf(1, 3, 5))) {
+            val slots = radialSelectionSlots(menu, emptyList(), present.map { member(it) })
+            assertEquals(present, slots.map { it.partyIndex })
+            assertTrue(slots.all { it.isEnabled && it.enemyIndex == 0 && it.actionBarSlot == 0 })
+            assertFalse(GridMenuLayout.usesGrid(menu.style, slots.size))
+        }
+        // No roster at all (stale frame or addon off): one inert cell says why.
+        val none = radialSelectionSlots(menu, emptyList(), emptyList())
+        assertEquals(1, none.size)
+        assertFalse(none.single().isEnabled)
+        assertEquals(NO_PARTY_INFO, none.single().displayLabel)
+        // A menu with nearbyEnemies wins over party data, and ordinary menus ignore the roster.
+        val enemies = RadialMenu().apply { isNearbyEnemies = true }
+        assertEquals(listOf(2), radialSelectionSlots(enemies, listOf(
+            app.gamenative.actionbar.EnemySlot(2, true, false, false, false, 0, 0)), listOf(member(1))).map { it.enemyIndex })
+        val fixed = profile.getRadialMenu("grid")!!
+        assertEquals(fixed.selectionSlots, radialSelectionSlots(fixed, emptyList(), listOf(member(1), member(2))))
+    }
+
+    @Test
     fun stationaryEdgeTapAndFocusLossBothCancel() {
         assertTrue(menu.onRadialMenuTouchStart(3, 1f, 1f, RadialMenu.DEFAULT_ID))
         menu.onRadialMenuTouchMove(3, 1f, 1f)

@@ -67,8 +67,22 @@ object ActionBarAddon {
         }
         return into
     }
-    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>): String = buildString {
+    /** True when a radial slot is bound to a party member, or a whole menu is bound to the party roster. */
+    internal fun collectParty(profile: JSONObject): Boolean {
+        val menus = profile.optJSONArray("radialMenus") ?: return false
+        for (i in 0 until menus.length()) {
+            val menu = menus.optJSONObject(i) ?: continue
+            if (menu.optBoolean("nearbyParty") && !menu.optBoolean("nearbyEnemies")) return true
+            val items = menu.optJSONArray("slots") ?: continue
+            for (k in 0 until items.length()) {
+                if (items.optJSONObject(k)?.optInt("partyIndex", 0) in 1..RadialMenu.MAX_PARTY_INDEX) return true
+            }
+        }
+        return false
+    }
+    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>, party: Boolean = false): String = buildString {
         append("local _, ns = ...\nns.slots = {${slots.joinToString(",")}}\n")
+        if (party) append("ns.party = true\n")
         val count = enemies.keys.maxOrNull() ?: return@buildString
         val dirs = enemies.entries.filter { it.value != null }.joinToString(",") { "[${it.key}]=${it.value}" }
         append("ns.enemy = {count=$count, dirs={$dirs}}\n")
@@ -76,17 +90,20 @@ object ActionBarAddon {
     private fun update(context: Context, dir: File) {
         val slots = sortedSetOf<Int>()
         val enemies = sortedMapOf<Int, Int?>()
+        var party = false
         InputControlsManager.getProfilesDir(context).listFiles { f -> f.name.endsWith(".icp") }?.forEach { f ->
             runCatching {
                 val profile = JSONObject(AtomicFile(f).openRead().bufferedReader().use { it.readText() })
                 slots.addAll(collect(profile))
                 collectEnemies(profile, enemies)
+                if (collectParty(profile)) party = true
             }.onFailure { Log.w("ActionBars", "Cannot read ${f.name}", it) }
         }
         ActionBarSync.hasActionSlots = slots.isNotEmpty()
         EnemySync.enabled = enemies.isNotEmpty()
+        PartySync.enabled = party
         ActionBarSync.enabled = true
-        write(dir, "Slots.lua", slotsLua(slots, enemies).toByteArray())
+        write(dir, "Slots.lua", slotsLua(slots, enemies, party).toByteArray())
     }
     private fun write(dir: File, name: String, bytes: ByteArray) {
         val f = AtomicFile(File(dir, name))

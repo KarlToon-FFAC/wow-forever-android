@@ -173,4 +173,35 @@ class RadialMenuTest {
         org.junit.Assert.assertFalse(RadialMenu.fromJSONObject(json).isNearbyEnemies)
         org.junit.Assert.assertFalse(RadialMenu().toJSONObject().has("nearbyEnemies"))
     }
+
+    @Test fun partySlotSurvivesSaveCountsAsEnabledAndRejectsUnmappedNumbers() {
+        val slot = RadialMenu.Slot().apply { partyIndex = 3 }
+        org.junit.Assert.assertTrue(slot.isEnabled)
+        val json = slot.toJSONObject()
+        assertEquals(3, json.getInt("partyIndex"))
+        val loaded = RadialMenu.Slot.fromJSONObject(json)
+        assertEquals(3, loaded.partyIndex)
+        assertEquals("队友2", loaded.displayLabel)
+        assertEquals("自己", RadialMenu.partyLabel(1))
+        assertEquals("队友4", RadialMenu.partyLabel(5))
+        loaded.partyIndex = 6
+        assertEquals(0, loaded.partyIndex)
+        org.junit.Assert.assertFalse(loaded.isEnabled)
+        loaded.partyIndex = 0
+        org.junit.Assert.assertFalse(loaded.toJSONObject().has("partyIndex"))
+    }
+
+    @Test fun nearbyPartyMenuRoundTripsAndNeverCombinesWithNearbyEnemies() {
+        val menu = RadialMenu().apply { isNearbyParty = true }
+        org.junit.Assert.assertTrue(menu.toJSONObject().getBoolean("nearbyParty"))
+        val loaded = RadialMenu.fromJSONObject(menu.toJSONObject())
+        org.junit.Assert.assertTrue(loaded.isNearbyParty)
+        org.junit.Assert.assertFalse(loaded.isNearbyEnemies)
+        // An older or hand-edited file with both flags keeps the enemy menu.
+        val both = menu.toJSONObject().put("nearbyEnemies", true)
+        val resolved = RadialMenu.fromJSONObject(both)
+        org.junit.Assert.assertTrue(resolved.isNearbyEnemies)
+        org.junit.Assert.assertFalse(resolved.isNearbyParty)
+        org.junit.Assert.assertFalse(RadialMenu.fromJSONObject(RadialMenu().toJSONObject()).isNearbyParty)
+    }
 }

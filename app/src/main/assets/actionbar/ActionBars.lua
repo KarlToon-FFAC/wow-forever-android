@@ -10,6 +10,16 @@ local enemyEnabled = (tonumber(enemyConfig.count) or 0) > 0 or enemyConfig.nearb
 local enemyCount = enemyEnabled and 12 or 0
 local enemyUnits = enemyEnabled and 40 or 0
 local enemyDirs = type(enemyConfig.dirs)=="table" and enemyConfig.dirs or {}
+-- ns.party = true turns on the party roster: the player and party1..4 with name, class colour
+-- and the key token of the player's own TARGETSELF / TARGETPARTYMEMBERn binding (see "Party roster").
+local partyEnabled = ns.party == true
+local partyCommands = {[0]="TARGETSELF", "TARGETPARTYMEMBER1", "TARGETPARTYMEMBER2", "TARGETPARTYMEMBER3", "TARGETPARTYMEMBER4"}
+local partyTokens = {}
+local PARTY_MAGIC, PARTY_ENTRIES, PARTY_NAME_BYTES = 0xA47, 5, 48
+-- Four header words, then per member bits, key token, name length, health percent and a fixed name
+-- field, checksum.
+local PARTY_UNKNOWN_HP = 101
+local PARTY_CELLS = 4 + PARTY_ENTRIES * (4 + PARTY_NAME_BYTES) + 1
 local f = CreateFrame("Frame", nil, UIParent)
 local owner = CreateFrame("Frame")
 local bases = {"ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button"}
@@ -94,7 +104,7 @@ local CYCLE_COMMAND = "TARGETNEARESTENEMY"
 local cycleToken = nil
 local bindingDirty, applying = true, false
 local function bind()
-    if #slots == 0 and enemyCount == 0 then bindingDirty=false; return end
+    if #slots == 0 and enemyCount == 0 and not partyEnabled then bindingDirty=false; return end
     if InCombatLockdown() then return end
     applying = true
     ClearOverrideBindings(owner)
@@ -118,6 +128,7 @@ local function bind()
     end
     -- Enemy selection depends on the cycle key, so it is bound before any action.
     cycleToken = enemyCount > 0 and commandToken(CYCLE_COMMAND) or nil
+    if partyEnabled then for e=0,PARTY_ENTRIES-1 do partyTokens[e] = commandToken(partyCommands[e]) end end
     for _, id in ipairs(slots) do tokens[id] = commandToken(command(id)) end
     -- Walk unused two-modifier chords after reserving every normal action.
     -- Exclude navigation/system keys such as Alt+Ctrl+Delete.
@@ -169,6 +180,11 @@ local barEnd = barStart + 3 + #slots
 local stripRow = math.floor(barEnd/cols) + 1
 local dialRow = stripRow + math.ceil(#slots/4)
 local rows = #slots > 0 and dialRow or math.ceil(barStart/cols)
+-- The party roster sits below everything else (after the last progress dial) so the older
+-- offsets above never move; it starts on a fresh pixel row.
+local partyRow = #slots > 0 and (dialRow + math.ceil(#slots/16)*8) or math.ceil(barStart/cols)
+local partyStart = partyRow * cols
+if partyEnabled then rows = partyRow + math.ceil(PARTY_CELLS/cols) end
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
 local function scale()
@@ -367,10 +383,10 @@ end
 local nameConstants = Constants and Constants.CharacterNameSeparatorConsts
 local foreverNames = nameConstants ~= nil or
     (GetBuildInfo and select(4, GetBuildInfo()) == 16001)
-local function playerName()
-    local full = plain(GetUnitName and GetUnitName("player", false), maxNameBytes)
+local function unitDisplayName(unit)
+    local full = plain(GetUnitName and GetUnitName(unit, false), maxNameBytes)
     if not UnitName then return full end
-    local first, second = UnitName("player")
+    local first, second = UnitName(unit)
     first = plain(first, maxNameBytes)
     if full ~= "" and full ~= first then return full end
     if first == "" then return full end
@@ -384,6 +400,7 @@ local function playerName()
     end
     return first
 end
+local function playerName() return unitDisplayName("player") end
 local function characterID()
     local saved = plain(WFP_LayoutCharacterID, 96)
     if saved:sub(1,6)=="local-" then return saved end
@@ -720,6 +737,89 @@ local function publishEnemies()
     end
     put(pos,sum)
 end
+-- Party roster. Entry 0 is the player, entries 1..4 are party1..party4. Names go over the wire
+-- as UTF-8 bytes (clipped to a whole character, realm never appended), the class as the numeric
+-- classID, and the key token is the player's own TARGETSELF / TARGETPARTYMEMBERn key (or a spare
+-- chord bound in bind()). The phone presses that key, so targeting never depends on the name and
+-- works with any characters or realm. Only readable answers count: a secret name or class keeps the
+-- last readable one for that unit, and a member who left clears the entry.
+local partyClassIds = {WARRIOR=1, PALADIN=2, HUNTER=3, ROGUE=4, PRIEST=5, DEATHKNIGHT=6, SHAMAN=7, MAGE=8,
+    WARLOCK=9, MONK=10, DRUID=11, DEMONHUNTER=12, EVOKER=13}
+local partyState, partyDue = {}, 0
+local function utf8Clip(s, limit)
+    if #s <= limit then return s end
+    local cut = limit
+    while cut > 0 do
+        local b = s:byte(cut+1)
+        if b and b >= 0x80 and b < 0xC0 then cut = cut - 1 else break end
+    end
+    return s:sub(1, cut)
+end
+-- Health percent 0..100 for a unit, or nil when it cannot be read right now. Plain numbers are
+-- divided here; in combat UnitHealth/UnitHealthMax come back secret, so UnitHealthPercent is asked
+-- next (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
+-- A secret answer is never compared, formatted or used as a key.
+local function healthPercent(unit)
+    local cur, max = readable(UnitHealth, unit), readable(UnitHealthMax, unit)
+    if type(cur) == "number" and type(max) == "number" and max > 0 then
+        return math.max(0, math.min(100, math.floor(cur / max * 100 + .5)))
+    end
+    if UnitHealthPercent then
+        local scale = CurveConstants and CurveConstants.ScaleTo100
+        local pct = readable(UnitHealthPercent, unit, false, scale)
+        if type(pct) == "number" and pct == pct then
+            if not scale then pct = pct * 100 end
+            return math.max(0, math.min(100, math.floor(pct + .5)))
+        end
+    end
+end
+local function updateParty()
+    for e=0,PARTY_ENTRIES-1 do
+        local unit = e == 0 and "player" or "party"..e
+        local st = partyState[e] or {}
+        partyState[e] = st
+        local exists = readable(UnitExists, unit)
+        if exists ~= nil then st.exists = exists and true or false
+        elseif e == 0 and st.exists == nil then st.exists = true end
+        if st.exists then
+            local ok, name = pcall(unitDisplayName, unit)
+            if ok and type(name) == "string" and name ~= "" then st.name = utf8Clip(name, PARTY_NAME_BYTES) end
+            local classOk, _, token = pcall(UnitClass, unit)
+            if classOk and public(token) and type(token) == "string" then st.class = partyClassIds[token] or 0 end
+            st.dead = readable(UnitIsDeadOrGhost, unit) == true
+            st.offline = readable(UnitIsConnected, unit) == false
+            local hp = healthPercent(unit)
+            if st.dead then hp = 0 end
+            if hp ~= nil then st.hp = hp end
+        elseif exists ~= nil then
+            st.name, st.class, st.dead, st.offline, st.hp = nil, nil, false, false, nil
+        end
+    end
+end
+-- Party trailer: magic, version, entry count, reserved flags, then per entry state bits (1 exists,
+-- 2*classID (bits 1-4), 32 dead or ghost, 64 offline), key token, name length, health percent
+-- (0..100, 101 unknown) and the fixed 48-byte name field (zero padded), then a checksum over the
+-- header, the four words and the used name bytes of every entry.
+local function publishParty()
+    local pos, sum = partyStart, 0
+    local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
+    emit(PARTY_MAGIC); emit(1); emit(PARTY_ENTRIES); emit(0)
+    for e=0,PARTY_ENTRIES-1 do
+        local st = partyState[e]
+        local exists = st and st.exists
+        local name = exists and st.name or ""
+        local bits = 0
+        if exists then bits = 1 + (st.class or 0)*2 + (st.dead and 32 or 0) + (st.offline and 64 or 0) end
+        emit(bits); emit(partyTokens[e] or 0); emit(#name)
+        emit(exists and st.hp or PARTY_UNKNOWN_HP)
+        for i=1,PARTY_NAME_BYTES do
+            local b = name:byte(i) or 0
+            put(pos,b); pos=pos+1
+            if i <= #name then sum=(sum*31+b)%4093 end
+        end
+    end
+    put(pos,sum)
+end
 -- Cooldown-bar header: magic, the action frame's beat, slot count, one mode word
 -- per slot in action-frame order, checksum. The strips themselves follow below it.
 local function publishBars(beat)
@@ -757,6 +857,10 @@ local function publish()
     barsDirty=false
     if #slots>0 then publishBars(beat) end
     if enemyCount>0 then publishEnemies() end
+    if partyEnabled then
+        if now >= partyDue then partyDue = now + .5; pcall(updateParty) end
+        publishParty()
+    end
 end
 f:SetScript("OnEvent", function(_, event, unit)
     if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED" then
@@ -766,6 +870,7 @@ f:SetScript("OnEvent", function(_, event, unit)
         return
     end
     if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty=true,true; return end
+    if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then partyDue,dirty=0,true; return end
     if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then flushReserved() end
     if applying then return end
     if event=="PLAYER_ENTERING_WORLD" then inWorld=true; nextIdentity=0 end
@@ -778,6 +883,9 @@ f:SetScript("OnEvent", function(_, event, unit)
     barsDirty,enemyDirty,dirty=true,true,true
 end)
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+if partyEnabled then
+    for _,event in ipairs({"GROUP_ROSTER_UPDATE","UNIT_NAME_UPDATE","PARTY_MEMBERS_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+end
 if enemyCount > 0 then
     for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_TARGET_CHANGED","PLAYER_REGEN_DISABLED","ZONE_CHANGED_NEW_AREA"}) do pcall(f.RegisterEvent,f,event) end
 end
@@ -792,7 +900,7 @@ f:SetScript("OnUpdate",function(_,dt)
             dirty=true
         end
     end
-    if #slots==0 and enemyCount==0 and elapsed<.75 then return end
+    if #slots==0 and enemyCount==0 and not partyEnabled and elapsed<.75 then return end
     if elapsed<.10 and not (dirty and elapsed>=.033) then return end
     elapsed,dirty=0,false
     if bindingDirty and not InCombatLockdown() then

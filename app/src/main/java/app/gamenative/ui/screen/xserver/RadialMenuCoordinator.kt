@@ -432,11 +432,12 @@ class RadialMenuCoordinator(
     }
 
     private fun openAt(point: PointF, menu: RadialMenu, source: Opener): Boolean {
-        if (openMenu != null || (!menu.isNearbyEnemies && menu.enabledSlots.isEmpty())) return false
+        if (openMenu != null || (!menu.isNearbyEnemies && !menu.isNearbyParty && menu.enabledSlots.isEmpty())) return false
         cancelEnemySeek()
         // A nearby-enemies menu takes one cell per unit visible right now; the layout then stays
         // fixed while the finger is down, and release re-checks that the unit is still there.
-        val slots = radialSelectionSlots(menu, app.gamenative.actionbar.EnemySync.nearby())
+        val slots = radialSelectionSlots(menu, app.gamenative.actionbar.EnemySync.nearby(),
+            app.gamenative.actionbar.PartySync.present())
         inputControlsView?.let { overlayView.setControlsStyle(it.primaryColor, it.secondaryColor) }
         inputControlsView?.setRadialMenuOpen(true)
         openMenu = menu
@@ -475,7 +476,8 @@ class RadialMenuCoordinator(
         if (commit && slot != null) {
             if (slot.enemyIndex > 0) startEnemySeek(slot.enemyIndex)
             else dispatchBinding(
-                if (slot.actionBarSlot > 0) app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot)
+                if (slot.partyIndex > 0) app.gamenative.actionbar.PartySync.binding(slot.partyIndex)
+                else if (slot.actionBarSlot > 0) app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot)
                 else slot.bindingCombo,
             )
         }
@@ -743,13 +745,24 @@ class RadialMenuCoordinator(
 }
 
 internal const val NO_NEARBY_ENEMIES = "附近没有非友方目标"
+internal const val NO_PARTY_INFO = "暂无队伍信息"
 
 /**
  * The cells a menu shows when it opens: its configured slots, or for a menu bound to nearby
  * non-friendly units one cell per live nameplate number (in number order, so colours match the
  * badges). With nobody around a single inert cell explains why nothing can be chosen.
  */
-internal fun radialSelectionSlots(menu: RadialMenu, nearby: List<app.gamenative.actionbar.EnemySlot>): List<RadialMenu.Slot> {
+internal fun radialSelectionSlots(
+    menu: RadialMenu,
+    nearby: List<app.gamenative.actionbar.EnemySlot>,
+    party: List<app.gamenative.actionbar.PartyMember> = emptyList(),
+): List<RadialMenu.Slot> {
+    // A party menu mirrors the nearby-enemies pattern: one cell per member that exists right now, in
+    // roster order (player first), so a solo player sees one cell and a full group sees five.
+    if (menu.isNearbyParty && !menu.isNearbyEnemies) {
+        if (party.isEmpty()) return listOf(RadialMenu.Slot(NO_PARTY_INFO, BindingCombo.none()))
+        return party.take(RadialMenu.MAX_PARTY_INDEX).map { member -> RadialMenu.Slot().apply { partyIndex = member.index } }
+    }
     if (!menu.isNearbyEnemies) return menu.selectionSlots
     if (nearby.isEmpty()) return listOf(RadialMenu.Slot(NO_NEARBY_ENEMIES, BindingCombo.none()))
     return nearby.take(RadialMenu.MAX_SLOTS).map { enemy -> RadialMenu.Slot().apply { enemyIndex = enemy.index } }

@@ -36,6 +36,17 @@ class RadialMenuOrderTest {
         assertEquals(3, RadialSlotDraft(saved.slots[2]).enemyIndex)
     }
 
+    @Test fun partyPresetFillsPlayerAndFourMembersAndClearsOtherBindings() {
+        val drafts = MutableList(RadialMenu.MAX_SLOTS) { RadialSlotDraft("x", BindingCombo.of(Binding.KEY_1), "", actionSlot = 5, enemyIndex = 2) }
+        fillPartySlots(drafts)
+        assertEquals((1..5).toList() + List(7) { 0 }, drafts.map { it.partyIndex })
+        assertTrue(drafts.all { it.actionSlot == 0 && it.enemyIndex == 0 && it.binding.isEmpty && it.label.isEmpty() })
+        val menu = RadialMenu().apply { drafts.take(5).forEach { addSlot(it.toSlot()) } }
+        val saved = RadialMenu.fromJSONObject(menu.toJSONObject())
+        assertEquals((1..5).toList(), saved.selectionSlots.map { it.partyIndex })
+        assertEquals(4, RadialSlotDraft(saved.slots[3]).partyIndex)
+    }
+
     @Test fun reorderingMenusAndSlotsPreservesBindingsEmptySlotsAndDefaultOnReopen() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val profile = ControlsProfile(context, 1725).apply { name = "Order test" }
