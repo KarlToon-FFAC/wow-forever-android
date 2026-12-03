@@ -68,6 +68,11 @@ class RadialMenuCoordinatorTest {
                 style = RadialMenu.Style.DIRECTIONAL
                 addSlot(RadialMenu.Slot().apply { enemyIndex = 2 })
             },
+            RadialMenu().apply {
+                id = "targetplate"
+                style = RadialMenu.Style.DIRECTIONAL
+                addSlot(RadialMenu.Slot("", Binding.CLICK_TARGET_NAMEPLATE_RIGHT))
+            },
         ))
     }
     private val menu = RadialMenuCoordinator(
@@ -187,8 +192,12 @@ class RadialMenuCoordinatorTest {
         override val usable = true
         override fun position() = at
         override fun moveTo(x: Int, y: Int) { at = app.gamenative.actionbar.ActionBarSync.ScreenPoint(x, y); log += "move $x,$y" }
-        override fun pressLeft() { log += "press" }
-        override fun releaseLeft() { log += "release" }
+        override fun press(button: app.gamenative.actionbar.NameplateClickButton) {
+            log += if (button == app.gamenative.actionbar.NameplateClickButton.LEFT) "press" else "press right"
+        }
+        override fun release(button: app.gamenative.actionbar.NameplateClickButton) {
+            log += if (button == app.gamenative.actionbar.NameplateClickButton.LEFT) "release" else "release right"
+        }
     }
     /** Answers every marker scan the click job asks for while the main looper runs for [ms]. */
     private fun answerScans(ms: Long, markers: Map<Int, app.gamenative.actionbar.ActionBarSync.ScreenPoint>) {
@@ -201,6 +210,7 @@ class RadialMenuCoordinatorTest {
     @org.junit.After
     fun resetTargetingMode() {
         targeting.setMode(context, targeting.DEFAULT)
+        targeting.setClickButton(context, targeting.DEFAULT_BUTTON)
         sync.cancelMarkerScan()
     }
 
@@ -217,9 +227,14 @@ class RadialMenuCoordinatorTest {
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         scan.onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(321, 123)))
         idle(20)
+        // One more frame is read before the cursor moves, for the plate's motion.
+        assertTrue(pointer.log.isEmpty())
+        requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(321, 123)))
+        idle(20)
         assertEquals(listOf("move 321,123"), pointer.log)
-        // After settling, the next frame is checked again; the plate has not moved, so it is clicked.
-        answerScans(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + 60, mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(321, 123)))
+        // After settling it is pressed at once: no further read, no re-aim.
+        idle(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + 20)
+        assertEquals(null, sync.takeMarkerScan())
         assertEquals(listOf("move 321,123", "press"), pointer.log)
         // Confirmed right after the release; the cursor still stays on the bar for the button-up.
         answerScans(app.gamenative.actionbar.EnemyClickTargeter.HOLD_MS + 10, emptyMap())
@@ -255,8 +270,8 @@ class RadialMenuCoordinatorTest {
             sync.takeMarkerScan()?.onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(50, 40)))
             idle(20)
         }
-        // One fresh second attempt, still only clicks.
-        assertEquals(listOf("move 50,40", "press", "release", "move 50,40", "press", "release", "move 700,500"), pointer.log)
+        // One fresh second attempt, still only clicks; the cursor is still on the bar, so no second hop.
+        assertEquals(listOf("move 50,40", "press", "release", "press", "release", "move 700,500"), pointer.log)
         assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.MISSED, menu.enemyClicker.outcome)
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         // No frame ever arrives: the scan times out and the job ends with no key.
@@ -276,8 +291,8 @@ class RadialMenuCoordinatorTest {
             override val usable = false   // relative mouse input, or a button held for camera drag
             override fun position() = app.gamenative.actionbar.ActionBarSync.ScreenPoint(0, 0)
             override fun moveTo(x: Int, y: Int) = throw AssertionError("must not move")
-            override fun pressLeft() = throw AssertionError("must not press")
-            override fun releaseLeft() = throw AssertionError("must not release")
+            override fun press(button: app.gamenative.actionbar.NameplateClickButton) = throw AssertionError("must not press")
+            override fun release(button: app.gamenative.actionbar.NameplateClickButton) = throw AssertionError("must not release")
         }
         publish(0, setOf(1, 2))
         flick("enemies", 500f, 60f)
@@ -334,6 +349,8 @@ class RadialMenuCoordinatorTest {
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         // Mid-click: the pointer goes back and the button is released, with no Tab fallback.
         flick("enemies", 500f, 60f)
+        requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(90, 80)))
+        idle(20)
         requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(90, 80)))
         idle(20)
         assertEquals(listOf("move 90,80"), pointer.log)
@@ -540,5 +557,100 @@ class RadialMenuCoordinatorTest {
         menu.onRadialMenuInputCancelled()
         waitMs(hold)
         verify(controls, org.mockito.kotlin.times(1)).showMenuPreview(first)
+    }
+
+    private val left = app.gamenative.actionbar.NameplateClickButton.LEFT
+    private val right = app.gamenative.actionbar.NameplateClickButton.RIGHT
+    private fun point(x: Int, y: Int) = app.gamenative.actionbar.ActionBarSync.ScreenPoint(x, y)
+    /** A target with no number of its own (a friendly NPC). */
+    private fun publishUnnumberedTarget() = app.gamenative.actionbar.EnemySync.update(
+        app.gamenative.actionbar.EnemyFrame(true, true,
+            (1..12).map { app.gamenative.actionbar.EnemySlot(it, it <= 2, false, false, true, 0, 0) }, 303), clock())
+
+    @Test
+    fun nameplateClickButtonDefaultsToLeftAndIsPersisted() {
+        assertEquals(left, targeting.DEFAULT_BUTTON)
+        targeting.setClickButton(context, right)
+        targeting.clearCache()
+        assertEquals(right, targeting.clickButton(context))
+        targeting.setClickButton(context, left)
+        targeting.clearCache()
+        assertEquals(left, targeting.clickButton(context))
+    }
+
+    @Test
+    fun enemySlotsClickWithTheConfiguredButton() {
+        val enemies = app.gamenative.actionbar.EnemySync
+        for (button in listOf(left, right)) {
+            enemies.reset()
+            val pointer = RecordingPointer().also { menu.enemyPointer = it }
+            targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
+            targeting.setClickButton(context, button)
+            publish(0, setOf(1, 2))
+            flick("enemies", 500f, 60f)
+            answerScans(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + 120, mapOf(2 to point(321, 123)))
+            val suffix = if (button == right) " right" else ""
+            assertEquals(listOf("move 321,123", "press$suffix", "release$suffix"), pointer.log.take(3))
+            assertEquals(button, menu.enemyClicker.button)
+            verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+            menu.onRadialMenuInputCancelled()
+            idle(1500)                                   // the job ends (unconfirmed) and puts the cursor back
+            assertEquals("move 700,500", pointer.log.last())
+        }
+        enemies.reset()
+    }
+
+    @Test
+    fun targetNameplateSlotRightClicksTheTargetPlateAndNeverReachesTheGame() {
+        val enemies = app.gamenative.actionbar.EnemySync
+        enemies.reset()
+        val pointer = RecordingPointer().also { menu.enemyPointer = it }
+        // Works in either targeting mode: it never cycles Tab.
+        targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
+        assertTrue(app.gamenative.actionbar.TargetNameplateClick.handler != null)
+        publishUnnumberedTarget()
+        flick("targetplate", 500f, 60f)
+        answerScans(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + 120,
+            mapOf(app.gamenative.actionbar.EnemyMarker.TARGET to point(400, 260), 2 to point(90, 80)))
+        assertEquals(listOf("move 400,260", "press right", "release right"), pointer.log.take(3))
+        publishUnnumberedTarget(); idle(400)
+        assertEquals(listOf("move 400,260", "press right", "release right", "move 700,500"), pointer.log)
+        assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.CLICKED, menu.enemyClicker.outcome)
+        verify(controls, never()).handleInputEvent(Binding.CLICK_TARGET_NAMEPLATE_RIGHT, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        enemies.reset()
+    }
+
+    @Test
+    fun targetNameplateBindingLeftClicksANumberedTargetAndIgnoresNoTarget() {
+        val enemies = app.gamenative.actionbar.EnemySync
+        enemies.reset()
+        val pointer = RecordingPointer().also { menu.enemyPointer = it }
+        publish(2, setOf(1, 2))
+        assertTrue(app.gamenative.actionbar.TargetNameplateClick.handle(Binding.CLICK_TARGET_NAMEPLATE_LEFT, true))
+        answerScans(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + 120, mapOf(1 to point(60, 70), 2 to point(321, 123)))
+        assertEquals(listOf("move 321,123", "press", "release"), pointer.log.take(3))
+        publish(2, setOf(1, 2)); idle(400)
+        assertEquals("move 700,500", pointer.log.last())
+        // No target: nothing is scanned, moved or pressed.
+        pointer.log.clear()
+        publish(0, setOf(1, 2))
+        assertTrue(app.gamenative.actionbar.TargetNameplateClick.handle(Binding.CLICK_TARGET_NAMEPLATE_RIGHT, true))
+        idle(10)
+        assertEquals(null, sync.takeMarkerScan())
+        idle(500)
+        assertTrue(pointer.log.isEmpty())
+        assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.MISSED, menu.enemyClicker.outcome)
+        // A target whose plate is not on screen: one look, then nothing.
+        publishUnnumberedTarget()
+        app.gamenative.actionbar.TargetNameplateClick.handle(Binding.CLICK_TARGET_NAMEPLATE_LEFT, true)
+        answerScans(300, mapOf(2 to point(321, 123)))
+        assertTrue(pointer.log.isEmpty())
+        assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.MISSED, menu.enemyClicker.outcome)
+        // Releasing the button does nothing on its own; detaching unregisters the handler.
+        assertTrue(app.gamenative.actionbar.TargetNameplateClick.handle(Binding.CLICK_TARGET_NAMEPLATE_LEFT, false))
+        menu.detach()
+        assertEquals(null, app.gamenative.actionbar.TargetNameplateClick.handler)
+        enemies.reset()
     }
 }

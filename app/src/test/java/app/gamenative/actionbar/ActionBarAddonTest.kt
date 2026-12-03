@@ -46,4 +46,17 @@ class ActionBarAddonTest {
         assertEquals(0, enemies[1]); assertEquals(180, enemies[2]); assertEquals(null, enemies[3])
         assertTrue(ActionBarAddon.slotsLua(emptyList(), enemies).contains("ns.enemy = {count=12, dirs={[1]=0,[2]=180}}"))
     }
+
+    @Test fun targetNameplateButtonTurnsOnPlateMarkersWithoutEnemyNumbers() {
+        val wheel = RadialMenu().apply { addSlot(RadialMenu.Slot("", Binding.CLICK_TARGET_NAMEPLATE_RIGHT)) }
+        val profile = JSONObject().put("radialMenus", JSONArray().put(wheel.toJSONObject()))
+        assertTrue(ActionBarAddon.usesTargetNameplateClick(profile.toString()))
+        assertTrue(ActionBarAddon.usesTargetNameplateClick("{\"elements\":[{\"bindings\":[\"CLICK_TARGET_NAMEPLATE_LEFT\"]}]}"))
+        assertEquals(false, ActionBarAddon.usesTargetNameplateClick("{\"elements\":[{\"bindings\":[\"KEY_TAB\"]}]}"))
+        assertTrue(ActionBarAddon.collectEnemies(profile).isEmpty())
+        assertEquals("local _, ns = ...\nns.slots = {}\nns.enemy = {count=0, target=true, dirs={}}\n",
+            ActionBarAddon.slotsLua(emptyList(), emptyMap(), targetPlate = true))
+        assertEquals("local _, ns = ...\nns.slots = {1}\nns.enemy = {count=2, target=true, dirs={[1]=0}}\n",
+            ActionBarAddon.slotsLua(listOf(1), sortedMapOf(1 to 0, 2 to null), targetPlate = true))
+    }
 }

@@ -128,9 +128,25 @@ class RadialMenuCoordinator(
     private fun startEnemySeek(index: Int) {
         cancelEnemySeek()
         if (app.gamenative.actionbar.EnemyTargeting.mode(context) == app.gamenative.actionbar.EnemyTargetingMode.CLICK) {
-            enemyClicker.start(index, android.os.SystemClock.uptimeMillis())
+            // Left (select) or right (select and attack / interact), as set in the shared mechanics tab.
+            enemyClicker.start(index, android.os.SystemClock.uptimeMillis(), app.gamenative.actionbar.EnemyTargeting.clickButton(context))
             if (enemyClicker.active) previewHandler.postDelayed(enemyClickStep, app.gamenative.actionbar.EnemyClickTargeter.POLL_MS)
         } else startTabSeek(index)
+    }
+
+    /**
+     * "点击当前目标姓名板": clicks the current target's own nameplate with [button], whatever the targeting
+     * mode (it never cycles Tab). No target or no visible plate leaves the cursor alone.
+     */
+    internal fun clickCurrentTargetNameplate(button: app.gamenative.actionbar.NameplateClickButton) {
+        cancelEnemySeek()
+        enemyClicker.startCurrentTarget(android.os.SystemClock.uptimeMillis(), button)
+        if (enemyClicker.active) previewHandler.postDelayed(enemyClickStep, app.gamenative.actionbar.EnemyClickTargeter.POLL_MS)
+    }
+    private val targetPlateHandler = app.gamenative.actionbar.TargetNameplateClick.Handler { button ->
+        // Input arrives on several threads (touch, controller); the click job runs on the main looper.
+        if (Looper.myLooper() == Looper.getMainLooper()) clickCurrentTargetNameplate(button)
+        else previewHandler.post { clickCurrentTargetNameplate(button) }
     }
 
     private fun startTabSeek(index: Int) {
@@ -147,6 +163,7 @@ class RadialMenuCoordinator(
     }
 
     init {
+        app.gamenative.actionbar.TargetNameplateClick.handler = targetPlateHandler
         host.addView(
             overlayView,
             FrameLayout.LayoutParams(
@@ -157,6 +174,9 @@ class RadialMenuCoordinator(
     }
 
     fun detach() {
+        if (app.gamenative.actionbar.TargetNameplateClick.handler === targetPlateHandler) {
+            app.gamenative.actionbar.TargetNameplateClick.handler = null
+        }
         cancelEnemySeek()
         onRadialMenuInputCancelled()
         inputControlsView?.setRadialMenuListener(null)
@@ -628,6 +648,7 @@ class RadialMenuCoordinator(
 
     private fun applyBinding(binding: Binding, isActionDown: Boolean, offset: Float = 0f) {
         if (binding == Binding.NONE || binding == Binding.OPEN_RADIAL_MENU) return
+        if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return
         if (binding == Binding.OPEN_NAVIGATION_MENU) {
             if (isActionDown) openQuickMenu()
             return

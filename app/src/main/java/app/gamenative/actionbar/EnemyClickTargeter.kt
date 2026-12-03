@@ -4,6 +4,8 @@ import com.winlator.winhandler.MouseEventFlags
 import com.winlator.winhandler.WinHandler
 import com.winlator.xserver.Pointer
 import com.winlator.xserver.XServer
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** The game's mouse cursor; positions are X root-window pixels. */
 internal interface VirtualPointer {
@@ -11,8 +13,8 @@ internal interface VirtualPointer {
     val usable: Boolean
     fun position(): ActionBarSync.ScreenPoint
     fun moveTo(x: Int, y: Int)
-    fun pressLeft()
-    fun releaseLeft()
+    fun press(button: NameplateClickButton)
+    fun release(button: NameplateClickButton)
     /** While locked, pointer motion from other sources (gyro, touchpad, sticks) is dropped; this pointer's own moves still apply. */
     fun lockMotion(locked: Boolean) {}
 }
@@ -65,34 +67,42 @@ internal class XServerPointer(
         sentFrom = position(); sentTo = ActionBarSync.ScreenPoint(x, y)
         if (dx != 0 || dy != 0) mouse.send(MouseEventFlags.MOVE, dx, dy)
     }
-    override fun pressLeft() = button(true)
-    override fun releaseLeft() = button(false)
+    override fun press(button: NameplateClickButton) = button(button, true)
+    override fun release(button: NameplateClickButton) = button(button, false)
     override fun lockMotion(locked: Boolean) = xServer.setPointerMotionLocked(locked)
-    private fun button(down: Boolean) {
+    private fun button(which: NameplateClickButton, down: Boolean) {
+        val button = if (which == NameplateClickButton.RIGHT) Pointer.Button.BUTTON_RIGHT else Pointer.Button.BUTTON_LEFT
         val mouse = relative()
-        if (mouse != null) mouse.send(if (down) MouseEventFlags.LEFTDOWN else MouseEventFlags.LEFTUP, 0, 0)
-        else if (down) xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT)
-        else xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT)
+        if (mouse != null) mouse.send(MouseEventFlags.getFlagFor(button, down), 0, 0)
+        else if (down) xServer.injectPointerButtonPress(button)
+        else xServer.injectPointerButtonRelease(button)
     }
 }
 
 /**
- * Selects enemy number N by clicking its health bar, and nothing else (no key is ever pressed, so a
- * late "Tab" can never land on another unit; Tab targeting is the separate [EnemySeeker] mode).
+ * Clicks a nameplate's health bar with the left or right button, and nothing else (no key is ever
+ * pressed, so a late "Tab" can never land on another unit; Tab targeting is the separate
+ * [EnemySeeker] mode). The plate is either enemy number N ([start]) or the current target's own
+ * plate ([startCurrentTarget]).
  *
- * Nameplates move: the mob walks, the camera turns (gyro or stick), and a bar is only about a dozen
- * pixels tall. A position read from one frame and clicked a fixed 100 ms later is often a few pixels
- * off vertically, which is outside the bar. So the job tracks the marker:
- *  1. one scan of the next frame, then the cursor moves onto N's marker;
- *  2. after [SETTLE_FRAMES] presented frames (WoW has then drawn a frame with the cursor there) the
- *     next frame is scanned again; if the marker moved more than [STABLE_PX] the cursor follows it,
- *     leading by the motion seen between the two scans, at most [MAX_REAIMS] times;
- *  3. press, hold [HOLD_MS], release; other pointer motion (gyro, touchpad) is held off from the first
- *     move until the cursor is put back, so nothing drags the cursor off the bar mid-click;
- *  4. if the relayed frame does not show N targeted within [CONFIRM_MS], one fresh attempt follows
- *     ([MAX_ATTEMPTS]); the cursor only returns once the job is over, never in the frame of a release.
- * A hidden (occluded), duplicate or off-screen marker, or a pointer that cannot be warped, ends the
- * job with [Outcome.MISSED].
+ * Nameplates move (the mob walks, the camera turns) and a bar is only about a dozen pixels tall, but
+ * it is wide. Version 1 chased the plate: move, settle, re-scan, and move again whenever it had
+ * shifted by more than 2 px, then retry after 300 ms. A walking mob shifts a few pixels every frame,
+ * so the cursor visibly hopped after it two or three times before pressing. Now one click is
+ * decisive:
+ *  1. two consecutive frames are scanned before the cursor moves (it covers nothing yet), giving the
+ *     plate's position and its motion per frame;
+ *  2. the cursor jumps once, straight to where the plate will be when the press is handled (the
+ *     motion led by [LEAD_FRAMES] frames), and is never re-aimed at a moving plate;
+ *  3. after [SETTLE_FRAMES] presented frames (WoW has drawn the cursor there, so the bar under it has
+ *     the mouse focus) the button goes down, is held [HOLD_MS] and released. Other pointer motion
+ *     (gyro, touchpad) is held off from the jump until the cursor is put back;
+ *  4. a numbered enemy not shown targeted within [CONFIRM_MS] gets one more try ([MAX_ATTEMPTS]); it
+ *     re-reads the plate and presses where the cursor already is when that is still on the bar.
+ * Only a Win32 relative move reported back outside the bar's hit box is corrected
+ * ([MAX_CORRECTIONS]); a few pixels of rounding never cause another jump. A hidden (occluded),
+ * duplicate or off-screen marker, or a pointer that cannot be warped, ends the job with
+ * [Outcome.MISSED] without touching the cursor.
  */
 internal class EnemyClickTargeter(
     private val pointer: () -> VirtualPointer,
@@ -103,23 +113,28 @@ internal class EnemyClickTargeter(
     private val presents: () -> Long? = { ActionBarSync.presentCount() },
 ) {
     enum class Outcome { NONE, CLICKED, MISSED, CANCELLED }
-    private enum class Phase { IDLE, SCANNING, SETTLE, RESCAN, HOLD, RELEASED, VERIFY }
+    private enum class Phase { IDLE, SCANNING, PROBE, SETTLE, HOLD, RELEASED, VERIFY }
 
     private var phase = Phase.IDLE
+    /** Enemy number to click, or [CURRENT_TARGET]. */
     private var wanted = 0
+    var button = NameplateClickButton.LEFT
+        private set
     private var phaseAt = 0L
     private var restore: ActionBarSync.ScreenPoint? = null
     private var releasedAt = 0L
     private var corrections = 0
-    private var reaims = 0
     private var movedAt = 0L
     private var presentsAtMove: Long? = null
-    /** Last scanned marker position and when it was read, for leading a moving marker. */
-    private var seen: ActionBarSync.ScreenPoint? = null
-    private var seenAt = 0L
+    /** First sighting of this attempt, for the motion seen by the probe frame. */
+    private var first: ActionBarSync.ScreenPoint? = null
+    private var firstAt = 0L
+    private var firstFrame: Long? = null
     @Volatile private var scan: ActionBarSync.MarkerScanCallback? = null
     @Volatile private var markers: Map<Int, ActionBarSync.ScreenPoint>? = null
+    @Volatile private var markersFrame: Long? = null
     private var markersAt = 0L
+    private var pendingResult: Outcome? = null
 
     val active: Boolean get() = phase != Phase.IDLE
     var outcome = Outcome.NONE
@@ -130,15 +145,36 @@ internal class EnemyClickTargeter(
     /** Presses made by the current or last job. */
     var attempts = 0
         private set
+    /** Cursor jumps onto the bar made by the current or last job (the way back is not counted). */
+    var jumps = 0
+        private set
 
-    fun start(index: Int, now: Long) {
-        cancel()
-        outcome = Outcome.NONE; clickedAt = null; attempts = 0
-        wanted = index
-        if (targeted(now)) { finish(Outcome.CLICKED); return }
+    /** Clicks enemy number [index] with [button]. A left click on the unit already targeted is skipped. */
+    fun start(index: Int, now: Long, button: NameplateClickButton = NameplateClickButton.LEFT) {
+        begin(index, button)
+        // Left-clicking the current target changes nothing; a right click still acts on it (auto-attack).
+        if (button == NameplateClickButton.LEFT && targeted(now)) { finish(Outcome.CLICKED); return }
         if (!pointer().usable) { finish(Outcome.MISSED); return }
-        seen = null
         requestFrameScan(Phase.SCANNING, now)
+    }
+
+    /**
+     * Clicks the current target's own plate with [button]: the plate of the numbered enemy the relay
+     * shows targeted, or the dedicated [EnemyMarker.TARGET] marker the addon puts on an unnumbered
+     * target (friendly or neutral NPC). No target, or no visible plate, ends quietly without moving.
+     */
+    fun startCurrentTarget(now: Long, button: NameplateClickButton) {
+        begin(CURRENT_TARGET, button)
+        val relayed = frame(now)
+        if (relayed != null && !relayed.hasTarget) { finish(Outcome.MISSED); return }
+        if (!pointer().usable) { finish(Outcome.MISSED); return }
+        requestFrameScan(Phase.SCANNING, now)
+    }
+
+    private fun begin(index: Int, button: NameplateClickButton) {
+        cancel()
+        outcome = Outcome.NONE; clickedAt = null; attempts = 0; jumps = 0
+        wanted = index; this.button = button
     }
 
     /** Advances the job. Returns the delay until the next step, or null once finished. */
@@ -147,54 +183,47 @@ internal class EnemyClickTargeter(
             Phase.IDLE -> return null
             Phase.SCANNING -> {
                 val found = takeMarkers(now, SCAN_TIMEOUT_MS) ?: return if (phase == Phase.IDLE) null else POLL_MS
-                val hit = found[wanted] ?: return end(Outcome.MISSED)
-                val device = pointer()
-                if (!device.usable && restore == null) return end(Outcome.MISSED)
-                if (restore == null) { restore = device.position(); device.lockMotion(true) }
-                seen = hit; seenAt = markersAt
-                reaims = 0
-                aim(hit, now)
+                val hit = pick(found, now) ?: return end(Outcome.MISSED)
+                if (restore == null && !pointer().usable) return end(Outcome.MISSED)
+                first = hit; firstAt = markersAt; firstFrame = markersFrame
+                // One more frame before moving: the plate's motion, read while the cursor covers nothing.
+                requestFrameScan(Phase.PROBE, now)
                 return POLL_MS
+            }
+            Phase.PROBE -> {
+                val seen = first ?: return end(Outcome.MISSED)
+                val found = takeMarkers(now, PROBE_TIMEOUT_MS, endOnTimeout = false)
+                if (found == null) return if (now - phaseAt < PROBE_TIMEOUT_MS) POLL_MS else strike(seen, now)
+                // Hidden in this one frame: the first sighting still holds.
+                val fresh = pick(found, now) ?: return strike(seen, now)
+                return strike(lead(seen, fresh), now)
             }
             Phase.SETTLE -> {
                 if (!settled(now)) return POLL_MS
-                val device = pointer()
                 val target = clickedAt ?: return end(Outcome.MISSED)
-                val at = device.position()
-                // A relative move reported back somewhere else (clipping, rounding): aim again.
-                if (at != restore && !near(at, target, 1)) {
+                val at = pointer().position()
+                // A relative move reported back off the bar (clipping, pointer acceleration): aim again.
+                if (at != restore && !onBar(at, target)) {
                     if (corrections >= MAX_CORRECTIONS) return end(Outcome.MISSED)
                     corrections++
-                    aim(target, now, keepCorrections = true)
+                    aim(target, now)
                     return POLL_MS
                 }
-                if (reaims < MAX_REAIMS) { requestFrameScan(Phase.RESCAN, now); return POLL_MS }
                 return press(now)
-            }
-            Phase.RESCAN -> {
-                val found = takeMarkers(now, RESCAN_TIMEOUT_MS, endOnTimeout = false)
-                if (found == null) return if (now - phaseAt < RESCAN_TIMEOUT_MS) POLL_MS else press(now)
-                val fresh = found[wanted]
-                val target = clickedAt
-                // Hidden in this frame (the cursor itself may cover it), or still where we aim: click.
-                if (fresh == null || target == null || near(fresh, target, STABLE_PX)) return press(now)
-                reaims++
-                aim(lead(fresh, markersAt), now)
-                seen = fresh; seenAt = markersAt
-                return POLL_MS
             }
             Phase.HOLD -> {
                 if (now - phaseAt < HOLD_MS) return HOLD_MS - (now - phaseAt)
-                pointer().releaseLeft()
+                pointer().release(button)
                 releasedAt = now
                 phase = Phase.RELEASED; phaseAt = now
                 return POLL_MS
             }
             Phase.RELEASED -> {
-                if (targeted(now)) return end(Outcome.CLICKED, now)
+                // The current target's plate was clicked: there is no change of target to wait for.
+                if (wanted == CURRENT_TARGET || targeted(now)) return end(Outcome.CLICKED, now)
                 if (now - releasedAt < CONFIRM_MS) return POLL_MS
                 if (attempts < MAX_ATTEMPTS && pointer().usable) {
-                    // The cursor stays on the bar; a fresh scan finds where the plate is now.
+                    // The cursor stays on the bar; a fresh read finds where the plate is now.
                     requestFrameScan(Phase.SCANNING, now)
                     return POLL_MS
                 }
@@ -217,18 +246,30 @@ internal class EnemyClickTargeter(
     /** Stops the job. A held button is released and the pointer put back first. */
     fun cancel() {
         when (phase) {
-            Phase.SCANNING, Phase.RESCAN -> scan?.let(cancelScan)
-            Phase.HOLD -> pointer().releaseLeft()
+            Phase.SCANNING, Phase.PROBE -> scan?.let(cancelScan)
+            Phase.HOLD -> pointer().release(button)
             else -> Unit
         }
         if (phase != Phase.IDLE) end(Outcome.CANCELLED)
+    }
+
+    /** The marker this job clicks in one scan, or null when it is not on screen. */
+    private fun pick(found: Map<Int, ActionBarSync.ScreenPoint>, now: Long): ActionBarSync.ScreenPoint? {
+        if (wanted != CURRENT_TARGET) return found[wanted]
+        found[EnemyMarker.TARGET]?.let { return it }
+        val index = frame(now)?.targetIndex ?: 0
+        return if (index > 0) found[index] else null
     }
 
     private fun requestFrameScan(next: Phase, now: Long) {
         markers = null
         val callback = object : ActionBarSync.MarkerScanCallback {
             // A scan taken by the present thread just before it was replaced must not answer the new one.
-            override fun onMarkers(markers: Map<Int, ActionBarSync.ScreenPoint>) { if (scan === this) this@EnemyClickTargeter.markers = markers }
+            override fun onMarkers(markers: Map<Int, ActionBarSync.ScreenPoint>) {
+                if (scan !== this) return
+                markersFrame = presents()
+                this@EnemyClickTargeter.markers = markers
+            }
         }
         scan = callback
         phase = next; phaseAt = now
@@ -246,10 +287,29 @@ internal class EnemyClickTargeter(
         return null
     }
 
-    private fun aim(target: ActionBarSync.ScreenPoint, now: Long, keepCorrections: Boolean = false) {
+    /** One decisive jump to [point], or an immediate press when the cursor is already on that bar. */
+    private fun strike(point: ActionBarSync.ScreenPoint, now: Long): Long? {
+        scan = null
+        val device = pointer()
+        if (restore == null) {
+            if (!device.usable) return end(Outcome.MISSED)
+            restore = device.position(); device.lockMotion(true)
+        }
+        corrections = 0
+        val at = device.position()
+        if (at == point || (attempts > 0 && onBar(at, point))) {
+            // A retry with the cursor still on the bar it clicked: press again without a visible hop.
+            clickedAt = at
+            return press(now)
+        }
+        aim(point, now)
+        jumps++
+        return POLL_MS
+    }
+
+    private fun aim(target: ActionBarSync.ScreenPoint, now: Long) {
         pointer().moveTo(target.x, target.y)
         clickedAt = target
-        if (!keepCorrections) corrections = 0
         movedAt = now; presentsAtMove = presents()
         phase = Phase.SETTLE; phaseAt = now
     }
@@ -263,24 +323,32 @@ internal class EnemyClickTargeter(
         return elapsed >= MIN_SETTLE_MS && count - before >= SETTLE_FRAMES
     }
 
-    /** Where a moving marker will be by the time the cursor has settled: one more step of the motion seen. */
-    private fun lead(fresh: ActionBarSync.ScreenPoint, at: Long): ActionBarSync.ScreenPoint {
-        val last = seen ?: return fresh
-        if (at <= seenAt) return fresh
-        val dx = (fresh.x - last.x).coerceIn(-MAX_LEAD_PX, MAX_LEAD_PX)
-        val dy = (fresh.y - last.y).coerceIn(-MAX_LEAD_PX, MAX_LEAD_PX)
-        return ActionBarSync.ScreenPoint(fresh.x + dx, fresh.y + dy)
+    /**
+     * Where a plate seen at [seen] and then at [fresh] will be when the press is handled: its motion per
+     * frame, carried [LEAD_FRAMES] frames ahead. Frame counts come from the present counter; when it did
+     * not advance between the two reads (or is unknown) the time between them stands in for it.
+     */
+    private fun lead(seen: ActionBarSync.ScreenPoint, fresh: ActionBarSync.ScreenPoint): ActionBarSync.ScreenPoint {
+        val dx = fresh.x - seen.x; val dy = fresh.y - seen.y
+        if (abs(dx) <= STILL_PX && abs(dy) <= STILL_PX) return fresh
+        val a = firstFrame; val b = markersFrame
+        val frames = if (a != null && b != null && b > a) (b - a).toFloat()
+            else (markersAt - firstAt).coerceAtLeast(1L) / FRAME_MS_GUESS
+        val scale = LEAD_FRAMES / frames
+        val lx = (dx * scale).roundToInt().coerceIn(-MAX_LEAD_PX, MAX_LEAD_PX)
+        val ly = (dy * scale).roundToInt().coerceIn(-MAX_LEAD_PX, MAX_LEAD_PX)
+        return ActionBarSync.ScreenPoint(fresh.x + lx, fresh.y + ly)
     }
 
     private fun press(now: Long): Long {
         scan = null
         attempts++
-        pointer().pressLeft()
+        pointer().press(button)
         phase = Phase.HOLD; phaseAt = now
         return HOLD_MS
     }
 
-    private fun targeted(now: Long) = frame(now)?.slot(wanted)?.let { it.exists && it.target } == true
+    private fun targeted(now: Long) = wanted != CURRENT_TARGET && frame(now)?.slot(wanted)?.let { it.exists && it.target } == true
 
     /** Finishes; the pointer goes back first, after [RESTORE_DELAY_MS] since a release if one happened. */
     private fun end(result: Outcome, now: Long? = null): Long? {
@@ -294,7 +362,6 @@ internal class EnemyClickTargeter(
         finish(result)
         return null
     }
-    private var pendingResult: Outcome? = null
 
     private fun restorePointer() {
         restore?.let { pointer().moveTo(it.x, it.y) }
@@ -302,38 +369,46 @@ internal class EnemyClickTargeter(
         restore = null
     }
 
-    private fun near(a: ActionBarSync.ScreenPoint, b: ActionBarSync.ScreenPoint, px: Int) =
-        kotlin.math.abs(a.x - b.x) <= px && kotlin.math.abs(a.y - b.y) <= px
-
     private fun finish(result: Outcome) {
-        phase = Phase.IDLE; wanted = 0; scan = null; restore = null; markers = null; pendingResult = null
+        phase = Phase.IDLE; wanted = 0; scan = null; restore = null; markers = null; pendingResult = null; first = null
         outcome = result
     }
 
     companion object {
+        /** [wanted] value for the current target's plate (enemy numbers start at 1). */
+        private const val CURRENT_TARGET = 0
         const val POLL_MS = 16L
         /** No frame presented in this time means no scan; the job just ends. */
         const val SCAN_TIMEOUT_MS = 250L
-        /** A re-scan that gets no frame in this time clicks where the cursor already is. */
-        const val RESCAN_TIMEOUT_MS = 120L
-        /** Presented frames after a move before WoW is sure to have the cursor there. */
+        /** No second frame in this time: the cursor jumps to the first sighting without a lead. */
+        const val PROBE_TIMEOUT_MS = 70L
+        /** Presented frames after the jump before WoW is sure to have the cursor there. */
         const val SETTLE_FRAMES = 2L
-        const val MIN_SETTLE_MS = 30L
+        const val MIN_SETTLE_MS = 20L
         /** Settle limit when frames are slow or not counted. */
-        const val SETTLE_MS = 100L
+        const val SETTLE_MS = 80L
+        /** Frames from the probe frame until the press is handled: the settle frames plus the press's own. */
+        const val LEAD_FRAMES = SETTLE_FRAMES + 1f
+        /** Frame time assumed when the present counter cannot tell (30 fps). */
+        const val FRAME_MS_GUESS = 33f
         /** Press to release, spanning a frame or two like a real tap. */
-        const val HOLD_MS = 60L
+        const val HOLD_MS = 50L
         /** Release to moving the cursor back, so the button-up is handled with the cursor still on the bar. */
-        const val RESTORE_DELAY_MS = 150L
+        const val RESTORE_DELAY_MS = 100L
         /** Release to giving up on this press and trying once more, staying in Click mode. */
-        const val CONFIRM_MS = 300L
+        const val CONFIRM_MS = 260L
         /** From the last release, time for a late target change to reach the relayed frame. */
         const val VERIFY_MS = 600L
         const val MAX_ATTEMPTS = 2
-        /** A marker within this many pixels of the aim counts as still. */
-        const val STABLE_PX = 2
-        const val MAX_REAIMS = 2
+        /** Marker motion up to this many pixels between the two reads counts as still (no lead). */
+        const val STILL_PX = 1
         const val MAX_LEAD_PX = 40
-        const val MAX_CORRECTIONS = 2
+        /** Half the bar's hit box around the marker centre: the bar is 10-14 px tall and wide to both sides. */
+        const val BAR_HALF_HEIGHT_PX = 3
+        const val BAR_HALF_WIDTH_PX = 12
+        const val MAX_CORRECTIONS = 1
+
+        internal fun onBar(at: ActionBarSync.ScreenPoint, marker: ActionBarSync.ScreenPoint) =
+            abs(at.x - marker.x) <= BAR_HALF_WIDTH_PX && abs(at.y - marker.y) <= BAR_HALF_HEIGHT_PX
     }
 }
