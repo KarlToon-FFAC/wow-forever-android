@@ -684,7 +684,7 @@
     <string name="gyro_output">输出</string>
     <string name="gyro_output_subtitle">选择设备动作所控制的输出。</string>
     <string name="gyro_tilt_steering">倾斜转向</string>
-    <string name="gyro_tilt_steering_subtitle">保持设备倾斜可持续产生摇杆水平输入。每次激活陀螺仪时，当前位置都会被设为中心。</string>
+    <string name="gyro_tilt_steering_subtitle">保持设备倾斜可持续产生摇杆水平输入。中心为手机垂直地面的姿态（或你校准的姿态）。</string>
     <string name="gyro_tilt_unavailable">此设备不提供倾斜转向所需的方向传感器。</string>
     <string name="gyro_activation">激活方式</string>
     <string name="gyro_activation_help">按住、切换和棘轮模式使用分配给陀螺仪的控制。</string>

@@ -49,9 +49,6 @@ class GyroController implements SensorEventListener {
     private final Sensor orientationSensor;
     private final Listener listener;
     private final WindowManager windowManager;
-    private final float[] neutralQuaternion = new float[4];
-    private final float[] currentQuaternion = new float[4];
-    private final float[] sessionNeutralUp = new float[3];
     private final float[] calibratedNeutralUp = new float[3];
     private final float[] deviceUp = new float[3];
     private final float[] displayUp = new float[3];
@@ -81,7 +78,6 @@ class GyroController implements SensorEventListener {
     private boolean hasSmoothedRates;
     private float smoothedRateX;
     private float smoothedRateY;
-    private boolean tiltCentered;
     private boolean hasDispatchedStick;
     private short lastDispatchedStickX;
     private short lastDispatchedStickY;
@@ -279,28 +275,18 @@ class GyroController implements SensorEventListener {
         final boolean screenRoll = settings.getScreenRollSteering() && settings.getMode() == GyroSettings.MODE_RIGHT_STICK;
         int type = event.sensor.getType();
         if (!upExtractor.extract(type, event.values, deviceUp)) return;
-        boolean rotationVector = isRotationVector(type);
-        if (rotationVector) quaternionFromVector(currentQuaternion, event.values);
-        if (!tiltCentered) {
-            // Uncalibrated: the first sample is the center, as before. Calibrated: the stored pose.
-            System.arraycopy(deviceUp, 0, sessionNeutralUp, 0, 3);
-            if (rotationVector) System.arraycopy(currentQuaternion, 0, neutralQuaternion, 0, 4);
-            tiltCentered = true;
-            if (!settings.getNeutralCalibrated()) return;
-        }
-        float[] neutral = sessionNeutralUp;
+        toDisplayFrame(deviceUp, rotation, displayUp);
+        float steeringAngle;
         if (settings.getNeutralCalibrated()) {
+            // The user chose a custom zero pose: measure relative to it.
             calibratedNeutralUp[0] = settings.getNeutralUpX();
             calibratedNeutralUp[1] = settings.getNeutralUpY();
             calibratedNeutralUp[2] = settings.getNeutralUpZ();
-            neutral = calibratedNeutralUp;
-        }
-        toDisplayFrame(neutral, rotation, displayNeutralUp);
-        toDisplayFrame(deviceUp, rotation, displayUp);
-        float steeringAngle = tiltRadians(displayNeutralUp, displayUp, screenRoll);
-        if (Float.isNaN(steeringAngle) && screenRoll && rotationVector) {
-            // Nearly flat: gravity cannot express a twist about the screen normal.
-            steeringAngle = screenRollRadians(neutralQuaternion, currentQuaternion);
+            toDisplayFrame(calibratedNeutralUp, rotation, displayNeutralUp);
+            steeringAngle = tiltRadians(displayNeutralUp, displayUp, screenRoll);
+        } else {
+            // Default zero: the phone vertical to the ground, never the pose gyro was enabled in.
+            steeringAngle = verticalTiltRadians(displayUp, screenRoll);
         }
         if (!Float.isFinite(steeringAngle)) return;
 
@@ -360,16 +346,6 @@ class GyroController implements SensorEventListener {
         return type == Sensor.TYPE_GAME_ROTATION_VECTOR || type == Sensor.TYPE_ROTATION_VECTOR;
     }
 
-    /** Android rotation vector (x, y, z[, w]) to quaternion [w, x, y, z]. */
-    static void quaternionFromVector(float[] q, float[] rv) {
-        float w = rv.length >= 4 ? rv[3]
-                : (float)Math.sqrt(Math.max(0.0, 1.0 - rv[0] * rv[0] - rv[1] * rv[1] - rv[2] * rv[2]));
-        q[0] = w;
-        q[1] = rv[0];
-        q[2] = rv[1];
-        q[3] = rv[2];
-    }
-
     /**
      * World "up" expressed in device coordinates: the third row of the rotation matrix for rotation
      * vectors, or the normalized gravity/accelerometer reading (which points up at rest).
@@ -406,6 +382,32 @@ class GyroController implements SensorEventListener {
             default: out[0] = x; out[1] = y; break;
         }
         out[2] = z;
+    }
+
+    /**
+     * Default (uncalibrated) steering angle against true vertical-to-ground. {@code up} is the unit
+     * world-up vector in display coordinates (x right, y up the screen, z out of the screen), so it
+     * already follows the current display rotation: "vertical" always means gravity lying in the
+     * screen's own vertical plane (ux == 0) in whatever orientation the UI is drawn.
+     *
+     * <ul>
+     *   <li>Tilt left/right (rotation about the screen's vertical axis, phone flat-ish or pitched):
+     *       {@code asin(-ux)}, the angle between gravity and the vertical plane. Pitching the phone
+     *       toward or away from you leaves ux at 0, so it never steers, and equal left/right tilts
+     *       are exact mirror images.</li>
+     *   <li>Screen roll (steering wheel, rotation about the screen normal): the twist
+     *       {@code atan2(-ux, uy)}, which is the full wheel angle however far the phone is pitched.
+     *       With the phone nearly flat the wheel angle is undefined, so it reads 0.</li>
+     * </ul>
+     *
+     * @return radians, positive = right.
+     */
+    static float verticalTiltRadians(float[] up, boolean screenRoll) {
+        if (screenRoll) {
+            if (up[1] < MIN_TILT_PROJECTION) return 0f;
+            return (float)Math.atan2(-up[0], up[1]);
+        }
+        return (float)Math.asin(Math.max(-1f, Math.min(1f, -up[0])));
     }
 
     /**
@@ -726,7 +728,6 @@ class GyroController implements SensorEventListener {
         hasSmoothedRates = false;
         smoothedRateX = 0f;
         smoothedRateY = 0f;
-        tiltCentered = false;
         upExtractor.reset();
         hasDispatchedStick = false;
         lastDispatchedStickX = 0;
