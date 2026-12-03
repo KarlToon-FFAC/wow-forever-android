@@ -68,13 +68,29 @@ jobs:
 
       - name: Unit tests
         run: |
+          set -uo pipefail
           chmod +x gradlew
+          mirror_url=https://maven-central.storage-download.googleapis.com/maven2
+          log="$RUNNER_TEMP/gradle-unit-tests.log"
           build=(./gradlew --no-daemon -PportraitVersionCode="$PORTRAIT_CODE" :app:testModernDebugUnitTest :app:assembleModernDebug)
-          if ! "${build[@]}"; then
-            # Robolectric downloads Android SDK jars separately from Gradle dependency resolution.
-            grep -Rql --include='*.xml' 'MavenArtifactFetcher' app/build/test-results/ || exit 1
-            JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2" "${build[@]}"
+
+          if "${build[@]}" 2>&1 | tee "$log"; then
+            exit 0
           fi
+
+          # Retry only for Maven Central rate limiting / transient download failures. Gradle can fail during dependency
+          # resolution before any test runs (no app/build/test-results), and Robolectric downloads SDK jars separately.
+          transient='status code 429|HTTP 429|Too Many Requests|Could not resolve|Could not download|Could not GET|MavenArtifactFetcher'
+          if ! grep -Eqi "$transient" "$log" \
+            && ! { [ -d app/build/test-results ] && grep -Rqi --include='*.xml' -E "$transient" app/build/test-results; }; then
+            echo "::error::Gradle build failed for a reason other than a Maven Central download error; not retrying."
+            exit 1
+          fi
+
+          echo "::warning::Maven Central download failure detected; retrying with mirror $mirror_url"
+          export MAVEN_CENTRAL_MIRROR_URL="$mirror_url"
+          export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.dependency.repo.url=$mirror_url"
+          "${build[@]}" --init-script tools/maven-central-mirror.init.gradle
 
       - name: Verify APK and publish portrait release
         env:
