@@ -8,6 +8,8 @@ package app.gamenative.actionbar
 internal data class PartyMember(
     val index: Int, val exists: Boolean, val classId: Int, val dead: Boolean, val offline: Boolean,
     val key: Int, val name: String, val healthPercent: Int,
+    /** True when [healthPercent] was measured from the pixel strip (the client hid the numbers). */
+    val healthMeasured: Boolean = false,
 ) {
     /** Class token ("WARRIOR"...), or an empty string while the class is unknown. */
     val classToken: String get() = PartyClasses.token(classId)
@@ -24,7 +26,9 @@ internal data class PartyFrame(val members: List<PartyMember>) {
  * checksum keeps action, identity and enemy frames usable when it is missing or damaged.
  * Layout: magic, version, entry count, reserved, then per entry bits (1 exists, 2*classID in bits 1-4,
  * 32 dead or ghost, 64 offline), key token, name length, health percent (101 unknown) and a fixed
- * 48-byte zero padded UTF-8 name, then the checksum.
+ * 48-byte zero padded UTF-8 name, then the checksum. Below it, one 64x2 white-on-black health strip per
+ * entry (four per pixel row) is driven by StatusBar widgets, which accept the secret health values of
+ * combat; it is not checksummed and only read for members whose health word says "unknown".
  */
 internal object PartyWire {
     const val MAGIC = 0xA47
@@ -34,6 +38,10 @@ internal object PartyWire {
     const val UNKNOWN_HEALTH = 101
     const val ENTRY_CELLS = 4 + NAME_BYTES
     const val CELLS = 4 + ENTRIES * ENTRY_CELLS + 1
+    /** Pixel rows (2 px each) taken by the strips: four strips per row. */
+    const val STRIP_ROWS = (ENTRIES + 3) / 4
+    /** First strip row for a trailer starting at cell [start]. */
+    fun stripRow(start: Int): Int = start / WireGrid.COLUMNS + (CELLS + WireGrid.COLUMNS - 1) / WireGrid.COLUMNS
 
     /** First cell of the trailer for an action frame carrying [count] slots (see ActionBars.lua `partyStart`). */
     fun start(count: Int): Int {
@@ -76,6 +84,13 @@ internal object PartyWire {
                 if (health == UNKNOWN_HEALTH) -1 else health)
         }
         if (sum != grid.word(start + 4 + ENTRIES * ENTRY_CELLS)) return null
-        return PartyFrame(members)
+        val row = stripRow(start)
+        return PartyFrame(members.mapIndexed { e, m ->
+            if (!m.exists || m.healthPercent >= 0) m
+            else {
+                val fill = grid.stripFill(row + e / 4, e % 4 * 16)
+                if (fill < 0f) m else m.copy(healthPercent = Math.round(fill * 100f).coerceIn(0, 100), healthMeasured = true)
+            }
+        })
     }
 }

@@ -33,6 +33,10 @@ internal data class PartyLook(
     val empty: Int,
     /** 0..1 share of the cell filled with [fill]; 1 while the health is unknown. */
     val healthFraction: Float,
+    /** False while the health could not be read at all: the cell is then drawn full but washed out. */
+    val healthKnown: Boolean,
+    /** Thin line drawn at the health boundary (only between 0% and 100%), readable on the fill and the empty part. */
+    val divider: Int,
     val stroke: Int,
     val strokeWidthScale: Float,
     val text: Int,
@@ -41,7 +45,7 @@ internal data class PartyLook(
     companion object {
         const val WHITE = 0xFFFFFFFF.toInt()
         const val BLACK = 0xFF000000.toInt()
-        private const val BASE = 0xFF1A202A.toInt() // the menu's own dark cell colour (26, 32, 42)
+        private const val BASE = 0xFF0C0E12.toInt() // near black, so missing health stands out from the class colour
         private const val GREY = 0xFF6E6E6E.toInt()
 
         private fun a(c: Int) = c ushr 24 and 255
@@ -77,12 +81,15 @@ internal data class PartyLook(
         fun of(classId: Int, healthPercent: Int, dead: Boolean, offline: Boolean, active: Boolean): PartyLook {
             val cls = PartyClasses.color(classId)
             val shown = if (dead || offline) mix(cls, GREY, .55f) else cls
-            val fraction = if (healthPercent < 0) 1f else healthPercent.coerceIn(0, 100) / 100f
-            val fill = if (active) mix(shown, WHITE, .12f) else shown
-            val empty = mix(BASE, shown, if (active) .34f else .18f)
+            val known = healthPercent >= 0
+            val fraction = if (known) healthPercent.coerceIn(0, 100) / 100f else 1f
+            val bright = if (active) mix(shown, WHITE, .12f) else shown
+            // Unknown health must never look like a healthy member: wash the class colour out.
+            val fill = if (known) bright else mix(bright, BASE, .55f)
+            val empty = mix(BASE, shown, if (active) .20f else .06f)
             val stroke = if (active) readableOn(fill) else withAlpha(shown, 255)
-            return PartyLook(cls, withAlpha(fill, if (active) 252 else 236), withAlpha(empty, 238), fraction,
-                stroke, if (active) 2f else 1f, WHITE, BLACK)
+            return PartyLook(cls, withAlpha(fill, if (active) 255 else 246), withAlpha(empty, 246), fraction, known,
+                withAlpha(readableOn(fill), 235), stroke, if (active) 2f else 1f, WHITE, BLACK)
         }
     }
 }

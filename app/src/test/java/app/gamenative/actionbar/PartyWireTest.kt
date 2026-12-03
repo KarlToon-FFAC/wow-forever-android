@@ -132,4 +132,57 @@ class PartyWireTest {
         assertEquals((full.dialRow + 6 * 8) * 64, PartyWire.start(96))
         assertEquals(RadialMenu.MAX_PARTY_INDEX, PartyWire.ENTRIES)
     }
+
+    /** Entries 2..5 of the fixture with health relayed as unknown, as the addon does when the client hides it. */
+    private fun hidden(vararg entries: Int): MutableList<Int> = resum(words.toMutableList().apply {
+        for (e in entries) this[entryBase(e) + 3] = PartyWire.UNKNOWN_HEALTH
+    })
+
+    @Test fun hiddenHealthIsMeasuredFromTheStripBelowTheTrailer() {
+        // In combat the numbers are secret (health word 101); the StatusBar strips still carry the level.
+        val pixels = WirePixels(hidden(0, 1, 3, 4), 1)
+        val levels = listOf(.10f, .64f, .0f, .35f, 1f) // strips of entries 0..4
+        levels.forEachIndexed { e, fill -> pixels.partyStrip(e, fill) }
+        val party = pixels.decode()!!.party!!
+        assertEquals(listOf(10, 64, 100, 35, 100), party.members.map { it.healthPercent })
+        // Member 3 kept its readable number, so its strip (empty here) is ignored; the others are measured.
+        assertEquals(listOf(true, true, false, true, true), party.members.map { it.healthMeasured })
+    }
+
+    @Test fun readableHealthWinsOverTheStrip() {
+        val pixels = WirePixels(words, 1)
+        for (e in 0..4) pixels.partyStrip(e, .5f)
+        val party = pixels.decode()!!.party!!
+        assertEquals(listOf(80, 50, 100, 0, 90), party.members.map { it.healthPercent })
+        assertTrue(party.members.none { it.healthMeasured })
+    }
+
+    @Test fun missingOrInvalidStripsLeaveHealthUnknown() {
+        // Older addon (no strips drawn): the game scene is behind the block, its margins are not black, no reading.
+        val scene = WirePixels(hidden(0, 1), 1)
+        val sceneRow = PartyWire.stripRow(PartyWire.start(1)) * 2
+        for (y in sceneRow until sceneRow + 4) for (x in 0 until 256) scene.pixels.put(y * WirePixels.STRIDE + x, 0xFF8090A0.toInt())
+        val noStrips = scene.decode()!!.party!!
+        assertEquals(listOf(-1, -1), noStrips.members.take(2).map { it.healthPercent })
+        assertTrue(noStrips.members.take(2).none { it.healthMeasured })
+        // A strip whose margin pixels are lit is rejected rather than guessed.
+        val lit = WirePixels(hidden(0), 1)
+        lit.partyStrip(0, 1f)
+        val row = PartyWire.stripRow(PartyWire.start(1)) * 2
+        for (y in row..row + 1) lit.pixels.put(y * WirePixels.STRIDE + 1, 0xFFFFFFFF.toInt())
+        assertEquals(-1, lit.decode()!!.party!!.member(1)!!.healthPercent)
+        // Members who are absent are never measured, whatever the strip shows.
+        val absent = resum(hidden(0).apply {
+            val base = entryBase(3); this[base] = 0; this[base + 2] = 0; this[base + 3] = PartyWire.UNKNOWN_HEALTH
+        })
+        val pixels = WirePixels(absent, 1)
+        pixels.partyStrip(3, 1f)
+        assertEquals(-1, pixels.decode()!!.party!!.member(4)!!.healthPercent)
+        assertFalse(pixels.decode()!!.party!!.member(4)!!.exists)
+    }
+
+    @Test fun stripsSitBelowTheTrailerFourToARow() {
+        assertEquals(PartyWire.start(1) / 64 + 5, PartyWire.stripRow(PartyWire.start(1)))
+        assertEquals(2, PartyWire.STRIP_ROWS)
+    }
 }

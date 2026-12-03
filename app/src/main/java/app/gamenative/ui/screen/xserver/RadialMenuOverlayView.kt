@@ -234,8 +234,19 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         canvas.save()
         canvas.clipPath(slicePath)
         fillPaint.color = look.fill
-        canvas.drawCircle(centerX, centerY, innerRadiusPx + (radiusPx - innerRadiusPx) * look.healthFraction, fillPaint)
+        val edge = innerRadiusPx + (radiusPx - innerRadiusPx) * look.healthFraction
+        canvas.drawCircle(centerX, centerY, edge, fillPaint)
+        drawHealthEdge(canvas, look, edge)
         canvas.restore()
+    }
+
+    /** A thin line just inside the health boundary, so the level reads at a glance (not at 0% or 100%). */
+    private fun drawHealthEdge(canvas: Canvas, look: PartyLook, edgeRadius: Float) {
+        if (look.healthFraction <= 0f || look.healthFraction >= 1f) return
+        val width = 1.8f * density
+        strokePaint.color = look.divider
+        strokePaint.strokeWidth = width
+        canvas.drawCircle(centerX, centerY, (edgeRadius - width / 2f).coerceAtLeast(0f), strokePaint)
     }
 
     private fun drawSlicePath(canvas: Canvas, active: Boolean, look: PartyLook? = null) {
@@ -365,8 +376,12 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                     canvas.save()
                     canvas.clipPath(slicePath)
                     fillPaint.color = look.fill
-                    canvas.drawRect(cellBounds.left, cellBounds.bottom - cellBounds.height() * look.healthFraction,
-                        cellBounds.right, cellBounds.bottom, fillPaint)
+                    val edge = cellBounds.bottom - cellBounds.height() * look.healthFraction
+                    canvas.drawRect(cellBounds.left, edge, cellBounds.right, cellBounds.bottom, fillPaint)
+                    if (look.healthFraction < 1f) {
+                        fillPaint.color = look.divider
+                        canvas.drawRect(cellBounds.left, edge, cellBounds.right, edge + 1.8f * density, fillPaint)
+                    }
                     canvas.restore()
                 }
                 strokePaint.color = look.stroke
@@ -457,6 +472,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         canvas.clipPath(slicePath)
         fillPaint.color = look.fill
         canvas.drawCircle(centerX, centerY, radius * look.healthFraction, fillPaint)
+        drawHealthEdge(canvas, look, radius * look.healthFraction)
         canvas.restore()
     }
 

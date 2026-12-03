@@ -69,15 +69,36 @@ class PartyStyleTest {
         assertEquals(.37f, fraction(37), 1e-6f)
         assertEquals(1f, fraction(100), 0f)
         assertEquals(1f, fraction(150), 0f)
-        // Unknown health (-1) falls back to a full cell rather than an empty one.
+        // Unknown health (-1) is drawn as a full cell, but washed out, see unknownHealthNeverLooksHealthy.
         assertEquals(1f, fraction(-1), 0f)
-        // The fill colour is the class colour (opaque enough to read), the rest is a muted dark tint of it.
+        // The fill colour is the class colour (opaque enough to read), the rest is a near-black hint of it.
         val look = PartyLook.of(3, 40, false, false, false)
         assertEquals(PartyClasses.color(3) and 0xFFFFFF, look.fill and 0xFFFFFF)
-        assertEquals(236, look.fill ushr 24)
-        assertEquals(238, look.empty ushr 24)
+        assertEquals(246, look.fill ushr 24)
+        assertEquals(246, look.empty ushr 24)
         val r = look.empty shr 16 and 255; val g = look.empty shr 8 and 255; val b = look.empty and 255
-        assertTrue("muted, not black and not the class colour", r in 27 until 0xAA && g in 33 until 0xD3 && b in 43 until 0x72 + 60)
+        assertTrue("dark, but still tinted by the class", r in 13 until 60 && g in 15 until 70 && b in 19 until 60)
+    }
+
+    @Test fun filledAndMissingHealthAreUnmistakablyDifferentForEveryClass() {
+        for (id in 1..13) for (active in listOf(false, true)) {
+            val look = PartyLook.of(id, 50, dead = false, offline = false, active = active)
+            val label = "class $id active=$active"
+            assertTrue(label, PartyLook.contrast(look.fill, look.empty) >= 3.0)
+            // The line at the boundary reads on the fill it sits in.
+            assertTrue(label, PartyLook.contrast(look.divider, look.fill) >= 4.5)
+        }
+    }
+
+    @Test fun unknownHealthNeverLooksHealthy() {
+        for (id in 1..13) {
+            val known = PartyLook.of(id, 100, false, false, false)
+            val unknown = PartyLook.of(id, -1, false, false, false)
+            assertTrue(known.healthKnown && !unknown.healthKnown)
+            assertEquals(1f, unknown.healthFraction, 0f)
+            assertTrue("class $id", PartyLook.luminance(unknown.fill) < PartyLook.luminance(known.fill))
+            assertNotEquals(known.fill, unknown.fill)
+        }
     }
 
     @Test fun selectionBrightensTheFillAndDeadOrOfflineMembersLoseSaturation() {
@@ -85,7 +106,7 @@ class PartyStyleTest {
         val active = PartyLook.of(11, 80, false, false, true)
         assertTrue(PartyLook.luminance(active.fill) > PartyLook.luminance(idle.fill))
         assertTrue(PartyLook.luminance(active.empty) > PartyLook.luminance(idle.empty))
-        assertEquals(252, active.fill ushr 24)
+        assertEquals(255, active.fill ushr 24)
         fun spread(c: Int) = maxOf(c shr 16 and 255, c shr 8 and 255, c and 255) - minOf(c shr 16 and 255, c shr 8 and 255, c and 255)
         for (dim in listOf(PartyLook.of(11, 80, dead = true, offline = false, active = false),
             PartyLook.of(11, 80, dead = false, offline = true, active = false))) {

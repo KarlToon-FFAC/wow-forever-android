@@ -23,8 +23,10 @@ class EnemyWireTest {
         EnemySync.reset()
         // The fixture binds Tab to "target nearest enemy"; its token is relayed in the flags word.
         assertEquals(BindingCombo.of(com.winlator.inputcontrols.Binding.KEY_TAB), ActionBarSync.keyCombo(enemies.cycleKey))
-        // Numbers carry no key of their own any more: nameplateN cannot be targeted.
-        assertTrue(enemies.slots.all { it.key == 0 })
+        // Version 3: the third word is the game's hover. Nothing is under the cursor in the fixture,
+        // a readable "no" for every live number and unknown for empty ones.
+        assertEquals(List(4) { false as Boolean? } + List(8) { null }, enemies.slots.map { it.hovered })
+        assertFalse(enemies.targetHovered)
         val action = frame.slots[1]!!
         assertFalse(enemies.cycleKey == action.previewKey || enemies.cycleKey == frame.dismissKey)
         assertNull(enemies.slot(13))
@@ -35,9 +37,40 @@ class EnemyWireTest {
         val frame = WirePixels(damaged, 1).decode()!!
         assertNull(frame.enemies)
         assertNotNull(frame.slots[1])
-        val unknownVersion = words.toMutableList().apply { this[enemyStart + 1] = 3 }
+        val unknownVersion = words.toMutableList().apply { this[enemyStart + 1] = 4 }
         assertNull(WirePixels(unknownVersion, 1).decode()!!.enemies)
         assertNull(WirePixels(words.take(enemyStart), 1).decode()!!.enemies)
+    }
+
+    private fun resum(w: MutableList<Int>) {
+        var sum = 0
+        for (i in enemyStart until enemyStart + 4 + 36) sum = wireSum(sum, w[i])
+        w[enemyStart + 4 + 36] = sum
+    }
+
+    @Test fun versionThreeCarriesTheGamesHoverAndKeepsTheCycleKey() {
+        val w = words.toMutableList()
+        val cycle = WirePixels(words, 1).decode()!!.enemies!!.cycleKey
+        w[enemyStart + 2] = w[enemyStart + 2] + 2048          // the target is under the cursor
+        w[enemyStart + 4 + 3 + 2] = EnemySlot.HOVER_YES        // so is #2
+        resum(w)
+        val enemies = WirePixels(w, 1).decode()!!.enemies!!
+        assertTrue(enemies.targetHovered && enemies.inCombat && enemies.hasTarget)
+        assertEquals(cycle, enemies.cycleKey)
+        assertEquals(true, enemies.slot(2)!!.hovered)
+        assertEquals(false, enemies.slot(1)!!.hovered)
+        // A hover word out of range is damage, not data.
+        w[enemyStart + 4 + 3 + 2] = 3; resum(w)
+        assertNull(WirePixels(w, 1).decode()!!.enemies)
+        // Version 2 had no hover: the same bit is an out-of-range key token there.
+        val v2 = words.toMutableList()
+        v2[enemyStart + 1] = 2
+        for (k in 0 until 12) v2[enemyStart + 4 + k * 3 + 2] = 0
+        resum(v2)
+        val old = WirePixels(v2, 1).decode()!!.enemies!!
+        assertTrue(old.slots.all { it.hovered == null } && !old.targetHovered && old.cycleKey == cycle)
+        v2[enemyStart + 2] = v2[enemyStart + 2] + 2048; resum(v2)
+        assertNull(WirePixels(v2, 1).decode()!!.enemies)
     }
 
     @Test fun versionOneTrailersStillDecodeWithoutACycleKey() {

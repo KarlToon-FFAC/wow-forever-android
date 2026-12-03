@@ -187,7 +187,10 @@ local rows = #slots > 0 and dialRow or math.ceil(barStart/cols)
 -- offsets above never move; it starts on a fresh pixel row.
 local partyRow = #slots > 0 and (dialRow + math.ceil(#slots/16)*8) or math.ceil(barStart/cols)
 local partyStart = partyRow * cols
-if partyEnabled then rows = partyRow + math.ceil(PARTY_CELLS/cols) end
+-- Below the trailer sit one 64x2 health strip per entry (four per pixel row), driven by StatusBar
+-- widgets that accept the secret health values of combat. Android measures them in pixels.
+local partyBarRow = partyRow + math.ceil(PARTY_CELLS/cols)
+if partyEnabled then rows = partyBarRow + math.ceil(PARTY_ENTRIES/4) end
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
 local function scale()
@@ -750,9 +753,31 @@ local function updateTargetMarker()
     end
     m:Show()
 end
--- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token), count,
--- then per number its value, state bits (1 exists, 2 target, 4 tap denied, 8 in combat,
--- 16*classification) and a reserved zero.
+-- What the game itself has under the cursor, so the phone presses only once the game has taken
+-- a moved cursor (the drawn cursor moves at once, the game's hover a few frames later). Per
+-- number: 0 unknown (secret or no answer), 1 not under the cursor, 2 under the cursor. The
+-- current target under the cursor is kept apart (true only when readable).
+local hoverOf, hoverTarget = {}, false
+local function readHover()
+    local changed = false
+    local any = readable(UnitExists, "mouseover")
+    for k=1,enemyCount do
+        local v = 0
+        local u = unitOf[k]
+        if any == false then v = 1
+        elseif any == true and u then
+            local same = readable(UnitIsUnit, "mouseover", "nameplate"..u)
+            if same == true then v = 2 elseif same == false then v = 1 end
+        end
+        if hoverOf[k] ~= v then hoverOf[k], changed = v, true end
+    end
+    local t = any == true and readable(UnitIsUnit, "mouseover", "target") == true
+    if t ~= hoverTarget then hoverTarget, changed = t, true end
+    return changed
+end
+-- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token, 2048 the
+-- target is under the cursor), count, then per number its value, state bits (1 exists, 2 target,
+-- 4 tap denied, 8 in combat, 16*classification) and its hover word (see readHover).
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
@@ -761,15 +786,17 @@ local function publishEnemies()
     if readable(UnitExists, "target") then flags=flags+2 end
     -- Version 2: the flags word also carries the key token of "target nearest enemy" above bit 1.
     flags=flags+4*(cycleToken or 0)
-    emit(0xE4A); emit(2); emit(flags); emit(enemyCount)
+    -- Version 3: bit 11 says the current target is under the cursor.
+    if hoverTarget then flags=flags+2048 end
+    emit(0xE4A); emit(3); emit(flags); emit(enemyCount)
     for k=1,enemyCount do
         local state, u = enemies[k], unitOf[k]
         local bits = 0
         if state and u then
             bits=1+(state.target and 2 or 0)+(state.tap and 4 or 0)+(state.combat and 8 or 0)+state.class*16
         end
-        -- The third word is reserved (always 0): numbers no longer map to keys of their own.
-        emit(k); emit(bits); emit(0)
+        -- The third word was a key token before version 2; it now carries the hover state.
+        emit(k); emit(bits); emit(u and hoverOf[k] or 0)
     end
     put(pos,sum)
 end
@@ -792,9 +819,10 @@ local function utf8Clip(s, limit)
     return s:sub(1, cut)
 end
 -- Health percent 0..100 for a unit, or nil when it cannot be read right now. Plain numbers are
--- divided here; in combat UnitHealth/UnitHealthMax come back secret, so UnitHealthPercent is asked
--- next (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
--- A secret answer is never compared, formatted or used as a key.
+-- divided here; when the client hides them (combat, instances) UnitHealthPercent is asked next
+-- (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
+-- A secret answer is never compared, formatted or used as a key: such a member is relayed as
+-- "unknown" in the trailer and its health is read from the pixel strip below instead.
 local function healthPercent(unit)
     local cur, max = readable(UnitHealth, unit), readable(UnitHealthMax, unit)
     if type(cur) == "number" and type(max) == "number" and max > 0 then
@@ -808,6 +836,34 @@ local function healthPercent(unit)
             return math.max(0, math.min(100, math.floor(pct + .5)))
         end
     end
+end
+local partyBars = {}
+local function partyBar(e)
+    if partyBars[e] then return partyBars[e] end
+    local x, y = (e%4)*64, -(partyBarRow + math.floor(e/4))*2
+    local back = f:CreateTexture(nil, "OVERLAY")
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(64, 2); back:SetColorTexture(0, 0, 0, 1)
+    local bar = CreateFrame("StatusBar", nil, f)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+2, y); bar:SetSize(60, 2)
+    bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0); bar:EnableMouse(false)
+    partyBars[e] = bar
+    return bar
+end
+-- StatusBar:SetMinMaxValues/SetValue take secret numbers, so the raw UnitHealth/UnitHealthMax pair
+-- (the idiom every unit frame uses) keeps the strip correct while Lua itself can read nothing.
+local function driveHealthBar(e, unit, exists)
+    local bar = partyBar(e)
+    if exists then
+        if UnitHealth and UnitHealthMax and pcall(function()
+            bar:SetMinMaxValues(0, UnitHealthMax(unit)); bar:SetValue(UnitHealth(unit))
+        end) then return end
+        local scale = CurveConstants and CurveConstants.ScaleTo100
+        if UnitHealthPercent and scale and pcall(function()
+            bar:SetMinMaxValues(0, 100); bar:SetValue(UnitHealthPercent(unit, false, scale))
+        end) then return end
+    end
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0)
 end
 local function updateParty()
     for e=0,PARTY_ENTRIES-1 do
@@ -824,12 +880,15 @@ local function updateParty()
             if classOk and public(token) and type(token) == "string" then st.class = partyClassIds[token] or 0 end
             st.dead = readable(UnitIsDeadOrGhost, unit) == true
             st.offline = readable(UnitIsConnected, unit) == false
+            -- A reading that is unreadable now is never replaced by an old one: the trailer says
+            -- "unknown" and the strip (driven below) carries the live value.
             local hp = healthPercent(unit)
             if st.dead then hp = 0 end
-            if hp ~= nil then st.hp = hp end
+            st.hp = hp
         elseif exists ~= nil then
             st.name, st.class, st.dead, st.offline, st.hp = nil, nil, false, false, nil
         end
+        if st.exists ~= nil then driveHealthBar(e, unit, st.exists and not st.dead) end
     end
 end
 -- Party trailer: magic, version, entry count, reserved flags, then per entry state bits (1 exists,
@@ -865,6 +924,18 @@ local function publishBars(beat)
     for i=0,#slots-1 do emit(barModes[i] or 0) end
     put(pos,sum)
 end
+-- Nameplate clicks need the game in mouse mode. After stick input (the on-screen stick is a
+-- gamepad) it stays in gamepad mode for GamePadOverlapMouseMs (2000 ms by default), where enemy
+-- plates can be neither clicked nor moused over: a click right after walking silently missed until
+-- two seconds of mouse-only input had passed. Only for layouts that click plates; never in combat.
+local function mouseNameplates()
+    if InCombatLockdown() then return end
+    local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+    local set = (C_CVar and C_CVar.SetCVar) or SetCVar
+    if not (get and set) then return end
+    local ok, v = pcall(get, "GamePadOverlapMouseMs")
+    if ok and v ~= nil and tostring(v) ~= "0" then pcall(set, "GamePadOverlapMouseMs", "0") end
+end
 local beat, elapsed, dirty=0,0,true
 local function publish()
     beat=(beat+1)%4096
@@ -894,7 +965,7 @@ local function publish()
     if #slots>0 then publishBars(beat) end
     if enemyCount>0 then publishEnemies() end
     if partyEnabled then
-        if now >= partyDue then partyDue = now + .5; pcall(updateParty) end
+        if now >= partyDue then partyDue = now + .25; pcall(updateParty) end
         publishParty()
     end
 end
@@ -910,9 +981,16 @@ f:SetScript("OnEvent", function(_, event, unit)
     end
     if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty=true,true; return end
     if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then partyDue,dirty=0,true; return end
+    -- Health changes refresh the roster at once. Unit events are registered for the party only; a
+    -- client without RegisterUnitEvent delivers every unit, so the token is filtered here.
+    if event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_CONNECTION" then
+        if public(unit) and type(unit)=="string" and (unit=="player" or unit:match("^party%d$")) then partyDue,dirty=0,true end
+        return
+    end
     if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then flushReserved() end
     if applying then return end
     if event=="PLAYER_ENTERING_WORLD" then inWorld=true; nextIdentity=0 end
+    if enemyEnabled and (event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED") then pcall(mouseNameplates) end
     if event=="PLAYER_LEAVING_WORLD" then inWorld=false; nextIdentity=0; publishIdentity(GetTime()) end
     if event=="PLAYER_LOGIN" or event=="UPDATE_BINDINGS" or event=="PLAYER_REGEN_ENABLED" then bindingDirty=true end
     if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then
@@ -924,6 +1002,10 @@ end)
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
 if partyEnabled then
     for _,event in ipairs({"GROUP_ROSTER_UPDATE","UNIT_NAME_UPDATE","PARTY_MEMBERS_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+    for _,event in ipairs({"UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_CONNECTION"}) do
+        if f.RegisterUnitEvent then pcall(f.RegisterUnitEvent,f,event,"player","party1","party2","party3","party4")
+        else pcall(f.RegisterEvent,f,event) end
+    end
 end
 if enemyCount > 0 then
     for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_TARGET_CHANGED","PLAYER_REGEN_DISABLED","ZONE_CHANGED_NEW_AREA"}) do pcall(f.RegisterEvent,f,event) end
@@ -941,7 +1023,13 @@ f:SetScript("OnUpdate",function(_,dt)
         end
     end
     if #slots==0 and enemyCount==0 and not partyEnabled and elapsed<.75 then return end
-    if elapsed<.10 and not (dirty and elapsed>=.033) then return end
+    -- A hover change is published on this very frame: the phone holds a click until it sees it.
+    local hovered = false
+    if enemyCount>0 then
+        local ok, changed = pcall(readHover)
+        hovered = ok and changed
+    end
+    if not hovered and elapsed<.10 and not (dirty and elapsed>=.033) then return end
     elapsed,dirty=0,false
     if bindingDirty and not InCombatLockdown() then
         local ok=pcall(bind)

@@ -129,7 +129,7 @@ object ActionBarSync {
             }
             if (!delivered) scan.onMarkers(emptyMap())
         }
-        if (!enabled || now < nextRead[path] || width < screenWidth * .6 || height < screenHeight * .6) return
+        if (!enabled || (now < nextRead[path] && !EnemySync.urgent) || width < screenWidth * .6 || height < screenHeight * .6) return
         val readIdentity = now >= nextIdentityRead
         nextRead[path] = now + if (hasActionSlots || EnemySync.enabled || PartySync.enabled) 40 else 500
         synchronized(pixmap.renderLock) {

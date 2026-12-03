@@ -46,6 +46,17 @@ public class RadialMenu {
     private boolean nearbyParty;
     public boolean isNearbyParty() { return nearbyParty; }
     public void setNearbyParty(boolean nearby) { nearbyParty = nearby; }
+    /**
+     * Fired on a light tap of the menu button (finger never left the center / never highlighted
+     * a sector). Empty means a tap does nothing, matching older menus.
+     */
+    private BindingCombo tapBindingCombo = BindingCombo.none();
+    public BindingCombo getTapBindingCombo() { return tapBindingCombo; }
+    public void setTapBindingCombo(BindingCombo bindingCombo) {
+        tapBindingCombo = bindingCombo != null ? bindingCombo : BindingCombo.none();
+    }
+    public Binding getTapBinding() { return tapBindingCombo.getPrimaryBinding(); }
+    public void setTapBinding(Binding binding) { tapBindingCombo = BindingCombo.of(binding); }
     public int getSizePercent() { return sizePercent; }
     public void setSizePercent(int percent) { sizePercent = Math.max(50, Math.min(200, percent)); }
     public boolean getShowIconLabels() { return showIconLabels; }
@@ -226,6 +237,7 @@ public class RadialMenu {
             if (style != Style.WHEEL) object.put("style", style.name());
             if (nearbyEnemies) object.put("nearbyEnemies", true);
             if (nearbyParty) object.put("nearbyParty", true);
+            if (!tapBindingCombo.isEmpty()) object.put("tapBinding", tapBindingCombo.toJsonValue());
 
             JSONArray slotsJson = new JSONArray();
             for (Slot slot : slots) slotsJson.put(slot.toJSONObject());
@@ -246,6 +258,9 @@ public class RadialMenu {
         menu.setShowIconLabels(object.optBoolean("showIconLabels", false));
         menu.setNearbyEnemies(object.optBoolean("nearbyEnemies", false));
         menu.setNearbyParty(!menu.isNearbyEnemies() && object.optBoolean("nearbyParty", false));
+        if (object.has("tapBinding")) {
+            menu.setTapBindingCombo(BindingCombo.fromJsonValue(object.opt("tapBinding")));
+        }
         if (Style.DIRECTIONAL.name().equals(object.optString("style"))) menu.setStyle(Style.DIRECTIONAL);
         else if (Style.GRID.name().equals(object.optString("style"))) menu.setStyle(Style.GRID);
         menu.setName(object.optString("name", "Radial Menu"));
