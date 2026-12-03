@@ -19,8 +19,9 @@
     <string name="radial_menu_delete_hint">Buttons assigned to this menu will need a new menu.</string>
     <string name="radial_menu_style">Menu style</string>
     <string name="radial_menu_style_wheel">Wheel · Slide to a labeled sector</string>
-    <string name="radial_menu_style_directional">Directional · Slide toward a shortcut</string>
     <string name="radial_menu_style_grid">Grid · Release inside a rectangular cell</string>
+    <string name="radial_menu_style_auto_grid_hint">More than 8 options will automatically display as a grid</string>
+    <string name="radial_menu_style_auto_grid_hint_nearby">If more than 8 nearby units are visible, the menu will automatically display as a grid</string>
     <string name="portrait_launcher_name">WoW Forever Portrait</string>
     <string name="wow_button_icon">Game icon</string>
     <string name="wow_icon_search">Search skills, items or classes</string>
@@ -33,6 +34,12 @@
     <string name="game_ime_failed">Text could not reach the game window. Return to chat and try again.</string>
     <string name="stick_haptics">Movement stick haptics</string>
     <string name="stick_haptics_description">A light tick when movement direction changes, with a stronger tick for forward.</string>
+    <string name="control_click_haptics">Control tap haptics</string>
+    <string name="control_click_haptics_description">A crisp, keyboard-style micro tick when you tap buttons, D-pad, radial menus and quadrants. Never fires while dragging sticks. Needs system touch feedback on.</string>
+    <string name="control_click_haptics_strength">Tap haptic strength</string>
+    <string name="control_click_haptics_light">Light</string>
+    <string name="control_click_haptics_medium">Medium</string>
+    <string name="control_click_haptics_strong">Strong</string>
     <string name="portrait_hide_controls">Hide controls</string>
     <string name="portrait_show_controls">Show controls</string>
     <string name="mode_shift_behavior">Mode keys: tap to toggle</string>

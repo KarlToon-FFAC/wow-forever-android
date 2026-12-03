@@ -543,12 +543,16 @@ if enemyMode then
     end
     local function enemyWords()
         local s=L.enemyStart
-        assert(cell(s)==0xE4A and cell(s+1)==3 and cell(s+3)==12)
+        assert(cell(s)==0xE4A and cell(s+1)==4 and cell(s+3)%16==12)
         assert(cell(s+4+36)==checksum(s, s+3+36), "enemy checksum")
-        local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048}
+        local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048,
+            targetSeq=math.floor(cell(s+3)/16), mode=math.floor(cell(s+4+2)/4)}
+        assert(out.targetSeq<256 and out.mode<16, "v4 sequence and input mode in range")
         for k=1,12 do
             local base=s+4+(k-1)*3
             local hover=cell(base+2)
+            -- Version 4: the first number's hover word also carries 4*input mode.
+            if k==1 then hover=hover%4 end
             assert(cell(base)==k and hover>=0 and hover<=2, "hover word")
             -- No unit on a number: never under the cursor.
             if cell(base+1)==0 then assert(hover==0, "hover on an empty number") end
@@ -727,6 +731,52 @@ if enemyMode then
     wire=enemyWords(); assert(wire[1].hover==0 and wire[2].hover==0 and not wire.targetHover)
     secretHover=false; mouseover=nil; hooks.OnUpdate(nil,.001)
     wire=enemyWords(); assert(wire[1].hover==1 and wire[2].hover==1 and not wire.targetHover)
+    -- Input mode: unknown without the gamepad API, then gamepad mode, mouselook and free look,
+    -- each relayed on the very frame it changes.
+    assert(wire.mode==0, "no input API: mode unknown")
+    local pad, look, free = true, false, false
+    IsUsingGamepad=function() return pad end
+    IsMouselooking=function() return look end
+    IsGamePadFreelookEnabled=function() return free end
+    hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1+2, wire.mode)
+    assert(wire[1].hover==1 and wire.flags==3, "mode leaves the rest of the trailer intact")
+    pad=false; hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1)
+    look=true; hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1+4)
+    look=false; free=true; hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1+8)
+    free=false; hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1)
+    -- Only IsUsingMouse: its opposite stands in; a secret answer is unknown.
+    IsUsingGamepad=nil; IsUsingMouse=function() return false end
+    hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1+2)
+    IsUsingMouse=function() return secret end
+    hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==0)
+    IsUsingMouse, IsMouselooking, IsGamePadFreelookEnabled = nil, nil, nil
+    hooks.OnUpdate(nil,.001)
+    -- A target change is published on the very next frame too, and steps the target sequence even
+    -- when the target moves between units without a number (Tab must see every hop at once).
+    local seq=wire.targetSeq
+    target=nil; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+1)%256 and wire.flags==1 and wire[1].bits==1+8+16, "target change published at once")
+    units.nameplate40={exists=true, hostile=false, reaction=5, friend=true}
+    target="nameplate40"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+2)%256 and wire.flags==3, "unnumbered target still steps the sequence")
+    units.nameplate41={exists=true, hostile=false, reaction=5, friend=true}
+    target="nameplate41"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+3)%256 and wire.flags==3, "unnumbered to unnumbered hop is visible")
+    for k=1,12 do assert(math.floor(wire[k].bits/2)%2==0) end
+    units.nameplate40, units.nameplate41 = nil, nil
+    target="nameplate2"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+4)%256 and wire[1].bits==1+2+8+16)
+    -- The sequence wraps within its eight bits.
+    for _=1,300 do event("PLAYER_TARGET_CHANGED") end; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+304)%256 and wire.targetSeq<256)
+    -- Both version 4 fields travel together without touching each other or the hover state.
+    local seqNow=wire.targetSeq
+    IsUsingGamepad=function() return true end; IsMouselooking=function() return true end
+    target="nameplate2"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.mode==1+2+4 and wire.targetSeq==(seqNow+1)%256, "mode and sequence coexist")
+    assert(wire[1].hover==1 and wire[1].bits==1+2+8+16 and wire.flags==3, "v4 fields leave the trailer intact")
+    IsUsingGamepad, IsMouselooking = nil, nil; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.mode==0 and wire.targetSeq==(seqNow+1)%256)
     -- No change: the 33 ms throttle still holds.
     local before=cell(20); hooks.OnUpdate(nil,.001); assert(cell(20)==before, "no publish without a change")
     -- Numbers are sticky: the ticker never renumbers live units.
@@ -857,7 +907,7 @@ if enemyFull then
     end
     assert(cycle, "cycle key bound")
     local s=L.enemyStart
-    assert(cell(s)==0xE4A and cell(s+1)==3 and math.floor((cell(s+2)%2048)/4)>0)
+    assert(cell(s)==0xE4A and cell(s+1)==4 and math.floor((cell(s+2)%2048)/4)>0)
     -- Stances beyond the two known forms report no key by design.
     for index=1,98 do assert(cell(23+(index-1)*7+1)>0, index) end
     print("Full layout binds all 106 actions plus the target-nearest-enemy key without collisions.")

@@ -45,8 +45,8 @@ internal class GridMenuLayout private constructor(
     }
 
     companion object {
-        /** Wheels and quick directions get too cramped past this many cells, so they become grids. */
-        const val AUTO_GRID_ABOVE = 8
+        /** Wheels get too cramped past this many cells, so they become grids. */
+        const val AUTO_GRID_ABOVE = com.winlator.inputcontrols.RadialMenu.AUTO_GRID_ABOVE
         const val MAX_COUNT = 40
         private const val CELL_W_DP = 72f
         private const val CELL_H_DP = 52f

@@ -110,6 +110,7 @@ public class InputControlsView extends View {
 
     private ControlLayer editorLayer = ControlLayer.BASE;
     private final StickDirectionHaptics stickHaptics = new StickDirectionHaptics(this);
+    private final ControlClickHaptics clickHaptics = new ControlClickHaptics(this);
     private final MomentaryControlLayers modeLayers = new MomentaryControlLayers();
     private final SparseArray<ControlElement> modePointers = new SparseArray<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -151,6 +152,32 @@ public class InputControlsView extends View {
     public void setStickHapticsEnabled(boolean value) { stickHaptics.setEnabled(value); }
     public void movementStickMoved(int pointer, float x, float y) { stickHaptics.move(pointer, x, y); }
     public void movementStickReleased(int pointer) { stickHaptics.release(pointer); }
+
+    /**
+     * Haptic for a finger landing on a control. With the optional click micro-haptic on, only real click
+     * controls tick (never a stick or trackpad drag); with it off the long-standing system virtual-key pulse stays.
+     */
+    private void controlPressHaptic(ControlElement element) {
+        if (clickHaptics.isEnabled()) {
+            if (!editMode && ControlClickHaptics.clicks(element.getType())) clickHaptics.press();
+        } else {
+            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        }
+    }
+
+    private void controlPressHaptic() {
+        if (clickHaptics.isEnabled()) {
+            if (!editMode) clickHaptics.press();
+        } else {
+            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        }
+    }
+
+    /** Light tick for stepping to another item (radial sector or grid cell, D-pad direction change). */
+    public void performSelectionHaptic() { if (!editMode) clickHaptics.select(); }
+
+    /** Click for a discrete tap on a touch zone or quadrant. */
+    public void performTapHaptic() { if (!editMode) clickHaptics.press(); }
 
     public void setSeparateGameSurface(boolean separate) {
         separateGameSurface = separate;
@@ -344,6 +371,7 @@ public class InputControlsView extends View {
 
     public void setEditMode(boolean editMode) {
         if (this.editMode != editMode) {
+            stopAllAutoRepeats();
             cancelTouchRouting();
             layoutMenus.popTo(0);
             if (!editMode) setMultiSelecting(false);
@@ -455,7 +483,7 @@ public class InputControlsView extends View {
                 modePointers.put(pointerId, element);
                 modeLayers.pressTouch(pointerId, element.getModeShiftTarget());
                 onLayerChanged(previous);
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                controlPressHaptic(element);
                 invalidate();
                 return true;
             }
@@ -463,7 +491,7 @@ public class InputControlsView extends View {
         }
         if (menu == null) return false;
         if (!radialMenuTouchActive && menu.handleTouchDown(pointerId, x, y)) {
-            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            controlPressHaptic(menu);
         }
         return true;
     }
@@ -477,10 +505,38 @@ public class InputControlsView extends View {
                     if ((shooterModeActive || containerShooterModeRuntime) && e.isShooterLookThrough()) startPendingButtonLookPointer(id, x, y, e);
                     else if (e.isLookThrough()) lookThroughPointerState.tryStart(id, x, y, touchpadPointers.hasPointers());
                 }
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                controlPressHaptic(e);
                 break;
             }
         }
+    }
+
+    /** Stops every locked auto-repeat button so no timer or held key outlives the session. */
+    public void stopAllAutoRepeats() {
+        ControlsProfile current = profile;
+        if (current == null) return;
+        boolean changed = false;
+        for (ControlElement element : current.getElements()) changed |= element.stopAutoRepeat();
+        if (changed) {
+            flushPendingGamepad();
+            invalidate();
+        }
+    }
+
+    public boolean hasLockedAutoRepeat() {
+        ControlsProfile current = profile;
+        if (current == null) return false;
+        for (ControlElement element : current.getElements()) if (element.isAutoRepeatLocked()) return true;
+        return false;
+    }
+
+    /** Routes motion into button lock gestures; true when a lock badge owns this pointer. */
+    private boolean trackAutoRepeatPointers(int pointerId, float x, float y) {
+        boolean owned = false;
+        for (ControlElement element : layoutMenus.inputTargets()) {
+            owned |= element.trackAutoRepeatPointer(pointerId, x, y);
+        }
+        return owned;
     }
 
     private void cancelTouchRouting() {
@@ -516,6 +572,7 @@ public class InputControlsView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         snappingSize = Math.max(1, w / 100);
         if (profile != null && profile.isElementsLoaded() && oldw > 0 && w != oldw) {
+            stopAllAutoRepeats();
             cancelTouchRouting();
             if (multiSelecting) clearButtonSelection();
             layoutMenus.popTo(0);
@@ -569,6 +626,9 @@ public class InputControlsView extends View {
         }
 
         if (profile != null && showTouchscreenControls) layoutMenus.draw(canvas);
+        if (profile != null && showTouchscreenControls && !editMode) {
+            for (ControlElement element : layoutMenus.inputTargets()) element.drawAutoRepeatLockBadge(canvas, paint);
+        }
 
         if (editMode && multiSelecting) {
             paint.setColor(0xff50dfdf);
@@ -808,6 +868,11 @@ public class InputControlsView extends View {
     }
 
     public boolean applyButtonProperties(Float scale, Float opacity, ControlElement.Shape shape, Boolean onRelease) {
+        return applyButtonProperties(scale, opacity, shape, onRelease, null, null);
+    }
+
+    public boolean applyButtonProperties(Float scale, Float opacity, ControlElement.Shape shape, Boolean onRelease,
+                                         Boolean autoRepeat, Integer autoRepeatIntervalMs) {
         if (!editMode || !multiSelecting || profile == null || selectedButtons.isEmpty()) return false;
         for (ControlElement button : selectedButtons) {
             if (!profile.getElements().contains(button) || !isInCurrentLayer(button)) return false;
@@ -817,6 +882,10 @@ public class InputControlsView extends View {
             if (opacity != null) button.setButtonOpacity(opacity);
             if (shape != null) button.setShape(shape);
             if (onRelease != null && button.supportsTriggerTiming()) button.setActivateOnRelease(onRelease);
+            if (button.getType() == ControlElement.Type.BUTTON) {
+                if (autoRepeat != null) button.setAutoRepeatEnabled(autoRepeat);
+                if (autoRepeatIntervalMs != null) button.setAutoRepeatIntervalMs(autoRepeatIntervalMs);
+            }
         }
         profile.save();
         invalidate();
@@ -871,6 +940,7 @@ public class InputControlsView extends View {
     }
 
     private void setProfileInternal(ControlsProfile profile, boolean preserveOverlayVisibility) {
+        stopAllAutoRepeats();
         layoutMenus.popTo(0);
         cancelTouchRouting();
 
@@ -936,7 +1006,7 @@ public class InputControlsView extends View {
     }
 
     public void setShowTouchscreenControls(boolean showTouchscreenControls) {
-        if (!showTouchscreenControls && this.showTouchscreenControls) { layoutMenus.popTo(0); cancelTouchRouting(); }
+        if (!showTouchscreenControls && this.showTouchscreenControls) { stopAllAutoRepeats(); layoutMenus.popTo(0); cancelTouchRouting(); }
         this.showTouchscreenControls = showTouchscreenControls;
     }
 
@@ -1010,6 +1080,7 @@ public class InputControlsView extends View {
     }
 
     private void cancelTransientControls() {
+        stopAllAutoRepeats();
         if (profile != null) {
             for (ControlElement element : profile.getElements()) {
                 if (element.hasReleaseGesture() || (element.getType() == ControlElement.Type.MOUSE_WHEEL &&
@@ -1085,6 +1156,7 @@ public class InputControlsView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        stopAllAutoRepeats();
         cancelTouchRouting();
         gyroController.onDetachedFromWindow();
         if (mouseMoveTimer != null)
@@ -1826,7 +1898,7 @@ public class InputControlsView extends View {
                     commitGamepadState();
                 }
                 applyShooterMouseInputMode();
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                controlPressHaptic();
                 invalidate();
                 return true;
             }
@@ -1843,7 +1915,7 @@ public class InputControlsView extends View {
                     || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
             overControl |= element.containsPoint(x, y);
             if (element.handleTouchDown(pointerId, x, y)) {
-                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                controlPressHaptic(element);
                 handled = true;
                 if (allowButtonLookThrough
                         && element.getType() == ControlElement.Type.BUTTON
@@ -2070,7 +2142,7 @@ public class InputControlsView extends View {
                         if (!showTouchscreenControls || !isInCurrentLayer(element) || isStickHiddenByShooterMode(element)
                                 || element.getType() == ControlElement.Type.MODE_SHIFT) continue;
                         if (element.handleTouchDown(pointerId, x, y)) {
-                            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                            controlPressHaptic(element);
                             handled = true;
                             if (event.getToolType(actionIndex) == MotionEvent.TOOL_TYPE_FINGER
                                     && element.getType() == ControlElement.Type.BUTTON
@@ -2106,6 +2178,8 @@ public class InputControlsView extends View {
                         float x = event.getX(i);
                         float y = event.getY(i);
 
+                        // A finger sliding toward a button's lock badge must not also drag the camera or menus.
+                        if (trackAutoRepeatPointers(event.getPointerId(i), x, y)) continue;
                         if (layoutMenus.move(event.getPointerId(i), x, y)) continue;
                         // Shooter mode intercept per pointer
                         if (shooterModeActive || containerShooterModeRuntime) {
@@ -2183,6 +2257,7 @@ public class InputControlsView extends View {
                     } else {
                         // The final UP can carry a newer position than the last MOVE.
                         handleRadialMenuTouchMove(pointerId, event.getX(actionIndex), event.getY(actionIndex));
+                        trackAutoRepeatPointers(pointerId, event.getX(actionIndex), event.getY(actionIndex));
                     }
                     // Shooter mode intercept
                     if (shooterModeActive || containerShooterModeRuntime) {
@@ -2203,8 +2278,10 @@ public class InputControlsView extends View {
                             handled = true;
                         }
                         boolean canceled = (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
-                        pulseZoneTap(zoneTaps.finish(pointerId, event.getX(actionIndex), event.getY(actionIndex),
-                                event.getEventTime(), lookThroughTouchSlop, canceled));
+                        Binding zoneTap = zoneTaps.finish(pointerId, event.getX(actionIndex), event.getY(actionIndex),
+                                event.getEventTime(), lookThroughTouchSlop, canceled);
+                        if (zoneTap != Binding.NONE) performTapHaptic();
+                        pulseZoneTap(zoneTap);
                     }
                     for (ControlElement element : layoutMenus.inputTargets()) {
                         if (element.usesTouchpadSurface()) {

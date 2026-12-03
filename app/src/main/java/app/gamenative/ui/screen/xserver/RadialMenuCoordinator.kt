@@ -111,7 +111,10 @@ class RadialMenuCoordinator(
     // nameplateN cannot be targeted directly. The two enemy targeting modes are fully separate: Click
     // mode only clicks the number's health-bar marker (a miss ends quietly, never pressing Tab), and Tab
     // mode only cycles "target nearest enemy" without scanning or clicking.
-    private val enemySeeker = app.gamenative.actionbar.EnemySeeker(press = { combo -> dispatchBinding(combo) })
+    // Tab presses are short (PRESS_MS) so the next hop can follow as soon as the last one landed.
+    private val enemySeeker = app.gamenative.actionbar.EnemySeeker(press = { combo ->
+        dispatchBinding(combo, app.gamenative.actionbar.EnemySeeker.PRESS_MS)
+    })
     private val enemySeekStep = object : Runnable {
         override fun run() {
             val delay = enemySeeker.step(android.os.SystemClock.uptimeMillis()) ?: return
@@ -475,14 +478,14 @@ class RadialMenuCoordinator(
             ?: context.resources.displayMetrics.heightPixels.toFloat()
         val density = context.resources.displayMetrics.density
         overlayView.prepareGeometry(menu, width, height)
-        // Grid menus, and wheels or quick directions with more than eight cells, share one grid layout.
+        // Grid menus, and wheels with more than eight cells, share one grid layout.
         val grid = if (GridMenuLayout.usesGrid(menu.style, slots.size))
             GridMenuLayout.create(slots.size, density, width, height, menu.sizePercent) else null
         activeGrid = grid
         val center = if (grid != null) {
             val (cx, cy) = grid.centerNear(point.x, point.y, width, height, 8f * density, source == Opener.CONTROL)
             PointF(cx, cy)
-        } else clampCenter(point, menu.style)
+        } else clampCenter(point)
         wheelCenter.set(center)
         overlayView.show(menu, center.x, center.y, grid, slots)
         return true
@@ -525,15 +528,12 @@ class RadialMenuCoordinator(
         val travelX = point.x - touchOrigin.x
         val travelY = point.y - touchOrigin.y
         if (travelX * travelX + travelY * travelY > tapSlop * tapSlop) browsedSelection = true
-        val origin = if (opener == Opener.CONTROL && menu.style == RadialMenu.Style.DIRECTIONAL && activeGrid == null) touchOrigin else wheelCenter
-        val localX = point.x - origin.x
-        val localY = point.y - origin.y
+        val localX = point.x - wheelCenter.x
+        val localY = point.y - wheelCenter.y
         val grid = activeGrid
         val index = if (grid != null) grid.slotAt(localX, localY) else when (menu.style) {
             RadialMenu.Style.GRID -> -1
-            RadialMenu.Style.WHEEL -> wheelSlotIndex(localX, localY, overlayView.deadZone(menu.style),
-                overlayView.radiusPx, overlayView.slots.size)
-            RadialMenu.Style.DIRECTIONAL -> radialSlotIndex(localX, localY, overlayView.deadZone(menu.style),
+            RadialMenu.Style.WHEEL -> wheelSlotIndex(localX, localY, overlayView.deadZone(),
                 overlayView.slots.size)
         }
         val enabled = overlayView.slots.getOrNull(index)?.isEnabled == true
@@ -547,6 +547,8 @@ class RadialMenuCoordinator(
         previewHandler.removeCallbacks(previewSelectedSlot)
         overlayView.slots.getOrNull(previous)?.let { inputControlsView?.hideActionPreview(it) }
         overlayView.setSelectedIndex(index)
+        // A faint detent each time the finger or stick lands on another sector or cell, not when it leaves them all.
+        if (index >= 0) inputControlsView?.performSelectionHaptic()
         if (index >= 0) previewHandler.postDelayed(previewSelectedSlot, ViewConfiguration.getLongPressTimeout().toLong())
     }
 
@@ -578,19 +580,19 @@ class RadialMenuCoordinator(
         )
     }
 
-    private fun clampCenter(point: PointF, style: RadialMenu.Style): PointF {
+    private fun clampCenter(point: PointF): PointF {
         val width = host.width.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.widthPixels.toFloat()
         val height = host.height.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.heightPixels.toFloat()
-        val margin = overlayView.displayRadius(style) + 8f * context.resources.displayMetrics.density
+        val margin = overlayView.displayRadius() + 8f * context.resources.displayMetrics.density
         fun clampAxis(value: Float, size: Float): Float {
             return if (size <= margin * 2f) size * 0.5f else value.coerceIn(margin, size - margin)
         }
         return PointF(clampAxis(point.x, width), clampAxis(point.y, height))
     }
 
-    private fun dispatchBinding(bindingCombo: BindingCombo) {
+    private fun dispatchBinding(bindingCombo: BindingCombo, holdMs: Long = BINDING_PRESS_MS) {
         if (bindingCombo.isEmpty || Binding.OPEN_RADIAL_MENU in bindingCombo.bindings) return
         cancelBindingDispatches()
 
@@ -609,7 +611,7 @@ class RadialMenuCoordinator(
             bindingCombo.bindings.asReversed().forEach { binding ->
                 releaseDispatchedBinding(binding)
             }
-        }, BINDING_PRESS_MS)
+        }, holdMs)
     }
 
     private fun dispatchBindingSequence(bindingCombo: BindingCombo) {

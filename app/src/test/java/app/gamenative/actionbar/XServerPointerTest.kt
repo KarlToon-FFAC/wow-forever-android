@@ -28,7 +28,7 @@ class XServerPointerTest {
         pointer.setX(640); pointer.setY(360)
     }
 
-    private fun device() = XServerPointer(xServer) { win32 }
+    private fun device() = XServerPointer(xServer, win32 = { win32 }, sticks = { null })
 
     @Test fun x11PathWarpsAndClicksThroughTheXServer() {
         every { xServer.isRelativeMouseMovement } returns false
@@ -95,6 +95,28 @@ class XServerPointerTest {
         win32.heldButtons = 0
         win32.connected = false
         assertFalse(device().usable)
-        assertFalse(XServerPointer(xServer) { null }.usable)
+        assertFalse(XServerPointer(xServer, win32 = { null }, sticks = { null }).usable)
+    }
+
+    @Test fun sticksAreHeldThroughTheWinHandlerAndRelativeMovesReportOnlyOnceEchoed() {
+        val holds = mutableListOf<Boolean>()
+        val sticks = object : XServerPointer.Sticks {
+            override fun hold(held: Boolean) { holds += held }
+            override val idleMs = 120L
+        }
+        every { xServer.isRelativeMouseMovement } returns true
+        val device = XServerPointer(xServer, { win32 }, { sticks })
+        device.holdSticks(true); device.holdSticks(false)
+        assertEquals(listOf(true, false), holds)
+        assertEquals(120L, device.stickIdleMs())
+        assertEquals(ActionBarSync.ScreenPoint(640, 360), device.reported())
+        device.moveTo(300, 210)
+        assertEquals("no cursor report yet", null, device.reported())
+        pointer.setX(300); pointer.setY(210)
+        assertEquals(ActionBarSync.ScreenPoint(300, 210), device.reported())
+        // X11 moves are synchronous: the pointer is always the truth.
+        every { xServer.isRelativeMouseMovement } returns false
+        device.moveTo(500, 400)
+        assertEquals(device.position(), device.reported())
     }
 }

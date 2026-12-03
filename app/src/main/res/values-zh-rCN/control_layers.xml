@@ -19,8 +19,9 @@
     <string name="radial_menu_delete_hint">指向此菜单的按钮需要重新选择菜单。</string>
     <string name="radial_menu_style">菜单样式</string>
     <string name="radial_menu_style_wheel">轮盘：滑到带名称的扇区</string>
-    <string name="radial_menu_style_directional">径向快捷菜单：朝对应方向滑动</string>
     <string name="radial_menu_style_grid">网格菜单：滑入矩形槽位松手执行</string>
+    <string name="radial_menu_style_auto_grid_hint">超过 8 个选项时将自动以网格显示</string>
+    <string name="radial_menu_style_auto_grid_hint_nearby">周围单位超过 8 个时将自动以网格显示</string>
     <string name="portrait_launcher_name">魔兽竖屏版</string>
     <string name="wow_button_icon">游戏图标</string>
     <string name="wow_icon_search">搜索技能、物品或职业</string>
@@ -33,6 +34,12 @@
     <string name="game_ime_failed">文字未能送达魔兽窗口，请回到游戏聊天框重试。</string>
     <string name="stick_haptics">移动摇杆方向振动</string>
     <string name="stick_haptics_description">切换方向时轻振，正前方稍强，持续推动时保持安静。</string>
+    <string name="control_click_haptics">控件点击微动</string>
+    <string name="control_click_haptics_description">点击按键、十字键、径向菜单和象限时给出类似输入法打字的清脆微动，拖动摇杆时不会震动。需开启系统“触摸反馈”。</string>
+    <string name="control_click_haptics_strength">微动强度</string>
+    <string name="control_click_haptics_light">轻</string>
+    <string name="control_click_haptics_medium">中</string>
+    <string name="control_click_haptics_strong">强</string>
     <string name="portrait_hide_controls">隐藏按键</string>
     <string name="portrait_show_controls">显示按键</string>
     <string name="mode_shift_behavior">模式键：单击切换</string>

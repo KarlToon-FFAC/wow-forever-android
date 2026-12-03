@@ -68,11 +68,12 @@ class ShooterQuadrantDoubleTapTest {
 
     @Test fun doubleTapRejectsSlowFarDraggedOrCrossQuadrantSecondTaps() {
         val router = router()
-        val slop = android.view.ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat()
-        // Too slow: 301 ms between first lift and second touch.
+        val density = context.resources.displayMetrics.density
+        val slop = QuadrantDoubleTap.SLOP_DP * density
+        // Too slow: just past the up-to-down window.
         router.tap(1, 3, jumpDouble, 0, 50)
         router.tap(2, 3, jumpDouble, 50 + QuadrantDoubleTap.WINDOW_MS + 1, 420)
-        // Too far apart.
+        // Too far apart, even though both are in the same quadrant.
         router.tap(3, 3, jumpDouble, 1_000, 1_050)
         router.tap(4, 3, jumpDouble, 1_150, 1_200, x = 300f + slop + 5f)
         verify(view, never()).pulseZoneTap(any())
@@ -102,7 +103,7 @@ class ShooterQuadrantDoubleTapTest {
         verify(pad, times(1)).sendMouseButton(Pointer.Button.BUTTON_MIDDLE, false)
         clearInvocations(pad)
         router.tap(3, 1, config, 1_000, 1_040, 10f, 10f)
-        router.tap(4, 1, config, 1_100, 1_100 + ShooterQuadrantInput.TAP_TIMEOUT_MS + 1, 10f, 10f)
+        router.tap(4, 1, config, 1_100, 1_100 + QuadrantDoubleTap.TAP_MAX_MS + 1, 10f, 10f)
         verify(pad, never()).sendMouseButton(Pointer.Button.BUTTON_MIDDLE, true)
     }
 
@@ -189,5 +190,103 @@ class ShooterQuadrantDoubleTapTest {
         // The hysteresis filter trims a few pixels, then the 3× quadrant gain applies.
         assertTrue(dx.firstValue > 80f * 2.5f)
         assertEquals(0f, dy.firstValue, 0f)
+    }
+
+    @Test fun doubleTapRejectsASlowPressThatUsedToCountAsATap() {
+        val router = router()
+        // 180 ms is under the old 250 ms single-tap limit but over the 170 ms double-tap limit.
+        val slow = QuadrantDoubleTap.TAP_MAX_MS + 10
+        assertTrue(slow <= ShooterQuadrantInput.TAP_TIMEOUT_MS)
+        router.tap(1, 3, jumpDouble, 0, slow)
+        router.tap(2, 3, jumpDouble, slow + 80, slow + 120)
+        verify(view, never()).pulseZoneTap(any())
+        // The first tap was also too slow: a following pair must start over, not complete it.
+        router.tap(3, 3, jumpSingle, 1_000, 1_000 + slow)
+        verify(view, times(1)).pulseZoneTap(Binding.KEY_SPACE)
+        clearInvocations(view)
+        router.tap(4, 3, jumpDouble, 2_000, 2_000 + QuadrantDoubleTap.TAP_MAX_MS)
+        router.tap(5, 3, jumpDouble, 2_080 + QuadrantDoubleTap.TAP_MAX_MS, 2_120 + QuadrantDoubleTap.TAP_MAX_MS)
+        verify(view, times(1)).pulseZoneTap(Binding.KEY_SPACE)
+    }
+
+    @Test fun doubleTapRejectsATinyDragThatASingleStickTapWouldAllow() {
+        val router = router()
+        val density = context.resources.displayMetrics.density
+        val moveSlop = QuadrantDoubleTap.MOVE_SLOP_DP * density
+        val stickSlop = maxOf(
+            android.view.ViewConfiguration.get(context).scaledTouchSlop * 2f,
+            density * 16f,
+        )
+        assertTrue(moveSlop < stickSlop)
+        val nudge = moveSlop + 1f
+        router.tap(1, 3, jumpDouble, 0, 40)
+        router.down(2, 300f, 300f, 120, 3, jumpDouble, true)
+        router.move(2, 300f + nudge, 300f, 140)
+        router.finish(2, 300f + nudge, 300f, 160, false)
+        verify(view, never()).pulseZoneTap(any())
+        verify(view).startRightJoystickPointer(2, 300f, 300f)
+        // A movement just inside the 8 dp limit still counts, and the pair then fires.
+        clearInvocations(view)
+        router.tap(3, 3, jumpDouble, 1_000, 1_040)
+        router.down(4, 300f, 300f, 1_120, 3, jumpDouble, true)
+        router.move(4, 300f + moveSlop, 300f, 1_140)
+        router.finish(4, 300f + moveSlop, 300f, 1_160, false)
+        verify(view, times(1)).pulseZoneTap(Binding.KEY_SPACE)
+        verify(view, never()).startRightJoystickPointer(any(), any(), any())
+    }
+
+    @Test fun doubleTapRequiresTheSecondTapNearTheFirstNotJustTheSameQuadrant() {
+        val router = router()
+        val density = context.resources.displayMetrics.density
+        val slop = QuadrantDoubleTap.SLOP_DP * density
+        // 50 px used to be well inside Android's ~100 dp double-tap slop.
+        assertTrue(50f > slop)
+        router.tap(1, 3, jumpDouble, 0, 40, x = 300f, y = 300f)
+        router.tap(2, 3, jumpDouble, 140, 180, x = 300f + 50f, y = 300f)
+        verify(view, never()).pulseZoneTap(any())
+        router.tap(3, 3, jumpDouble, 1_000, 1_040, x = 300f, y = 300f)
+        router.tap(4, 3, jumpDouble, 1_140, 1_180, x = 300f + slop, y = 300f)
+        verify(view, times(1)).pulseZoneTap(Binding.KEY_SPACE)
+    }
+
+    @Test fun doubleTapRejectsASecondFingerOrAnInterveningTouch() {
+        val router = router()
+        // Two fingers down at once: neither lift is a tap, and a later solo tap does not complete it.
+        router.down(1, 300f, 300f, 0, 3, jumpDouble, true)
+        router.down(2, 340f, 300f, 20, 3, jumpDouble, true)
+        router.finish(1, 300f, 300f, 60, false)
+        router.finish(2, 340f, 300f, 80, false)
+        router.tap(3, 3, jumpDouble, 160, 200)
+        verify(view, never()).pulseZoneTap(any())
+        // A clean pair afterwards still works.
+        router.tap(4, 3, jumpDouble, 1_000, 1_040)
+        router.tap(5, 3, jumpDouble, 1_140, 1_180)
+        verify(view, times(1)).pulseZoneTap(Binding.KEY_SPACE)
+        clearInvocations(view)
+        // After the first tap, another finger in a different quadrant breaks the pending pair.
+        router.tap(6, 3, jumpDouble, 2_000, 2_040)
+        router.down(7, 20f, 20f, 2_080, 1, ShooterQuadrant.defaults[1], true)
+        router.finish(7, 20f, 20f, 2_120, false)
+        router.tap(8, 3, jumpDouble, 2_160, 2_200)
+        verify(view, never()).pulseZoneTap(any())
+    }
+
+    @Test fun singleTapKeepsTheOldDurationAndStickSlop() {
+        val router = router()
+        val density = context.resources.displayMetrics.density
+        val stickSlop = maxOf(
+            android.view.ViewConfiguration.get(context).scaledTouchSlop * 2f,
+            density * 16f,
+        )
+        // A 200 ms press still fires as a single tap.
+        router.tap(1, 3, jumpSingle, 0, 200)
+        verify(view, times(1)).pulseZoneTap(Binding.KEY_SPACE)
+        clearInvocations(view)
+        // A thumb correction inside the stick slop still counts as a single tap, not a drag.
+        router.down(2, 300f, 300f, 500, 3, jumpSingle, true)
+        router.move(2, 300f + stickSlop, 300f, 540)
+        router.finish(2, 300f + stickSlop, 300f, 580, false)
+        verify(view, times(1)).pulseZoneTap(Binding.KEY_SPACE)
+        verify(view, never()).startRightJoystickPointer(any(), any(), any())
     }
 }

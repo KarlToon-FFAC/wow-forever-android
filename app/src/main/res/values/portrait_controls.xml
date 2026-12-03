@@ -61,7 +61,7 @@
     <string name="canvas_menu_height">Height</string>
     <string name="canvas_opener_size">Opener size</string>
     <string name="quadrant_tap_trigger">Tap trigger</string>
-    <string name="quadrant_tap_trigger_help">Each quadrant binds one tap action: single tap fires instantly on lift; double tap needs two quick taps (within 300 ms) and ignores a lone tap.</string>
+    <string name="quadrant_tap_trigger_help">Each quadrant binds one tap action: single tap fires instantly on lift; double tap needs two quick taps in the same spot (within 200 ms) and ignores a lone tap.</string>
     <string name="quadrant_tap_single">Single tap (instant)</string>
     <string name="quadrant_tap_double">Double tap</string>
     <string name="quadrant_double_tap">Double tap binding</string>
@@ -76,4 +76,11 @@
     <string name="gyro_calibration_failed_motion">Calibration failed: the phone moved. Hold it still and try again.</string>
     <string name="gyro_calibration_failed_sensor">Calibration failed: no sensor data</string>
     <string name="gyro_calibration_reset">Reset calibration</string>
+    <string name="button_auto_repeat">Long-press slide-up lock auto repeat</string>
+    <string name="button_auto_repeat_subtitle">Hold the button, slide onto the lock icon and release to keep firing; tap the button again to stop</string>
+    <string name="button_auto_repeat_interval">Repeat interval</string>
+    <string name="button_auto_repeat_interval_value">%1$.1fs</string>
+    <string name="batch_auto_repeat">Auto repeat (%1$d buttons)</string>
+    <string name="batch_auto_repeat_enable">Allow long-press lock auto repeat</string>
+    <string name="batch_auto_repeat_interval">Repeat interval · %1$.1fs</string>
 </resources>

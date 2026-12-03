@@ -17,8 +17,15 @@ object EnemySync {
      * presented frame instead of every 40 ms, so the press follows the game's hover at once.
      */
     @Volatile var urgent = false
+    /**
+     * A Tab seek is waiting for its press to land: read every presented frame as well. Kept apart
+     * from [urgent] so the click targeter and the seeker never switch each other's reads off.
+     */
+    @Volatile var seeking = false
+    /** Either job wants every presented frame decoded. */
+    val fast: Boolean get() = urgent || seeking
 
-    @JvmStatic fun reset() { snapshot = null }
+    @JvmStatic fun reset() { snapshot = null; seeking = false }
 
     internal fun update(frame: EnemyFrame?, now: Long) {
         if (frame != null) { snapshot = Snapshot(frame, now); sequence++ }

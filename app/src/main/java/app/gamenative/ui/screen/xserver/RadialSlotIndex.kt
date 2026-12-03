@@ -11,8 +11,11 @@ internal fun radialSlotIndex(dx: Float, dy: Float, deadZone: Float, count: Int):
     return (clockwise / sweep).toInt() % count
 }
 
-/** A full wheel accepts only points inside a visible sector, not an unbounded direction. */
-internal fun wheelSlotIndex(dx: Float, dy: Float, deadZone: Float, radius: Float, count: Int): Int {
-    if (!dx.isFinite() || !dy.isFinite() || dx * dx + dy * dy > radius * radius) return -1
+/**
+ * A wheel keeps the angled sector after leaving the centre dead zone, even when the finger
+ * travels past the drawn outer rim. Grid hit testing does not use this.
+ */
+internal fun wheelSlotIndex(dx: Float, dy: Float, deadZone: Float, count: Int): Int {
+    if (!dx.isFinite() || !dy.isFinite()) return -1
     return radialSlotIndex(dx, dy, deadZone, count)
 }
