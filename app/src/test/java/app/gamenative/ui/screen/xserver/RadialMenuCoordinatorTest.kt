@@ -77,62 +77,87 @@ class RadialMenuCoordinatorTest {
         verify(controls).handleInputEvent(Binding.KEY_7, false, 0f)
     }
 
-    @Test
-    fun enemySlotTargetsOnlyALiveFreshNameplate() {
-        fun enemies(exists: Boolean) = app.gamenative.actionbar.EnemyFrame(true, false, listOf(
-            app.gamenative.actionbar.EnemySlot(1, false, false, false, false, 0, 0),
-            // Token 303 is Ctrl+Shift+K in the shared key table.
-            app.gamenative.actionbar.EnemySlot(2, exists, false, false, true, 1, 303),
-        ))
-        fun flick() {
-            assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "enemies"))
-            menu.onRadialMenuTouchMove(3, 500f, 60f)
-            menu.onRadialMenuTouchEnd(3, true)
-            menu.onRadialMenuInputCancelled()
-        }
-        val clock = { android.os.SystemClock.uptimeMillis() }
-        app.gamenative.actionbar.EnemySync.update(enemies(false), clock())
-        flick()
-        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
-        app.gamenative.actionbar.EnemySync.update(enemies(true), clock())
-        flick()
-        verify(controls).handleInputEvent(Binding.KEY_CTRL_L, true, 0f)
-        verify(controls).handleInputEvent(Binding.KEY_SHIFT_L, true, 0f)
-        verify(controls).handleInputEvent(Binding.KEY_K, true, 0f)
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-            .idleFor(app.gamenative.actionbar.EnemySync.STALE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-        flick()
-        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
-        app.gamenative.actionbar.EnemySync.reset()
+    // Token 303 is Ctrl+Shift+K in the shared key table: the player's "target nearest enemy" key here.
+    private fun frameWith(target: Int, alive: Set<Int>, cycleKey: Int = 303) = app.gamenative.actionbar.EnemyFrame(true, target != 0,
+        (1..12).map { app.gamenative.actionbar.EnemySlot(it, it in alive, it == target, false, true, 0, 0) }, cycleKey)
+    private val clock = { android.os.SystemClock.uptimeMillis() }
+    private fun idle(ms: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        .idleFor(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+    private fun publish(target: Int, alive: Set<Int>, cycleKey: Int = 303) =
+        app.gamenative.actionbar.EnemySync.update(frameWith(target, alive, cycleKey), clock())
+    private fun flick(menuId: String, x: Float, y: Float) {
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, menuId))
+        menu.onRadialMenuTouchMove(3, x, y)
+        menu.onRadialMenuTouchEnd(3, true)
     }
 
     @Test
-    fun nearbyEnemiesGridHasOneCellPerLiveUnitAndTargetsTheChosenOne() {
+    fun enemySlotCyclesTargetNearestEnemyUntilItsNumberIsTargeted() {
         val sync = app.gamenative.actionbar.EnemySync
-        fun slot(index: Int, exists: Boolean, key: Int) =
-            app.gamenative.actionbar.EnemySlot(index, exists, false, false, true, 0, if (exists) key else 0)
-        fun pick(x: Float) {
-            assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "near"))
-            menu.onRadialMenuTouchMove(3, x, 416f)
-            menu.onRadialMenuTouchEnd(3, true)
-            menu.onRadialMenuInputCancelled()
-        }
-        // Nobody around: the menu still opens with an inert cell and sends nothing.
         sync.reset()
-        pick(500f)
+        publish(0, setOf(1, 2))
+        flick("enemies", 500f, 60f)           // fixed slot bound to enemy #2
+        // Release presses the player's cycle key (never a key of a nameplate of its own).
+        verify(controls).handleInputEvent(Binding.KEY_CTRL_L, true, 0f)
+        verify(controls).handleInputEvent(Binding.KEY_SHIFT_L, true, 0f)
+        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
+        idle(150); publish(1, setOf(1, 2)); idle(200)   // landed on #1: press again
+        verify(controls, org.mockito.kotlin.times(2)).handleInputEvent(Binding.KEY_K, true, 0f)
+        idle(150); publish(2, setOf(1, 2)); idle(400)   // #2 is the target: stop
+        verify(controls, org.mockito.kotlin.times(2)).handleInputEvent(Binding.KEY_K, true, 0f)
+        sync.reset()
+    }
+
+    @Test
+    fun enemySlotDoesNothingForAMissingStaleOrAlreadyTargetedEnemy() {
+        val sync = app.gamenative.actionbar.EnemySync
+        sync.reset()
+        publish(0, setOf(1))                   // #2 is not around
+        flick("enemies", 500f, 60f); idle(500)
+        publish(2, setOf(1, 2))                // #2 already is the target
+        flick("enemies", 500f, 60f); idle(500)
+        publish(0, setOf(1, 2), cycleKey = 0)  // addon without a cycle key
+        flick("enemies", 500f, 60f); idle(500)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        publish(0, setOf(1, 2))
+        idle(sync.STALE_MS + 50)               // frame went stale: no blind press
+        flick("enemies", 500f, 60f); idle(100)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        sync.reset()
+    }
+
+    @Test
+    fun nearbyEnemiesGridHasOneCellPerLiveUnitAndSeeksTheChosenOne() {
+        val sync = app.gamenative.actionbar.EnemySync
+        sync.reset()
+        // Nobody around: the menu still opens with an inert cell and sends nothing.
+        flick("near", 500f, 416f); idle(300)
         verify(controls, never()).handleInputEvent(Binding.KEY_9, true, 0f)
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
-        // #2 (Ctrl+Shift+K, token 303) and #5 (plain A, token 1) are visible: two cells, in number order.
-        sync.update(app.gamenative.actionbar.EnemyFrame(true, false, (1..12).map {
-            slot(it, it == 2 || it == 5, if (it == 2) 303 else 1)
-        }), android.os.SystemClock.uptimeMillis())
+        // #2 and #5 are visible: two cells, in number order. Choosing the right-hand cell seeks #5.
+        publish(0, setOf(2, 5))
         assertEquals(listOf(2, 5), radialSelectionSlots(profile.getRadialMenu("near")!!, sync.nearby()).map { it.enemyIndex })
-        pick(540f)
-        verify(controls).handleInputEvent(Binding.KEY_A, true, 0f)
-        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
-        pick(460f)
-        verify(controls).handleInputEvent(Binding.KEY_K, true, 0f)
+        flick("near", 540f, 416f)
+        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
+        idle(150); publish(2, setOf(2, 5)); idle(200)
+        verify(controls, org.mockito.kotlin.times(2)).handleInputEvent(Binding.KEY_K, true, 0f)
+        idle(150); publish(5, setOf(2, 5)); idle(400)
+        verify(controls, org.mockito.kotlin.times(2)).handleInputEvent(Binding.KEY_K, true, 0f)
         verify(controls, never()).handleInputEvent(Binding.KEY_9, true, 0f)
+        sync.reset()
+    }
+
+    @Test
+    fun openingAnotherMenuCancelsAPendingEnemySeek() {
+        val sync = app.gamenative.actionbar.EnemySync
+        sync.reset()
+        publish(0, setOf(1, 2))
+        flick("enemies", 500f, 60f)
+        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
+        assertTrue(menu.onRadialMenuTouchStart(4, 500f, 450f, "mounts"))
+        publish(1, setOf(1, 2)); idle(600)
+        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
+        menu.onRadialMenuInputCancelled()
         sync.reset()
     }
 
@@ -145,7 +170,7 @@ class RadialMenuCoordinatorTest {
         assertEquals(NO_NEARBY_ENEMIES, empty.single().displayLabel)
         val fixed = profile.getRadialMenu("grid")!!
         assertEquals(fixed.selectionSlots, radialSelectionSlots(fixed, listOf(
-            app.gamenative.actionbar.EnemySlot(1, true, false, false, false, 0, 1))))
+            app.gamenative.actionbar.EnemySlot(1, true, false, false, false, 0, 0))))
     }
 
     @Test

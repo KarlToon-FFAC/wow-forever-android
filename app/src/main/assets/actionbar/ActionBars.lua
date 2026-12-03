@@ -85,21 +85,13 @@ local function previewButton(id)
     previewButtons[id] = name
     return name
 end
--- One fixed secure targeting button per nameplate token, created and bound out of combat.
--- The secure "target" action calls TargetUnit directly, without the macro parser or
--- macrotext restrictions. Android only presses a key while its compact number maps onto a
--- live non-friendly unit in a fresh frame, so a vanished unit is never targeted on purpose.
-local npButtons, npTokens = {}, {}
-local function npButton(u)
-    if npButtons[u] then return npButtons[u] end
-    local name = "WFP_NP"..u
-    local button = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
-    button:RegisterForClicks("AnyUp", "AnyDown")
-    button:SetAttribute("type", "target")
-    button:SetAttribute("unit", "nameplate"..u)
-    npButtons[u] = name
-    return name
-end
+-- nameplateN unit tokens cannot be targeted by addon code: /target nameplateN, [@nameplateN]
+-- and a secure "target" button with unit="nameplateN" are all ignored by the client (verified
+-- on Forever 1.60.1 by other addons, and documented on Warcraft Wiki's UnitToken page). The
+-- phone therefore selects a numbered enemy by pressing the player's own "target nearest enemy"
+-- binding (Tab) and watching which number carries the target flag, repeating until it matches.
+local CYCLE_COMMAND = "TARGETNEARESTENEMY"
+local cycleToken = nil
 local bindingDirty, applying = true, false
 local function bind()
     if #slots == 0 and enemyCount == 0 then bindingDirty=false; return end
@@ -108,21 +100,25 @@ local function bind()
     ClearOverrideBindings(owner)
     tokens = {}
     local cursor = 1
-    for _, id in ipairs(slots) do
-        local cmd = command(id)
+    -- The player's own key wins; otherwise the next free spare chord is bound to the command.
+    local function commandToken(cmd)
         local key1,key2=GetBindingKey(cmd)
-        tokens[id]=existing(cmd,key1) or existing(cmd,key2)
-        while not tokens[id] and cursor <= #spare do
+        local found=existing(cmd,key1) or existing(cmd,key2)
+        while not found and cursor <= #spare do
             local token = spare[cursor]
             cursor = cursor+1
             local key = keys[token]
             local current = GetBindingAction(key, true)
             if not current or current == "" or current == cmd then
                 if current ~= cmd then SetOverrideBinding(owner, false, key, cmd) end
-                if GetBindingAction(key, true) == cmd then tokens[id] = token; break end
+                if GetBindingAction(key, true) == cmd then found = token; break end
             end
         end
+        return found
     end
+    -- Enemy selection depends on the cycle key, so it is bound before any action.
+    cycleToken = enemyCount > 0 and commandToken(CYCLE_COMMAND) or nil
+    for _, id in ipairs(slots) do tokens[id] = commandToken(command(id)) end
     -- Walk unused two-modifier chords after reserving every normal action.
     -- Exclude navigation/system keys such as Alt+Ctrl+Delete.
     local candidates = {}
@@ -153,9 +149,6 @@ local function bind()
             end
         end
     end
-    -- Targeting keys outrank tooltip previews when a full layout exhausts the chords.
-    npTokens = {}
-    for u=1,enemyUnits do npTokens[u] = bindClick(npButton(u)) end
     hideToken, previewTokens = nil, {}
     if #slots > 0 then hideToken = bindClick(previewButton(0)) end
     if hideToken then
@@ -581,24 +574,26 @@ local function updateUnit(u)
     enemies[k] = state
     if mount(k, unit) then style(badges[k], state) else unmount(k) end
 end
--- Enemy trailer: magic, version, flags (1 combat, 2 has target), count, then per
--- number its value, state bits (1 exists, 2 target, 4 tap denied, 8 in combat,
--- 16*classification) and the key token of the nameplate button it currently maps to.
+-- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token), count,
+-- then per number its value, state bits (1 exists, 2 target, 4 tap denied, 8 in combat,
+-- 16*classification) and a reserved zero.
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
     local flags=0
     if InCombatLockdown() or readable(UnitAffectingCombat, "player") then flags=1 end
     if readable(UnitExists, "target") then flags=flags+2 end
-    emit(0xE4A); emit(1); emit(flags); emit(enemyCount)
+    -- Version 2: the flags word also carries the key token of "target nearest enemy" above bit 1.
+    flags=flags+4*(cycleToken or 0)
+    emit(0xE4A); emit(2); emit(flags); emit(enemyCount)
     for k=1,enemyCount do
         local state, u = enemies[k], unitOf[k]
-        local bits, key = 0, 0
+        local bits = 0
         if state and u then
             bits=1+(state.target and 2 or 0)+(state.tap and 4 or 0)+(state.combat and 8 or 0)+state.class*16
-            key=npTokens[u] or 0
         end
-        emit(k); emit(bits); emit(key)
+        -- The third word is reserved (always 0): numbers no longer map to keys of their own.
+        emit(k); emit(bits); emit(0)
     end
     put(pos,sum)
 end

@@ -105,6 +105,25 @@ class RadialMenuCoordinator(
     private val wheelCenter = PointF()
     private val activeDispatchedBindings = mutableListOf<Binding>()
     private var bindingDispatchGeneration = 0
+    // nameplateN cannot be targeted directly, so an enemy number is reached by cycling "target nearest enemy".
+    private val enemySeeker = app.gamenative.actionbar.EnemySeeker(press = { combo -> dispatchBinding(combo) })
+    private val enemySeekStep = object : Runnable {
+        override fun run() {
+            val delay = enemySeeker.step(android.os.SystemClock.uptimeMillis()) ?: return
+            previewHandler.postDelayed(this, delay)
+        }
+    }
+
+    private fun startEnemySeek(index: Int) {
+        cancelEnemySeek()
+        enemySeeker.start(index, android.os.SystemClock.uptimeMillis())
+        enemySeekStep.run()
+    }
+
+    private fun cancelEnemySeek() {
+        previewHandler.removeCallbacks(enemySeekStep)
+        enemySeeker.cancel()
+    }
 
     init {
         host.addView(
@@ -117,6 +136,7 @@ class RadialMenuCoordinator(
     }
 
     fun detach() {
+        cancelEnemySeek()
         onRadialMenuInputCancelled()
         inputControlsView?.setRadialMenuListener(null)
         touchpadView?.setOpenRadialMenuCallback(null)
@@ -392,6 +412,7 @@ class RadialMenuCoordinator(
 
     private fun openAt(point: PointF, menu: RadialMenu, source: Opener): Boolean {
         if (openMenu != null || (!menu.isNearbyEnemies && menu.enabledSlots.isEmpty())) return false
+        cancelEnemySeek()
         // A nearby-enemies menu takes one cell per unit visible right now; the layout then stays
         // fixed while the finger is down, and release re-checks that the unit is still there.
         val slots = radialSelectionSlots(menu, app.gamenative.actionbar.EnemySync.nearby())
@@ -429,11 +450,13 @@ class RadialMenuCoordinator(
         activeGrid = null
         opener = null
         activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
-        if (commit && slot != null) dispatchBinding(when {
-            slot.enemyIndex > 0 -> app.gamenative.actionbar.EnemySync.binding(slot.enemyIndex)
-            slot.actionBarSlot > 0 -> app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot)
-            else -> slot.bindingCombo
-        })
+        if (commit && slot != null) {
+            if (slot.enemyIndex > 0) startEnemySeek(slot.enemyIndex)
+            else dispatchBinding(
+                if (slot.actionBarSlot > 0) app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot)
+                else slot.bindingCombo,
+            )
+        }
     }
 
     private fun updateSelection(point: PointF) {
