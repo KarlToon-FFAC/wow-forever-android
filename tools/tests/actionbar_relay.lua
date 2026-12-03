@@ -1,5 +1,5 @@
 -- Run with Lua 5.1+ from the project root. Drive the real addon with WoW API fixtures.
--- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars.
+-- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars, targetonly, party.
 local hooks, cells, events, aliases = {}, {}, {}, {}
 local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
@@ -141,13 +141,16 @@ local mode = arg and arg[2]
 local stanceMode = mode=="stance"
 local enemyFull = mode=="enemyfull"
 local guidMode = mode=="enemyguid"
-local enemyMode = mode=="enemy" or guidMode
+local targetOnly = mode=="targetonly"
+local enemyMode = mode=="enemy" or guidMode or targetOnly
 local barsMode = mode=="bars"
+local partyMode = mode=="party"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
 if enemyMode then selected={1} end
 if enemyFull then selected={}; for id=1,106 do selected[#selected+1]=id end end
 if barsMode then selected={1,2,3,97} end
+if partyMode then selected={1} end
 local surnameMode = mode=="surnames"
 local emptyRealm = mode=="emptyrealm"
 local characterMode = surnameMode or emptyRealm or mode=="character"
@@ -194,20 +197,59 @@ if enemyMode then
     function UnitExists(u) if u=="target" then return target~=nil end return unitField(u,"exists") or false end
     function UnitCanAttack(_,u) return unitField(u,"hostile") or false end
     function UnitIsDead(u) return unitField(u,"dead") or false end
-    function UnitIsUnit(a,b) return b=="target" and a==target end
+    function UnitIsUnit(a,b)
+        if a=="target" and b=="player" then return target=="player" end
+        return b=="target" and a==target
+    end
     function UnitClassification(u) return unitField(u,"class") or "normal" end
     function UnitGUID(u) return units[u] and units[u].guid end
     function UnitIsTapDenied(u) return unitField(u,"tap") or false end
     function UnitAffectingCombat(u) if u=="player" then return combat end return unitField(u,"combat") or false end
     function UnitReaction(u) return unitField(u,"reaction") end
     function UnitIsFriend(_,u) return unitField(u,"friend") end
-    C_NamePlate={GetNamePlateForUnit=function(u) return platesByUnit[u] end}
+    C_NamePlate={GetNamePlateForUnit=function(u)
+        if u=="target" then return target and platesByUnit[target] end
+        return platesByUnit[u]
+    end}
 end
 if enemyMode then busy["TAB"]="TARGETNEARESTENEMY" end
 local enemyConfig = enemyMode and {count=4, dirs={[1]=0,[2]=90,[3]=180,[4]=270}} or nil
 if enemyFull then enemyConfig = {count=12, nearby=true, dirs={}} end
+-- Only the "click the current target's nameplate" button is bound: no enemy numbers anywhere.
+if targetOnly then enemyConfig = {count=0, target=true, dirs={}} end
+
+-- Party fixtures: roster[e] describes player (0) and party1..4. secretFields lists what the client
+-- hides in combat, curve says whether UnitHealthPercent has a ScaleTo100 curve to use.
+local roster, secretFields, percentOnly = {}, {}, nil
+if partyMode then
+    local baseBindingKey = GetBindingKey
+    busy["F1"]="TARGETPARTYMEMBER1"
+    function GetBindingKey(cmd) if cmd=="TARGETPARTYMEMBER1" then return "F1" end return baseBindingKey(cmd) end
+    local function member(unit) return roster[unit=="player" and 0 or tonumber(unit:match("^party(%d)$"))] end
+    local function field(unit, name, value)
+        if secretFields[name] then return hidden(value) end
+        return value
+    end
+    function UnitExists(u) local m=member(u); return m ~= nil and not m.gone end
+    function GetUnitName(u) local m=member(u); return m and field(u,"name",m.name) end
+    function UnitName(u) local m=member(u); return m and field(u,"name",m.name) end
+    function UnitClass(u) local m=member(u); if m then return "x", field(u,"class",m.class) end end
+    function UnitIsDeadOrGhost(u) local m=member(u); return m and m.dead or false end
+    function UnitIsConnected(u) local m=member(u); return not (m and m.offline) end
+    function UnitHealth(u) local m=member(u); return m and field(u,"health",m.hp) end
+    function UnitHealthMax(u) local m=member(u); return m and field(u,"health",m.max or 100) end
+    function UnitHealthPercent(u, predicted, curve)
+        local m=member(u); if not m then return end
+        if secretFields.percent then return hidden(50) end
+        local max = m.max or 100
+        if max == 0 then return 0 end
+        if curve then return m.hp / max * 100 end
+        return m.hp / max
+    end
+    CurveConstants = {ScaleTo100={}}
+end
 loading=true
-local addonNs = {slots=selected, enemy=enemyConfig}
+local addonNs = {slots=selected, enemy=enemyConfig, party=partyMode or nil}
 assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars', addonNs)
 loading=false
 local function step() hooks.OnUpdate(nil,.11) end
@@ -228,7 +270,9 @@ local function layout(n)
     local barStart = enemyStart + 41
     local barEnd = barStart + 3 + n
     local stripRow = math.floor(barEnd/64) + 1
-    return {enemyStart=enemyStart, barStart=barStart, barEnd=barEnd, stripRow=stripRow, dialRow=stripRow + math.ceil(n/4)}
+    local dialRow = stripRow + math.ceil(n/4)
+    return {enemyStart=enemyStart, barStart=barStart, barEnd=barEnd, stripRow=stripRow, dialRow=dialRow,
+        partyStart=(n > 0 and dialRow + math.ceil(n/16)*8 or math.ceil(barStart/64))*64}
 end
 local L = layout(#selected)
 local function cell(i) return cells[i+1] end
@@ -258,6 +302,89 @@ local function barsValid()
         cell(L.barEnd)==checksum(L.barStart, L.barEnd-1)
 end
 local function near(a, b) return a and math.abs(a-b) < 1e-6 end
+if partyMode then
+    local P = L.partyStart
+    local ENTRY = 4 + 48
+    local function entry(e)
+        local base = P + 4 + e*ENTRY
+        local size, bytes = cell(base+2), {}
+        for i=1,size do bytes[i]=string.char(cell(base+4+i-1)) end
+        return {bits=cell(base), key=cell(base+1), size=size, hp=cell(base+3), name=table.concat(bytes), base=base}
+    end
+    local function validTrailer()
+        assert(cell(P)==0xA47 and cell(P+1)==1 and cell(P+2)==5 and cell(P+3)==0, "party header")
+        local sum = 0
+        for i=P,P+3 do sum=(sum*31+cell(i))%4093 end
+        for e=0,4 do
+            local en = entry(e)
+            for i=en.base,en.base+3 do sum=(sum*31+cell(i))%4093 end
+            for i=1,en.size do sum=(sum*31+cell(en.base+3+i))%4093 end
+            for i=en.size+1,48 do assert(cell(en.base+3+i)==0, "name padding is zero") end
+        end
+        assert(sum==cell(P+4+5*ENTRY), "party checksum")
+    end
+    local function refresh() now=now+1; step() end
+    -- The trailer starts on its own pixel row, after the last progress dial.
+    assert(P % 64 == 0 and P >= L.barEnd, P)
+    -- Solo: only the player exists, as a Paladin at 80% health; party1..4 are empty entries.
+    roster[0]={name="鬼头大王", class="PALADIN", hp=80}
+    step()
+    validTrailer()
+    local me = entry(0)
+    assert(me.bits==1+2*2 and me.hp==80 and me.name=="鬼头大王" and me.key>0, me.bits)
+    for e=1,4 do local en=entry(e); assert(en.bits==0 and en.size==0 and en.hp==101 and en.name=="", e) end
+    -- Key tokens: the player's own F1 for party1, spare chords for the rest; all distinct.
+    assert(aliases["F1"]==nil and busy["F1"]=="TARGETPARTYMEMBER1")
+    local seen = {}
+    for e=0,4 do local k=entry(e).key; assert(k>0 and not seen[k], e); seen[k]=true end
+    local spareFor = {}
+    for key,cmd in pairs(aliases) do spareFor[cmd]=key end
+    assert(spareFor.TARGETSELF and spareFor.TARGETPARTYMEMBER2 and spareFor.TARGETPARTYMEMBER4 and not spareFor.TARGETPARTYMEMBER1)
+    -- A group: Chinese names are clipped to whole characters within 48 bytes, dead and offline flags.
+    local long = ("长"):rep(20)
+    roster[1]={name="Aelin", class="WARRIOR", hp=50}
+    roster[2]={name=long, class="PRIEST", hp=100}
+    roster[3]={name="Mira", class="MAGE", hp=40, dead=true}
+    roster[4]={name="Zed", class="DEMONHUNTER", hp=90, offline=true}
+    event("GROUP_ROSTER_UPDATE"); step()
+    validTrailer()
+    assert(entry(1).bits==1+1*2 and entry(1).hp==50 and entry(1).name=="Aelin")
+    assert(entry(2).bits==1+5*2 and entry(2).size==48 and entry(2).name==("长"):rep(16) and entry(2).hp==100)
+    assert(entry(3).bits==1+8*2+32 and entry(3).hp==0, "a dead member is at 0%")
+    assert(entry(4).bits==1+12*2+64 and entry(4).hp==90)
+    -- An unknown class is sent as zero, never as a stale value.
+    roster[4].class="BARD"; refresh()
+    assert(entry(4).bits==1+0*2+64)
+    roster[4].class="EVOKER"; refresh(); assert(entry(4).bits==1+13*2+64)
+    if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file, P+5+5*ENTRY); file:close() end
+    -- Combat: names, classes and raw health turn secret. The percent API (with a curve) still answers,
+    -- and anything unreadable keeps the last readable value instead of poisoning the frame.
+    combat=true
+    secretFields={name=true, class=true, health=true}
+    roster[1].hp, roster[1].max = 33, 100
+    refresh(); validTrailer()
+    assert(entry(1).hp==33 and entry(1).name=="Aelin" and entry(1).bits==1+1*2, "secret name/class keep the last readable")
+    -- Without a curve the client answers with a 0..1 fraction.
+    CurveConstants=nil; roster[1].hp=.5; roster[1].max=1; refresh(); assert(entry(1).hp==50)
+    -- Zero maximum health is not divided: the percent API is used instead.
+    secretFields={}; roster[1].hp, roster[1].max = 0, 0; refresh(); assert(entry(1).hp==0, "zero max falls back to the percent API")
+    -- A secret percent as well: the previous reading stays.
+    CurveConstants={ScaleTo100={}}
+    secretFields={health=true, percent=true}; roster[1].hp, roster[1].max = 10, 100; refresh()
+    assert(entry(1).hp~=10 and entry(1).hp~=101, "an unreadable percent never replaces the last reading")
+    secretFields={}; combat=false
+    roster[2].hp, roster[2].max = 30, 60; refresh(); assert(entry(2).hp==50, "health is relative to max health")
+    -- Members who leave clear their whole entry, including stale name bytes.
+    roster[2].gone=true; roster[3].gone=true; event("GROUP_ROSTER_UPDATE"); step()
+    validTrailer()
+    for _,e in ipairs({2,3}) do local en=entry(e); assert(en.bits==0 and en.size==0 and en.hp==101, e) end
+    assert(entry(2).name=="" and entry(3).name=="" and entry(1).name=="Aelin" and entry(4).name=="Zed")
+    -- A member without a name API result still shows as present, with no name bytes.
+    roster[1].name=""; roster[1].class="HUNTER"; refresh()
+    assert(entry(1).bits==1+3*2 and entry(1).name=="Aelin", "empty names never overwrite a readable one")
+    print("Party relay passed for solo and group rosters, clipped UTF-8 names, class IDs, dead/offline flags, key tokens, health percent via raw values, curve and fraction, secret fallbacks and departures.")
+    return
+end
 if surnameMode then
     local function login(expected)
         event("PLAYER_ENTERING_WORLD")
@@ -319,6 +446,14 @@ if enemyMode then
             if holder.kids then for kid in pairs(holder.kids) do if kid.cells and kid.shown then return kid end end end
         end
     end
+    local function markersOn(p)
+        local n = 0
+        for _, holder in ipairs({p, addonNs.findHealthBar(p)}) do
+            if holder.kids then for kid in pairs(holder.kids) do if kid.cells and kid.shown then n = n + 1 end end end
+            if holder == addonNs.findHealthBar(p) then break end
+        end
+        return n
+    end
     -- Independent copy of the marker code shared with EnemyMarker.kt.
     local function expectedMarker(k)
         local pal={{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
@@ -366,6 +501,27 @@ if enemyMode then
             out[k]={bits=cell(base+1)}
         end
         return out
+    end
+    if targetOnly then
+        step(); assert(events.NAME_PLATE_UNIT_ADDED and events.PLAYER_TARGET_CHANGED)
+        -- Hostile plates are still numbered and marked for the relay, but no badge is shown.
+        local hp=plate(30); units.nameplate5={exists=true, hostile=true}; platesByUnit.nameplate5=hp
+        event("NAME_PLATE_UNIT_ADDED","nameplate5"); step()
+        assert(not badgeOn(hp), "no numbered badge without enemy numbers in any layout")
+        checkMarker(markerOn(hp), 1, hp)
+        local wire=enemyWords(); assert(wire[1].bits%2==1 and wire.flags<2)
+        -- The hostile target is found through its relayed number: no target marker on top.
+        target="nameplate5"; event("PLAYER_TARGET_CHANGED"); step()
+        wire=enemyWords(); assert(wire.flags>=2 and math.floor(wire[1].bits/2)%2==1)
+        assert(markersOn(hp)==1)
+        -- A friendly NPC target has no number: its plate gets the target marker 13.
+        local fp=plate(40); units.nameplate6={exists=true, hostile=false, reaction=5, friend=true}; platesByUnit.nameplate6=fp
+        event("NAME_PLATE_UNIT_ADDED","nameplate6")
+        target="nameplate6"; event("PLAYER_TARGET_CHANGED"); step()
+        assert(not badgeOn(fp)); checkMarker(markerOn(fp), 13, fp)
+        wire=enemyWords(); assert(wire.flags>=2 and math.floor(wire[1].bits/2)%2==0)
+        print("Target-only relay passed: plates marked without badges, numbered and friendly targets both locatable.")
+        return
     end
     if guidMode then
         step()
@@ -587,6 +743,30 @@ if enemyMode then
     -- Removing the plate hides its marker with the badge.
     event("NAME_PLATE_UNIT_REMOVED", "nameplate8")
     assert(not badgeOn(pp) and not markerOn(pp))
+    -- The current target's plate without a number (a friendly NPC here) carries marker 13 on its bar.
+    local fp=plate(60); local friendBar=frame("Frame"); friendBar.level=58; fp.UnitFrame={healthBar=friendBar}
+    units.nameplate20={exists=true, hostile=false, reaction=5, friend=true}; platesByUnit.nameplate20=fp
+    event("NAME_PLATE_UNIT_ADDED","nameplate20")
+    assert(not badgeOn(fp) and not markerOn(fp), "friendly plates get no number")
+    target="nameplate20"; event("PLAYER_TARGET_CHANGED"); step()
+    checkMarker(markerOn(fp), 13, friendBar)
+    assert(markerOn(fp).parent==friendBar and markerOn(fp).level==60+10)
+    local wire13=enemyWords(); assert(wire13.flags>=2)
+    for k=1,12 do assert(math.floor(wire13[k].bits/2)%2==0, "no numbered target") end
+    -- A numbered target needs no second marker: its number is relayed as the target.
+    target="nameplate7"; event("PLAYER_TARGET_CHANGED"); step()
+    assert(not markerOn(fp) and markersOn(bp)==1)
+    wire13=enemyWords(); assert(math.floor(wire13[1].bits/2)%2==1)
+    -- Back on the NPC, then its plate goes away: the marker goes at once, the client still answers for it.
+    target="nameplate20"; event("PLAYER_TARGET_CHANGED"); step(); assert(markerOn(fp))
+    event("NAME_PLATE_UNIT_REMOVED","nameplate20"); assert(not markerOn(fp))
+    units.nameplate20=nil; platesByUnit.nameplate20=nil; hooks.OnUpdate(nil,.26); assert(not markerOn(fp))
+    -- Targeting yourself never marks the personal resource plate; no target, no marker.
+    local self=plate(70); platesByUnit.player=self
+    target="player"; event("PLAYER_TARGET_CHANGED"); step(); assert(not markerOn(self))
+    target=nil; event("PLAYER_TARGET_CHANGED"); step()
+    for _,fr in ipairs(frames) do if fr.cells and fr.shown then assert(fr.parent~=fp and fr.parent~=self) end end
+    print("Target nameplate marker passed for unnumbered (friendly) targets, numbered targets, plate removal, self-target and no target.")
     print("Enemy badge and marker passed for left-of-bar anchoring on Blizzard and lazily created Plater bars, deterministic 1..12 marker codes and mouse-transparent frames.")
     print("Enemy nameplate relay passed for the relayed target-nearest-enemy key, sticky compact numbers across high and neutral tokens, target highlight, removal, reuse delay and wire encoding.")
     return

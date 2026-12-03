@@ -2052,7 +2052,27 @@ private fun SharedMechanicsQuickMenuTab(modifier: Modifier = Modifier) {
                 app.gamenative.actionbar.EnemyTargeting.setMode(context, modes[index])
             },
         )
+        NameplateClickButtonRow()
     }
+}
+
+/** Left or right click for the nameplate selection buttons (radial enemy numbers, nearby-enemy menus). */
+@Composable
+private fun NameplateClickButtonRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var button by remember { mutableStateOf(app.gamenative.actionbar.EnemyTargeting.clickButton(context)) }
+    val buttons = app.gamenative.actionbar.NameplateClickButton.entries
+    QuickMenuDropdownRow(
+        title = stringResource(R.string.enemy_click_button_title),
+        subtitle = stringResource(R.string.enemy_click_button_description),
+        options = listOf(stringResource(R.string.enemy_click_button_left), stringResource(R.string.enemy_click_button_right)),
+        selectedIndex = buttons.indexOf(button),
+        accentColor = PluviaTheme.colors.accentPurple,
+        onSelected = { index ->
+            button = buttons[index]
+            app.gamenative.actionbar.EnemyTargeting.setClickButton(context, buttons[index])
+        },
+    )
 }
 
 /**

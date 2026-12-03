@@ -67,26 +67,63 @@ object ActionBarAddon {
         }
         return into
     }
-    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>): String = buildString {
+    /** True when a radial slot is bound to a party member, or a whole menu is bound to the party roster. */
+    internal fun collectParty(profile: JSONObject): Boolean {
+        val menus = profile.optJSONArray("radialMenus") ?: return false
+        for (i in 0 until menus.length()) {
+            val menu = menus.optJSONObject(i) ?: continue
+            if (menu.optBoolean("nearbyParty") && !menu.optBoolean("nearbyEnemies")) return true
+            val items = menu.optJSONArray("slots") ?: continue
+            for (k in 0 until items.length()) {
+                if (items.optJSONObject(k)?.optInt("partyIndex", 0) in 1..RadialMenu.MAX_PARTY_INDEX) return true
+            }
+        }
+        return false
+    }
+    /**
+     * True when any button, radial slot or controller binding of [profileText] (a saved .icp) uses the
+     * "点击当前目标姓名板" action. Bindings are stored by enum name wherever they appear.
+     */
+    internal fun usesTargetNameplateClick(profileText: String): Boolean =
+        profileText.contains(com.winlator.inputcontrols.Binding.CLICK_TARGET_NAMEPLATE_LEFT.name) ||
+            profileText.contains(com.winlator.inputcontrols.Binding.CLICK_TARGET_NAMEPLATE_RIGHT.name)
+
+    /**
+     * [targetPlate] asks the addon for the current target's plate marker. Without enemy numbers it only
+     * marks plates (the numbered badges stay hidden), so clicking the target works on its own.
+     */
+    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>, targetPlate: Boolean = false, party: Boolean = false): String = buildString {
         append("local _, ns = ...\nns.slots = {${slots.joinToString(",")}}\n")
-        val count = enemies.keys.maxOrNull() ?: return@buildString
+        if (party) append("ns.party = true\n")
+        val target = if (targetPlate) ", target=true" else ""
+        val count = enemies.keys.maxOrNull()
+        if (count == null) {
+            if (targetPlate) append("ns.enemy = {count=0$target, dirs={}}\n")
+            return@buildString
+        }
         val dirs = enemies.entries.filter { it.value != null }.joinToString(",") { "[${it.key}]=${it.value}" }
-        append("ns.enemy = {count=$count, dirs={$dirs}}\n")
+        append("ns.enemy = {count=$count$target, dirs={$dirs}}\n")
     }
     private fun update(context: Context, dir: File) {
         val slots = sortedSetOf<Int>()
         val enemies = sortedMapOf<Int, Int?>()
+        var targetPlate = false
+        var party = false
         InputControlsManager.getProfilesDir(context).listFiles { f -> f.name.endsWith(".icp") }?.forEach { f ->
             runCatching {
-                val profile = JSONObject(AtomicFile(f).openRead().bufferedReader().use { it.readText() })
+                val text = AtomicFile(f).openRead().bufferedReader().use { it.readText() }
+                val profile = JSONObject(text)
                 slots.addAll(collect(profile))
                 collectEnemies(profile, enemies)
+                if (usesTargetNameplateClick(text)) targetPlate = true
+                if (collectParty(profile)) party = true
             }.onFailure { Log.w("ActionBars", "Cannot read ${f.name}", it) }
         }
         ActionBarSync.hasActionSlots = slots.isNotEmpty()
-        EnemySync.enabled = enemies.isNotEmpty()
+        EnemySync.enabled = enemies.isNotEmpty() || targetPlate
+        PartySync.enabled = party
         ActionBarSync.enabled = true
-        write(dir, "Slots.lua", slotsLua(slots, enemies).toByteArray())
+        write(dir, "Slots.lua", slotsLua(slots, enemies, targetPlate, party).toByteArray())
     }
     private fun write(dir: File, name: String, bytes: ByteArray) {
         val f = AtomicFile(File(dir, name))

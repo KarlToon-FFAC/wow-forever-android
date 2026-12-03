@@ -32,6 +32,7 @@ object ActionBarSync {
         snapshot = null; nextRead.fill(0); nextIdentityRead = 0; currentCharacter.value = null; state.value = CharacterRelayState.WAITING
         trackers.forEach { it.clear() }
         EnemySync.reset()
+        PartySync.reset()
     }
 
     internal fun reading(slot: Int): SlotReading? {
@@ -130,7 +131,7 @@ object ActionBarSync {
         }
         if (!enabled || now < nextRead[path] || width < screenWidth * .6 || height < screenHeight * .6) return
         val readIdentity = now >= nextIdentityRead
-        nextRead[path] = now + if (hasActionSlots || EnemySync.enabled) 40 else 500
+        nextRead[path] = now + if (hasActionSlots || EnemySync.enabled || PartySync.enabled) 40 else 500
         synchronized(pixmap.renderLock) {
             val native = pixmap.texture as? NativeTexture
             val buffer = if (native != null) native.virtualData else pixmap.data
@@ -162,6 +163,7 @@ object ActionBarSync {
                 snapshot = Snapshot(decoded, now)
                 for (id in decoded.slots.indices) decoded.slots[id]?.let { trackers[id].observe(it, now) }
                 EnemySync.update(decoded.enemies, now)
+                PartySync.update(decoded.party, now)
             }
         }
     }

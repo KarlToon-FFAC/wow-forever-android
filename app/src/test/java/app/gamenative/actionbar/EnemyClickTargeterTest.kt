@@ -23,11 +23,19 @@ class EnemyClickTargeterTest {
             at = ActionBarSync.ScreenPoint(x + ox, y + oy); log += "move $x,$y"
             times.putIfAbsent("move", now); times["lastMove"] = now
         }
-        override fun pressLeft() { log += "press"; times["press"] = now; presses += now to at }
-        override fun releaseLeft() { log += "release"; times["release"] = now }
+        override fun press(button: NameplateClickButton) {
+            log += if (button == NameplateClickButton.LEFT) "press" else "press right"
+            times["press"] = now; presses += now to at
+        }
+        override fun release(button: NameplateClickButton) {
+            log += if (button == NameplateClickButton.LEFT) "release" else "release right"
+            times["release"] = now
+        }
         override fun lockMotion(locked: Boolean) { this.locked = locked; log += if (locked) "lock" else "unlock" }
         /** The log without the motion lock entries. */
         val moves get() = log.filter { it != "lock" && it != "unlock" }
+        /** Cursor jumps onto a bar: every move except the final way back. */
+        val hops get() = moves.filter { it.startsWith("move") }.dropLast(1)
     }
 
     private val pointer = FakePointer()
@@ -38,10 +46,11 @@ class EnemyClickTargeterTest {
     private var now = 1_000L
     /** Game frames at 30 fps; null means the present counter is unknown. */
     private var presentsAt: ((Long) -> Long?) = { (it / 33).coerceAtLeast(1) }
-    /** When set, every requested scan is answered with this world on the next tick. */
+    /** When set, every requested scan is answered with this world by the next presented frame. */
     private var world: ((Long) -> Map<Int, ActionBarSync.ScreenPoint>)? = null
+    private var answeredFrame: Long? = null
 
-    private fun frame(target: Int, alive: Set<Int> = setOf(1, 2, 3)) = EnemyFrame(true, target != 0,
+    private fun frame(target: Int, alive: Set<Int> = setOf(1, 2, 3), hasTarget: Boolean = target != 0) = EnemyFrame(true, hasTarget,
         (1..12).map { EnemySlot(it, it in alive, it == target, false, true, 0, 0) }, 303)
 
     private val targeter = EnemyClickTargeter(
@@ -52,29 +61,40 @@ class EnemyClickTargeterTest {
         presents = { presentsAt(now) },
     )
 
-    /** Runs the job like the main-thread handler does, answering scans from [world] as frames arrive. */
+    /**
+     * Runs the job like the main-thread handler does. A scan is answered by the next presented frame only,
+     * as on the present thread: two answers never come from the same frame.
+     */
     private fun run(maxMs: Long = 3_000, onTick: (Long) -> Unit = {}) {
         var delay: Long? = 0
         val end = now + maxMs
         while (delay != null && now < end) {
             now += delay
-            world?.let { w -> pending?.let { cb -> pending = null; cb.onMarkers(w(now)) } }
+            val presented = presentsAt(now)
+            world?.let { w ->
+                pending?.let { cb ->
+                    if (presented == null || presented != answeredFrame) { pending = null; answeredFrame = presented; cb.onMarkers(w(now)) }
+                }
+            }
             onTick(now)
             delay = targeter.step(now)
         }
     }
     private fun at(x: Int, y: Int) = ActionBarSync.ScreenPoint(x, y)
-    private fun confirmOnRelease(index: Int) = { _: Long -> if (pointer.log.contains("release")) current = frame(target = index) }
+    private fun confirmOnRelease(index: Int) = { _: Long -> if (pointer.log.any { it.startsWith("release") }) current = frame(target = index) }
 
-    @Test fun stillMarkerIsCheckedOnceMoreThenClickedAtItsCentre() {
+    @Test fun stillMarkerIsClickedWithOneJumpAndNoCheckAfterMoving() {
         world = { mapOf(2 to at(300, 210), 3 to at(900, 100)) }
+        val started = now
         targeter.start(2, now)
         run(onTick = confirmOnRelease(2))
-        assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.moves)
-        assertEquals("first scan plus one check after settling", 2, scans)
+        assertEquals(listOf("lock", "move 300,210", "press", "release", "move 640,360", "unlock"), pointer.log)
+        assertEquals("both reads happen before the cursor moves", 2, scans)
+        assertEquals(1, targeter.jumps)
         val movedAt = pointer.times.getValue("move"); val pressedAt = pointer.times.getValue("press")
         val releasedAt = pointer.times.getValue("release")
         assertTrue(pressedAt - movedAt >= EnemyClickTargeter.MIN_SETTLE_MS)
+        assertTrue("snappy: pressed ${pressedAt - started} ms after the release of the wheel", pressedAt - started <= 140)
         assertTrue(releasedAt - pressedAt >= EnemyClickTargeter.HOLD_MS)
         // The cursor stays on the bar until WoW has handled the button-up.
         assertTrue(pointer.times.getValue("lastMove") - releasedAt >= EnemyClickTargeter.RESTORE_DELAY_MS)
@@ -99,23 +119,42 @@ class EnemyClickTargeterTest {
         assertTrue(pointer.times.getValue("press") - pointer.times.getValue("move") >= EnemyClickTargeter.SETTLE_MS)
     }
 
-    @Test fun movingPlateIsFollowedAndLedSoThePressLandsOnIt() {
+    private fun assertMovingPlateIsHitWithOneJump(vx: Int, vy: Int) {
         val start = now
-        // The camera turns: the plate slides right at 150 px/s and drifts down at 40 px/s.
-        val plateAt = { t: Long -> at(300 + ((t - start) * 150 / 1000).toInt(), 210 + ((t - start) * 40 / 1000).toInt()) }
+        val plateAt = { t: Long -> at(300 + ((t - start) * vx / 1000).toInt(), 210 + ((t - start) * vy / 1000).toInt()) }
         world = { t -> mapOf(2 to plateAt(t)) }
         targeter.start(2, now)
         run(onTick = confirmOnRelease(2))
         val (pressedAt, where) = pointer.presses.single()
         val truth = plateAt(pressedAt)
-        assertTrue("press at $where, plate at $truth", abs(where.x - truth.x) <= 4 && abs(where.y - truth.y) <= 3)
-        assertTrue("re-aimed", pointer.moves.count { it.startsWith("move") } >= 3)
-        // The first position alone would have been far off by then.
-        assertTrue(truth.x - 300 > 10)
+        assertTrue("$vx,$vy px/s: press at $where, plate at $truth", EnemyClickTargeter.onBar(where, truth))
+        // Never chased: one jump onto the bar, one press, one way back.
+        assertEquals("$vx,$vy px/s: ${pointer.log}", 1, pointer.hops.size)
+        assertEquals(1, targeter.jumps)
         assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
     }
 
-    @Test fun markerHiddenOnTheCheckIsClickedWhereTheCursorIs() {
+    @Test fun walkingMobIsHitWithOneLedJumpInsteadOfBeingChased() {
+        // The mob walks: the plate slides right at 150 px/s and drifts down at 40 px/s.
+        assertMovingPlateIsHitWithOneJump(150, 40)
+    }
+
+    @Test fun fastPlateIsStillHitWithOneJump() {
+        // Strafing past a running mob: 600 px/s sideways, 90 px/s down. Its first position would miss.
+        assertMovingPlateIsHitWithOneJump(600, 90)
+        val (pressedAt, _) = pointer.presses.single()
+        assertTrue((pressedAt - 1_000) * 600 / 1000 > EnemyClickTargeter.BAR_HALF_WIDTH_PX)
+    }
+
+    @Test fun smallWobbleIsNotLedNorChased() {
+        var odd = false
+        world = { odd = !odd; mapOf(2 to at(if (odd) 300 else 301, 210)) }
+        targeter.start(2, now)
+        run(onTick = confirmOnRelease(2))
+        assertEquals(listOf("move 301,210", "press", "release", "move 640,360"), pointer.moves)
+    }
+
+    @Test fun markerHiddenInTheSecondFrameIsClickedAtTheFirstSighting() {
         var first = true
         world = { if (first) { first = false; mapOf(2 to at(300, 210)) } else emptyMap() }
         targeter.start(2, now)
@@ -124,16 +163,35 @@ class EnemyClickTargeterTest {
         assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
     }
 
-    @Test fun unconfirmedClickIsRetriedOnceWithAFreshScanThenEndsQuietly() {
+    @Test fun noSecondFrameStillJumpsOnceWithoutALead() {
+        targeter.start(2, now)
+        pending!!.onMarkers(mapOf(2 to at(300, 210)))
+        run(onTick = confirmOnRelease(2))           // world is null: the probe frame never comes
+        assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.moves)
+        assertEquals(1, cancelled)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+    }
+
+    @Test fun unconfirmedClickIsPressedAgainWithoutAHopWhileTheCursorIsOnTheBar() {
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now)
+        val started = now
+        run()
+        assertEquals(listOf("move 300,210", "press", "release", "press", "release", "move 640,360"), pointer.moves)
+        assertEquals(EnemyClickTargeter.MAX_ATTEMPTS, targeter.attempts)
+        assertEquals(1, targeter.jumps)
+        assertMissedQuietly(pointer.log.toList())
+        assertTrue(now - started >= EnemyClickTargeter.CONFIRM_MS + EnemyClickTargeter.VERIFY_MS)
+    }
+
+    @Test fun retryAfterThePlateWalkedOffTheBarJumpsOnceMore() {
         var x = 300
         world = { mapOf(2 to at(x, 210)) }
         targeter.start(2, now)
-        val started = now
-        run(onTick = { if (pointer.log.count { it == "release" } == 1) x = 320 })   // plate moved after the first try
-        assertEquals(listOf("move 300,210", "press", "release", "move 320,210", "press", "release", "move 640,360"), pointer.moves)
+        run(onTick = { if (pointer.log.count { it == "release" } == 1) x = 330 })   // plate moved after the first try
+        assertEquals(listOf("move 300,210", "press", "release", "move 330,210", "press", "release", "move 640,360"), pointer.moves)
         assertEquals(EnemyClickTargeter.MAX_ATTEMPTS, targeter.attempts)
         assertMissedQuietly(pointer.log.toList())
-        assertTrue(now - started >= EnemyClickTargeter.CONFIRM_MS + EnemyClickTargeter.VERIFY_MS)
     }
 
     @Test fun secondAttemptThatSelectsTheEnemyCounts() {
@@ -155,8 +213,7 @@ class EnemyClickTargeterTest {
     }
 
     @Test fun plateGoneBeforeTheRetryEndsAndRestores() {
-        var tries = 0
-        world = { if (pointer.log.contains("release")) emptyMap() else mapOf(2 to at(300, 210)).also { tries++ } }
+        world = { if (pointer.log.contains("release")) emptyMap() else mapOf(2 to at(300, 210)) }
         targeter.start(2, now)
         run()
         assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.moves)
@@ -218,10 +275,30 @@ class EnemyClickTargeterTest {
         assertMissedQuietly()
     }
 
-    @Test fun alreadyTargetedNeedsNothing() {
+    @Test fun alreadyTargetedNeedsNoLeftClick() {
         current = frame(target = 2)
         targeter.start(2, now)
         assertNull(pending)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+    }
+
+    @Test fun rightClickUsesTheRightButtonOnBothEdges() {
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now, NameplateClickButton.RIGHT)
+        run(onTick = confirmOnRelease(2))
+        assertEquals(listOf("lock", "move 300,210", "press right", "release right", "move 640,360", "unlock"), pointer.log)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+        assertEquals(NameplateClickButton.RIGHT, targeter.button)
+    }
+
+    @Test fun rightClickOnTheEnemyAlreadyTargetedStillActsOnIt() {
+        // Right click = target and start attacking: an already targeted mob still gets the click.
+        current = frame(target = 2)
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now, NameplateClickButton.RIGHT)
+        run()
+        assertEquals(listOf("move 300,210", "press right", "release right", "move 640,360"), pointer.moves)
+        assertEquals(1, targeter.attempts)
         assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
     }
 
@@ -233,14 +310,15 @@ class EnemyClickTargeterTest {
     }
 
     @Test fun cancelAtAnyPointReleasesTheButtonRestoresAndUnlocks() {
-        for (cancelAfter in listOf("move 300,210", "press", "release")) {
+        for (button in NameplateClickButton.entries) for (cancelAfter in listOf("move 300,210", "press", "release")) {
+            val suffix = if (button == NameplateClickButton.RIGHT && cancelAfter != "move 300,210") " right" else ""
             pointer.log.clear(); current = frame(0)
             world = { mapOf(2 to at(300, 210)) }
-            targeter.start(2, now)
-            run(maxMs = 2_000, onTick = { if (pointer.log.lastOrNull() == cancelAfter) targeter.cancel() })
+            targeter.start(2, now, button)
+            run(maxMs = 2_000, onTick = { if (pointer.log.lastOrNull() == cancelAfter + suffix) targeter.cancel() })
             assertEquals(cancelAfter, EnemyClickTargeter.Outcome.CANCELLED, targeter.outcome)
             assertFalse(cancelAfter, pointer.locked)
-            assertEquals(cancelAfter, pointer.log.count { it == "press" }, pointer.log.count { it == "release" })
+            assertEquals(cancelAfter, pointer.log.count { it.startsWith("press") }, pointer.log.count { it.startsWith("release") })
             assertEquals(cancelAfter, "move 640,360", pointer.moves.last())
         }
         // Cancelling while still waiting for a frame withdraws the scan.
@@ -250,21 +328,30 @@ class EnemyClickTargeterTest {
         assertNull(pending)
     }
 
-    @Test fun timingSpansSeveralGameFrames() {
+    @Test fun timingIsShortButSpansGameFrames() {
         assertTrue(EnemyClickTargeter.SETTLE_FRAMES >= 2)
-        assertTrue(EnemyClickTargeter.SETTLE_MS >= 99)
-        assertTrue(EnemyClickTargeter.HOLD_MS >= 50)
-        assertTrue(EnemyClickTargeter.RESTORE_DELAY_MS >= 132)
+        assertTrue(EnemyClickTargeter.SETTLE_MS in 60..100)
+        assertTrue(EnemyClickTargeter.HOLD_MS in 40..60)
+        assertTrue(EnemyClickTargeter.RESTORE_DELAY_MS in 80..132)
         assertTrue(EnemyClickTargeter.CONFIRM_MS >= EnemyClickTargeter.RESTORE_DELAY_MS)
+        assertTrue(EnemyClickTargeter.MAX_CORRECTIONS <= 1)
     }
 
-    @Test fun relativeMoveReportedOffTargetIsAimedAgain() {
-        pointer.landings += 9 to -7               // Win32 cursor report: landed 9,-7 off
+    @Test fun relativeMoveReportedOffTheBarIsAimedAgainOnce() {
+        pointer.landings += 9 to -7               // Win32 cursor report: landed 9,-7 off, above the bar
         world = { mapOf(2 to at(300, 210)) }
         targeter.start(2, now)
         run(onTick = confirmOnRelease(2))
         assertEquals(listOf("move 300,210", "move 300,210", "press", "release", "move 640,360"), pointer.moves)
         assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+    }
+
+    @Test fun relativeMoveRoundedAFewPixelsButStillOnTheBarIsNotCorrected() {
+        pointer.landings += 3 to 1                // pointer rounding: still well inside the bar
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now)
+        run(onTick = confirmOnRelease(2))
+        assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.moves)
     }
 
     @Test fun cursorThatNeverReachesTheMarkerIsNotClicked() {
@@ -274,5 +361,77 @@ class EnemyClickTargeterTest {
         run()
         val moves = List(EnemyClickTargeter.MAX_CORRECTIONS + 1) { "move 300,210" }
         assertMissedQuietly(listOf("lock") + moves + "move 640,360" + "unlock")
+    }
+
+    // "点击当前目标姓名板": the current target's own plate.
+
+    @Test fun currentTargetWithoutANumberIsClickedOnItsTargetMarker() {
+        current = frame(target = 0, hasTarget = true)              // a friendly NPC is targeted
+        world = { mapOf(EnemyMarker.TARGET to at(500, 300), 2 to at(300, 210)) }
+        targeter.startCurrentTarget(now, NameplateClickButton.RIGHT)
+        run()
+        assertEquals(listOf("lock", "move 500,300", "press right", "release right", "move 640,360", "unlock"), pointer.log)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+        assertEquals(1, targeter.attempts)
+        assertTrue(pointer.times.getValue("lastMove") - pointer.times.getValue("release") >= EnemyClickTargeter.RESTORE_DELAY_MS)
+    }
+
+    @Test fun numberedCurrentTargetIsFoundThroughTheRelayAndLeftClicked() {
+        current = frame(target = 3)
+        world = { mapOf(2 to at(300, 210), 3 to at(700, 200)) }
+        targeter.startCurrentTarget(now, NameplateClickButton.LEFT)
+        run()
+        assertEquals(listOf("lock", "move 700,200", "press", "release", "move 640,360", "unlock"), pointer.log)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+    }
+
+    @Test fun currentTargetMarkerIsUsedEvenWhenTheRelayIsStale() {
+        current = null
+        world = { mapOf(EnemyMarker.TARGET to at(500, 300)) }
+        targeter.startCurrentTarget(now, NameplateClickButton.LEFT)
+        run()
+        assertEquals(listOf("move 500,300", "press", "release", "move 640,360"), pointer.moves)
+    }
+
+    @Test fun noTargetDoesNothingAtAll() {
+        current = frame(target = 0, hasTarget = false)
+        world = { mapOf(2 to at(300, 210)) }
+        for (button in NameplateClickButton.entries) {
+            targeter.startCurrentTarget(now, button)
+            assertNull("no scan without a target", pending)
+            assertMissedQuietly()
+        }
+        assertEquals(0, scans)
+    }
+
+    @Test fun targetWhosePlateIsNotOnScreenDoesNotTouchTheCursor() {
+        // Unnumbered target, no target marker in the frame (plate off screen or hidden).
+        current = frame(target = 0, hasTarget = true)
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.startCurrentTarget(now, NameplateClickButton.RIGHT)
+        run()
+        assertMissedQuietly()
+        // Numbered target whose own marker is hidden behind another plate.
+        current = frame(target = 3)
+        targeter.startCurrentTarget(now, NameplateClickButton.LEFT)
+        run()
+        assertMissedQuietly()
+        // No frame at all.
+        world = null
+        targeter.startCurrentTarget(now, NameplateClickButton.LEFT)
+        run()
+        assertMissedQuietly()
+    }
+
+    @Test fun movingCurrentTargetIsAlsoHitWithOneJump() {
+        current = frame(target = 0, hasTarget = true)
+        val start = now
+        val plateAt = { t: Long -> at(500 + ((t - start) * 200 / 1000).toInt(), 300) }
+        world = { t -> mapOf(EnemyMarker.TARGET to plateAt(t)) }
+        targeter.startCurrentTarget(now, NameplateClickButton.LEFT)
+        run()
+        val (pressedAt, where) = pointer.presses.single()
+        assertTrue(EnemyClickTargeter.onBar(where, plateAt(pressedAt)))
+        assertEquals(1, pointer.hops.size)
     }
 }

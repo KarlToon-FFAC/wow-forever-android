@@ -128,9 +128,25 @@ class RadialMenuCoordinator(
     private fun startEnemySeek(index: Int) {
         cancelEnemySeek()
         if (app.gamenative.actionbar.EnemyTargeting.mode(context) == app.gamenative.actionbar.EnemyTargetingMode.CLICK) {
-            enemyClicker.start(index, android.os.SystemClock.uptimeMillis())
+            // Left (select) or right (select and attack / interact), as set in the shared mechanics tab.
+            enemyClicker.start(index, android.os.SystemClock.uptimeMillis(), app.gamenative.actionbar.EnemyTargeting.clickButton(context))
             if (enemyClicker.active) previewHandler.postDelayed(enemyClickStep, app.gamenative.actionbar.EnemyClickTargeter.POLL_MS)
         } else startTabSeek(index)
+    }
+
+    /**
+     * "点击当前目标姓名板": clicks the current target's own nameplate with [button], whatever the targeting
+     * mode (it never cycles Tab). No target or no visible plate leaves the cursor alone.
+     */
+    internal fun clickCurrentTargetNameplate(button: app.gamenative.actionbar.NameplateClickButton) {
+        cancelEnemySeek()
+        enemyClicker.startCurrentTarget(android.os.SystemClock.uptimeMillis(), button)
+        if (enemyClicker.active) previewHandler.postDelayed(enemyClickStep, app.gamenative.actionbar.EnemyClickTargeter.POLL_MS)
+    }
+    private val targetPlateHandler = app.gamenative.actionbar.TargetNameplateClick.Handler { button ->
+        // Input arrives on several threads (touch, controller); the click job runs on the main looper.
+        if (Looper.myLooper() == Looper.getMainLooper()) clickCurrentTargetNameplate(button)
+        else previewHandler.post { clickCurrentTargetNameplate(button) }
     }
 
     private fun startTabSeek(index: Int) {
@@ -147,6 +163,7 @@ class RadialMenuCoordinator(
     }
 
     init {
+        app.gamenative.actionbar.TargetNameplateClick.handler = targetPlateHandler
         host.addView(
             overlayView,
             FrameLayout.LayoutParams(
@@ -157,6 +174,9 @@ class RadialMenuCoordinator(
     }
 
     fun detach() {
+        if (app.gamenative.actionbar.TargetNameplateClick.handler === targetPlateHandler) {
+            app.gamenative.actionbar.TargetNameplateClick.handler = null
+        }
         cancelEnemySeek()
         onRadialMenuInputCancelled()
         inputControlsView?.setRadialMenuListener(null)
@@ -432,11 +452,12 @@ class RadialMenuCoordinator(
     }
 
     private fun openAt(point: PointF, menu: RadialMenu, source: Opener): Boolean {
-        if (openMenu != null || (!menu.isNearbyEnemies && menu.enabledSlots.isEmpty())) return false
+        if (openMenu != null || (!menu.isNearbyEnemies && !menu.isNearbyParty && menu.enabledSlots.isEmpty())) return false
         cancelEnemySeek()
         // A nearby-enemies menu takes one cell per unit visible right now; the layout then stays
         // fixed while the finger is down, and release re-checks that the unit is still there.
-        val slots = radialSelectionSlots(menu, app.gamenative.actionbar.EnemySync.nearby())
+        val slots = radialSelectionSlots(menu, app.gamenative.actionbar.EnemySync.nearby(),
+            app.gamenative.actionbar.PartySync.present())
         inputControlsView?.let { overlayView.setControlsStyle(it.primaryColor, it.secondaryColor) }
         inputControlsView?.setRadialMenuOpen(true)
         openMenu = menu
@@ -475,7 +496,8 @@ class RadialMenuCoordinator(
         if (commit && slot != null) {
             if (slot.enemyIndex > 0) startEnemySeek(slot.enemyIndex)
             else dispatchBinding(
-                if (slot.actionBarSlot > 0) app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot)
+                if (slot.partyIndex > 0) app.gamenative.actionbar.PartySync.binding(slot.partyIndex)
+                else if (slot.actionBarSlot > 0) app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot)
                 else slot.bindingCombo,
             )
         }
@@ -628,6 +650,7 @@ class RadialMenuCoordinator(
 
     private fun applyBinding(binding: Binding, isActionDown: Boolean, offset: Float = 0f) {
         if (binding == Binding.NONE || binding == Binding.OPEN_RADIAL_MENU) return
+        if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return
         if (binding == Binding.OPEN_NAVIGATION_MENU) {
             if (isActionDown) openQuickMenu()
             return
@@ -743,13 +766,24 @@ class RadialMenuCoordinator(
 }
 
 internal const val NO_NEARBY_ENEMIES = "附近没有非友方目标"
+internal const val NO_PARTY_INFO = "暂无队伍信息"
 
 /**
  * The cells a menu shows when it opens: its configured slots, or for a menu bound to nearby
  * non-friendly units one cell per live nameplate number (in number order, so colours match the
  * badges). With nobody around a single inert cell explains why nothing can be chosen.
  */
-internal fun radialSelectionSlots(menu: RadialMenu, nearby: List<app.gamenative.actionbar.EnemySlot>): List<RadialMenu.Slot> {
+internal fun radialSelectionSlots(
+    menu: RadialMenu,
+    nearby: List<app.gamenative.actionbar.EnemySlot>,
+    party: List<app.gamenative.actionbar.PartyMember> = emptyList(),
+): List<RadialMenu.Slot> {
+    // A party menu mirrors the nearby-enemies pattern: one cell per member that exists right now, in
+    // roster order (player first), so a solo player sees one cell and a full group sees five.
+    if (menu.isNearbyParty && !menu.isNearbyEnemies) {
+        if (party.isEmpty()) return listOf(RadialMenu.Slot(NO_PARTY_INFO, BindingCombo.none()))
+        return party.take(RadialMenu.MAX_PARTY_INDEX).map { member -> RadialMenu.Slot().apply { partyIndex = member.index } }
+    }
     if (!menu.isNearbyEnemies) return menu.selectionSlots
     if (nearby.isEmpty()) return listOf(RadialMenu.Slot(NO_NEARBY_ENEMIES, BindingCombo.none()))
     return nearby.take(RadialMenu.MAX_SLOTS).map { enemy -> RadialMenu.Slot().apply { enemyIndex = enemy.index } }

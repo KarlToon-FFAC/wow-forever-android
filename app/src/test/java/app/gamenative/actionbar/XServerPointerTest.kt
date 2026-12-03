@@ -34,10 +34,13 @@ class XServerPointerTest {
         every { xServer.isRelativeMouseMovement } returns false
         val device = device()
         assertTrue(device.usable)
-        device.moveTo(300, 210); device.pressLeft(); device.releaseLeft()
+        device.moveTo(300, 210); device.press(NameplateClickButton.LEFT); device.release(NameplateClickButton.LEFT)
         verify { xServer.injectPointerMove(300, 210) }
         verify { xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT) }
         verify { xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT) }
+        device.press(NameplateClickButton.RIGHT); device.release(NameplateClickButton.RIGHT)
+        verify { xServer.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT) }
+        verify { xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT) }
         assertTrue(win32.sent.isEmpty())
         pointer.setButton(Pointer.Button.BUTTON_RIGHT, true)
         assertFalse("camera drag in progress", device.usable)
@@ -49,7 +52,7 @@ class XServerPointerTest {
         val device = device()
         assertTrue(device.usable)
         device.moveTo(300, 210)
-        device.pressLeft(); device.releaseLeft()
+        device.press(NameplateClickButton.LEFT); device.release(NameplateClickButton.LEFT)
         // No cursor report arrived yet: the way back counts from where the first move was going.
         device.moveTo(640, 360)
         assertEquals(listOf(
@@ -59,6 +62,20 @@ class XServerPointerTest {
             Triple(MouseEventFlags.MOVE, 340, 150),
         ), win32.sent)
         verify(exactly = 0) { xServer.injectPointerMove(any(), any()) }
+        verify(exactly = 0) { xServer.injectPointerButtonPress(any()) }
+    }
+
+    /** Right clicks (select and attack / interact) go through the Win32 right-button flags in relative mode. */
+    @Test fun win32RelativeRightClickUsesTheRightButtonFlags() {
+        every { xServer.isRelativeMouseMovement } returns true
+        val device = device()
+        device.moveTo(300, 210)
+        device.press(NameplateClickButton.RIGHT); device.release(NameplateClickButton.RIGHT)
+        assertEquals(listOf(
+            Triple(MouseEventFlags.MOVE, -340, -150),
+            Triple(MouseEventFlags.RIGHTDOWN, 0, 0),
+            Triple(MouseEventFlags.RIGHTUP, 0, 0),
+        ), win32.sent)
         verify(exactly = 0) { xServer.injectPointerButtonPress(any()) }
     }
 

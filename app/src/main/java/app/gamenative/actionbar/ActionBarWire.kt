@@ -26,7 +26,8 @@ internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float,
 internal data class WowCharacter(val name: String, val realm: String, val playerId: String = "")
 internal data class CharacterSample(val character: WowCharacter?)
 internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>, val dismissKey: Int = 0,
-                             val identity: CharacterSample? = null, val enemies: EnemyFrame? = null)
+                             val identity: CharacterSample? = null, val enemies: EnemyFrame? = null,
+                             val party: PartyFrame? = null)
 
 internal fun wireSum(sum: Int, value: Int) = (sum * 31 + value) % 4093
 
@@ -189,7 +190,8 @@ internal object ActionBarWire {
         } else null
         val enemyStart = tail + 1 + IDENTITY_CELLS
         if (count > 0) decodeBars(grid, enemyStart + EnemyWire.CELLS, beat, order, readings)
-        return BarFrame(beat, readings, dismissKey, identity, EnemyWire.decode(grid, enemyStart))
+        return BarFrame(beat, readings, dismissKey, identity, EnemyWire.decode(grid, enemyStart),
+            PartyWire.decode(grid, PartyWire.start(count)))
     }
 
     /**

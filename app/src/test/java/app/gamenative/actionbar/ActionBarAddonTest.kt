@@ -5,6 +5,7 @@ import com.winlator.inputcontrols.RadialMenu
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,5 +46,34 @@ class ActionBarAddonTest {
         // A fixed wheel elsewhere still gives its numbers a flick direction.
         assertEquals(0, enemies[1]); assertEquals(180, enemies[2]); assertEquals(null, enemies[3])
         assertTrue(ActionBarAddon.slotsLua(emptyList(), enemies).contains("ns.enemy = {count=12, dirs={[1]=0,[2]=180}}"))
+    }
+
+    @Test fun targetNameplateButtonTurnsOnPlateMarkersWithoutEnemyNumbers() {
+        val wheel = RadialMenu().apply { addSlot(RadialMenu.Slot("", Binding.CLICK_TARGET_NAMEPLATE_RIGHT)) }
+        val profile = JSONObject().put("radialMenus", JSONArray().put(wheel.toJSONObject()))
+        assertTrue(ActionBarAddon.usesTargetNameplateClick(profile.toString()))
+        assertTrue(ActionBarAddon.usesTargetNameplateClick("{\"elements\":[{\"bindings\":[\"CLICK_TARGET_NAMEPLATE_LEFT\"]}]}"))
+        assertEquals(false, ActionBarAddon.usesTargetNameplateClick("{\"elements\":[{\"bindings\":[\"KEY_TAB\"]}]}"))
+        assertTrue(ActionBarAddon.collectEnemies(profile).isEmpty())
+        assertEquals("local _, ns = ...\nns.slots = {}\nns.enemy = {count=0, target=true, dirs={}}\n",
+            ActionBarAddon.slotsLua(emptyList(), emptyMap(), targetPlate = true))
+        assertEquals("local _, ns = ...\nns.slots = {1}\nns.enemy = {count=2, target=true, dirs={[1]=0}}\n",
+            ActionBarAddon.slotsLua(listOf(1), sortedMapOf(1 to 0, 2 to null), targetPlate = true))
+    }
+
+    @Test fun partyIsEnabledByAnyPartySlotOrAWholePartyMenuAndWrittenToSlotsLua() {
+        fun party(index: Int) = RadialMenu.Slot().apply { partyIndex = index }
+        fun profile(vararg menus: RadialMenu) = JSONObject().put("radialMenus", JSONArray().apply { menus.forEach { put(it.toJSONObject()) } })
+        assertFalse(ActionBarAddon.collectParty(JSONObject()))
+        assertFalse(ActionBarAddon.collectParty(profile(RadialMenu().apply { addSlot(enemy(1)); addSlot(RadialMenu.Slot("Bag", Binding.KEY_B)) })))
+        assertTrue(ActionBarAddon.collectParty(profile(RadialMenu().apply { addSlot(RadialMenu.Slot()); addSlot(party(4)) })))
+        assertTrue(ActionBarAddon.collectParty(profile(RadialMenu().apply { isNearbyParty = true })))
+        // The party roster never needs enemy numbering and vice versa.
+        assertTrue(ActionBarAddon.collect(profile(RadialMenu().apply { addSlot(party(1)) })).isEmpty())
+        assertTrue(ActionBarAddon.collectEnemies(profile(RadialMenu().apply { isNearbyParty = true })).isEmpty())
+        assertEquals("local _, ns = ...\nns.slots = {1}\nns.party = true\n", ActionBarAddon.slotsLua(listOf(1), emptyMap(), party = true))
+        assertEquals("local _, ns = ...\nns.slots = {}\nns.party = true\nns.enemy = {count=3, dirs={}}\n",
+            ActionBarAddon.slotsLua(emptyList(), mapOf(3 to null), party = true))
+        assertEquals("local _, ns = ...\nns.slots = {1}\n", ActionBarAddon.slotsLua(listOf(1), emptyMap(), party = false))
     }
 }
