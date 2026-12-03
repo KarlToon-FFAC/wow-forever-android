@@ -24,6 +24,7 @@ import app.gamenative.actionbar.ActionBarSlot
 import app.gamenative.actionbar.EnemyPalette
 import app.gamenative.R
 import app.gamenative.ui.component.settings.SettingsListDropdown
+import com.winlator.inputcontrols.ControlElement
 import com.winlator.inputcontrols.RadialMenu
 
 @Composable
@@ -35,6 +36,29 @@ internal fun TriggerTimingPicker(onRelease: Boolean?, select: (Boolean) -> Unit)
             stringResource(R.string.button_on_release)),
         fallbackDisplay = stringResource(R.string.button_trigger_mixed),
         onItemSelected = { select(it == 1) },
+    )
+}
+
+@Composable
+internal fun AutoRepeatLockModePicker(
+    mode: ControlElement.AutoRepeatLockMode?,
+    onChange: (ControlElement.AutoRepeatLockMode) -> Unit,
+) {
+    SettingsListDropdown(
+        title = { Text(stringResource(R.string.button_auto_repeat_mode)) },
+        value = when (mode) {
+            ControlElement.AutoRepeatLockMode.REPEAT -> 0
+            ControlElement.AutoRepeatLockMode.HOLD -> 1
+            null -> -1
+        },
+        items = listOf(
+            stringResource(R.string.button_auto_repeat_mode_repeat),
+            stringResource(R.string.button_auto_repeat_mode_hold),
+        ),
+        fallbackDisplay = stringResource(R.string.button_auto_repeat_mode_mixed),
+        onItemSelected = {
+            onChange(if (it == 1) ControlElement.AutoRepeatLockMode.HOLD else ControlElement.AutoRepeatLockMode.REPEAT)
+        },
     )
 }
 

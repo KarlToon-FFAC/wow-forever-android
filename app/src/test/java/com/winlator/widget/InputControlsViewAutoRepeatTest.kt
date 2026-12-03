@@ -166,5 +166,80 @@ class InputControlsViewAutoRepeatTest {
         }
         assertFalse(loaded[2].isAutoRepeatEnabled)
         assertEquals(ControlElement.DEFAULT_AUTO_REPEAT_INTERVAL_MS, loaded[2].autoRepeatIntervalMs)
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, loaded[0].autoRepeatLockMode)
+        assertEquals(ControlElement.AutoRepeatLockMode.REPEAT, loaded[2].autoRepeatLockMode)
+    }
+
+    @Test
+    fun batchEditAppliesHoldModeAndTenthSecondInterval() {
+        view.layout(0, 0, 1000, 800)
+        val one = button(120).apply { autoRepeatIntervalMs = 1800 }
+        val two = button(340)
+        val other = button(550).apply {
+            isAutoRepeatEnabled = true
+            autoRepeatLockMode = ControlElement.AutoRepeatLockMode.HOLD
+        }
+        profile.name = "BatchHold"
+        view.setProfile(profile)
+        view.setEditMode(true)
+        view.draw(Canvas(Bitmap.createBitmap(1000, 800, Bitmap.Config.ARGB_8888)))
+        view.setMultiSelecting(true)
+        for (x in listOf(120f, 340f)) {
+            touch(MotionEvent.ACTION_DOWN, x, 400f)
+            touch(MotionEvent.ACTION_UP, x, 400f)
+        }
+        assertEquals(listOf(one, two), view.selectedButtons)
+        assertTrue(view.applyButtonProperties(null, null, null, null, true, 100, ControlElement.AutoRepeatLockMode.REPEAT))
+        assertTrue(view.applyButtonProperties(null, null, null, null, true, null, ControlElement.AutoRepeatLockMode.HOLD))
+        assertEquals(ControlElement.AutoRepeatLockMode.HOLD, other.autoRepeatLockMode)
+        view.setMultiSelecting(false)
+        // Re-select and apply only opacity, leaving lock settings alone.
+        view.setEditMode(true)
+        view.setMultiSelecting(true)
+        for (x in listOf(120f, 340f)) {
+            touch(MotionEvent.ACTION_DOWN, x, 400f)
+            touch(MotionEvent.ACTION_UP, x, 400f)
+        }
+        assertTrue(view.applyButtonProperties(null, .4f, null, null, null, null, null))
+        view.setMultiSelecting(false)
+        profile.loadElements(view)
+        val loaded = profile.elements
+        assertEquals(3, loaded.size)
+        for (button in loaded.take(2)) {
+            assertTrue(button.isAutoRepeatEnabled)
+            assertEquals(ControlElement.AutoRepeatLockMode.HOLD, button.autoRepeatLockMode)
+            assertEquals(100, button.autoRepeatIntervalMs)
+            assertEquals(.4f, button.buttonOpacity, .0001f)
+        }
+        assertTrue(loaded[2].isAutoRepeatEnabled)
+        assertEquals(ControlElement.AutoRepeatLockMode.HOLD, loaded[2].autoRepeatLockMode)
+        assertEquals(ControlElement.DEFAULT_AUTO_REPEAT_INTERVAL_MS, loaded[2].autoRepeatIntervalMs)
+    }
+
+    @Test
+    fun holdModeKeepsKeyDownUntilUnlockAndStopsOnFocusLossOrHide() {
+        val element = setUpView()
+        element.autoRepeatLockMode = ControlElement.AutoRepeatLockMode.HOLD
+        lock(element)
+        assertEquals(listOf(true), keys)
+        view.draw(Canvas(Bitmap.createBitmap(1000, 800, Bitmap.Config.ARGB_8888)))
+        idle(3000)
+        assertEquals(listOf(true), keys)
+        touch(MotionEvent.ACTION_DOWN, 300f, 400f)
+        touch(MotionEvent.ACTION_UP, 300f, 400f)
+        assertFalse(element.isAutoRepeatLocked)
+        assertEquals(listOf(true, false), keys)
+
+        lock(element)
+        view.onWindowFocusChanged(false)
+        assertFalse(element.isAutoRepeatLocked)
+        assertEquals(listOf(true, false, true, false), keys)
+
+        view.onWindowFocusChanged(true)
+        lock(element)
+        view.hideProfileForOverlay()
+        assertFalse(element.isAutoRepeatLocked)
+        assertEquals(listOf(true, false, true, false, true, false), keys)
+        assertEquals(keys.count { it }, keys.count { !it })
     }
 }
