@@ -204,4 +204,32 @@ class RadialMenuTest {
         org.junit.Assert.assertFalse(resolved.isNearbyParty)
         org.junit.Assert.assertFalse(RadialMenu.fromJSONObject(RadialMenu().toJSONObject()).isNearbyParty)
     }
+
+    @Test fun tapBindingRoundTripsAndDefaultsToNoneWhenAbsent() {
+        val menu = RadialMenu()
+        org.junit.Assert.assertTrue(menu.tapBindingCombo.isEmpty)
+        org.junit.Assert.assertEquals(Binding.NONE, menu.tapBinding)
+        org.junit.Assert.assertFalse(menu.toJSONObject().has("tapBinding"))
+        val legacy = RadialMenu.fromJSONObject(JSONObject().put("name", "Old"))
+        org.junit.Assert.assertTrue(legacy.tapBindingCombo.isEmpty)
+        org.junit.Assert.assertEquals(Binding.NONE, legacy.tapBinding)
+
+        menu.tapBinding = Binding.KEY_TAB
+        val json = menu.toJSONObject()
+        assertEquals("KEY_TAB", json.getString("tapBinding"))
+        val loaded = RadialMenu.fromJSONObject(json)
+        assertEquals(Binding.KEY_TAB, loaded.tapBinding)
+        assertEquals(BindingCombo.of(Binding.KEY_TAB), loaded.tapBindingCombo)
+
+        val combo = BindingCombo.fromBindings(listOf(Binding.KEY_CTRL_L, Binding.KEY_TAB))
+        menu.tapBindingCombo = combo
+        val comboJson = menu.toJSONObject()
+        val comboLoaded = RadialMenu.fromJSONObject(comboJson)
+        assertEquals(combo, comboLoaded.tapBindingCombo)
+        org.junit.Assert.assertTrue(comboJson.get("tapBinding") is JSONArray)
+
+        menu.tapBinding = Binding.NONE
+        org.junit.Assert.assertTrue(menu.tapBindingCombo.isEmpty)
+        org.junit.Assert.assertFalse(menu.toJSONObject().has("tapBinding"))
+    }
 }
