@@ -283,9 +283,8 @@ internal fun AddonManagerDialog(
         cfSearched = true
         cfError = null
         cfNote = null
-        val fallback = if (page == 1 && text.isNotEmpty()) cfIndex.filter {
-            it.title.contains(text, true) || it.slug.contains(text, true) || it.summary.contains(text, true)
-        }.map { it.toRow("内置目录") } else emptyList()
+        val fallback = if (page == 1 && text.isNotEmpty()) CurseForgeSource.matchIndex(cfIndex, text)
+            .map { it.toRow("内置目录") } else emptyList()
         if (page == 1) {
             cfPage = 1
             cfProvider = null

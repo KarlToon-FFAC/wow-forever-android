@@ -22,6 +22,8 @@ SLUGS = [
     "pawn", "simulationcraft", "plater-nameplates", "masque", "quartz",
     "tellmewhen", "xperl", "skillet", "selljunk", "scrap",
     "leatrix-plus", "sexymap", "totemtimers", "polestar-guides",
+    # Missing from the instawow catalogue the app falls back to when curseforge.com refuses its requests.
+    "gamepad-cursor-fix",
 ]
 OUT = Path(__file__).resolve().parents[1] / "app/src/main/assets/curseforge-index.json"
 USER_AGENT = "WoWForeverAndroid/2.4 (+https://github.com/hyylanlian/wow-forever-android)"

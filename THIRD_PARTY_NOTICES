@@ -372,6 +372,41 @@ SOFTWARE.
 
 ---
 
+## Gamepad Cursor Fix (WoW add-on)
+
+**Add-on:** Gamepad Cursor Fix 1.5.0 (`GamepadCursorFix`)
+**Author:** digsdyscoria
+**Source:** https://www.curseforge.com/wow/addons/gamepad-cursor-fix (CurseForge project 1788574, file 9672372)
+**License:** MIT (as declared on the CurseForge project page)
+
+The unmodified add-on is bundled at `app/src/main/assets/bundled-addons/GamepadCursorFix/`
+and installed into the game's `Interface/AddOns/GamepadCursorFix` folder at launch, together
+with `LICENSE.txt` carrying the notice below.
+
+### License Text: MIT
+
+Copyright (c) 2026 digsdyscoria
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
 ## LSFG native pipeline (libvulkan_renderer.so)
 
 **Component:** `app/src/main/cpp/lsfg/`

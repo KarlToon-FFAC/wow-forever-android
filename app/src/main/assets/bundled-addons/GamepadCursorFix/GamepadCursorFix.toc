@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Gamepad Cursor Fix
+## Author: digsdyscoria
+## Notes: For analog-stick keypads detected as a gamepad: keeps analog movement, stops the mouse cursor jumping to the center, and makes Esc work while moving.
+## Version: 1.5.0
+## SavedVariables: GamepadCursorFixDB
+GamepadCursorFix.lua

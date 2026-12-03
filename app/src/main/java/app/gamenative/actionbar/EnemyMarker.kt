@@ -5,7 +5,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Machine-readable micro-marker the addon draws at the centre of each numbered enemy's health bar.
+ * Machine-readable micro-marker the addon draws on each numbered enemy's health bar, vertically centred
+ * and 24 pixels left of the bar's centre; its centre is the click point.
  *
  * At one UI unit per physical pixel it is a 22x7 block: a 1-pixel black border around five 4x5 cells
  * `[white][d1][d2][check][white]`. Data cells use six saturated colours (red, green, blue, yellow,
