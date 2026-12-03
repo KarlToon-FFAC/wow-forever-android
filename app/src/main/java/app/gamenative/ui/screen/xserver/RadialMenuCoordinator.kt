@@ -531,7 +531,7 @@ class RadialMenuCoordinator(
         val index = if (grid != null) grid.slotAt(localX, localY) else when (menu.style) {
             RadialMenu.Style.GRID -> -1
             RadialMenu.Style.WHEEL -> wheelSlotIndex(localX, localY, overlayView.deadZone(),
-                overlayView.radiusPx, overlayView.slots.size)
+                overlayView.slots.size)
         }
         val enabled = overlayView.slots.getOrNull(index)?.isEnabled == true
         if (enabled) browsedSelection = true

@@ -90,13 +90,14 @@ class GridMenuLayoutTest {
     }
 
     @Test
-    fun adjacentGridAndBoundedWheelCancelOutsideTheirItems() {
+    fun adjacentGridCancelsOutsideCellsWhileAWheelKeepsTheAngledSectorPastTheRim() {
         val grid = GridMenuLayout.create(9, 1f, 1400f, 1000f)
         val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f, true)
         assertEquals(-1, grid.slotAt(500f - cx, 450f - cy))
-        assertEquals(0, wheelSlotIndex(0f, -80f, 38f, 132f, 4))
-        assertEquals(1, wheelSlotIndex(80f, 0f, 38f, 132f, 4))
-        assertEquals(-1, wheelSlotIndex(0f, 0f, 38f, 132f, 4))
-        assertEquals(-1, wheelSlotIndex(0f, 133f, 38f, 132f, 4))
+        assertEquals(0, wheelSlotIndex(0f, -80f, 38f, 4))
+        assertEquals(1, wheelSlotIndex(80f, 0f, 38f, 4))
+        assertEquals(-1, wheelSlotIndex(0f, 0f, 38f, 4))
+        // Straight down just past the old 132 px rim still selects the bottom sector.
+        assertEquals(2, wheelSlotIndex(0f, 133f, 38f, 4))
     }
 }

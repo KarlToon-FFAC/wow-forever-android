@@ -535,18 +535,40 @@ class RadialMenuCoordinatorTest {
     }
 
     @Test
-    fun wheelDoesNotCommitWhenReleasedOutsideTheVisibleRing() {
+    fun wheelStillCommitsWhenReleasedPastTheOuterRimAndCancelsInTheDeadZone() {
         val density = context.resources.displayMetrics.density
+        val farUp = 500f - 150f * density
+        val farRight = 700f + 150f * density
+        // One-slot wheel: sliding well past the drawn rim still highlights and fires the sector.
         assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
         assertEquals(View.VISIBLE, host.getChildAt(0).visibility)
         menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
-        menu.onRadialMenuTouchMove(3, 700f, 500f - 150f * density)
-        menu.onRadialMenuTouchEnd(3, true)
-        verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
-        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
-        menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
+        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        menu.onRadialMenuTouchMove(3, 700f, farUp)
+        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
         menu.onRadialMenuTouchEnd(3, true)
         verify(controls).handleInputEvent(Binding.KEY_1, true, 0f)
+        menu.onRadialMenuInputCancelled()
+        org.mockito.Mockito.clearInvocations(controls)
+
+        // Eight-slot wheel: a far-right release past the rim fires the right-hand sector, not the top.
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8"))
+        menu.onRadialMenuTouchMove(3, farRight, 500f)
+        assertEquals(2, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).handleInputEvent(Binding.KEY_C, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_A, true, 0f)
+        menu.onRadialMenuInputCancelled()
+        org.mockito.Mockito.clearInvocations(controls)
+
+        // Sliding back into the centre dead zone clears the highlight and does not fire.
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+        menu.onRadialMenuTouchMove(3, 700f, farUp)
+        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        menu.onRadialMenuTouchMove(3, 700f, 500f)
+        assertEquals(-1, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
         menu.onRadialMenuInputCancelled()
     }
     @Test
