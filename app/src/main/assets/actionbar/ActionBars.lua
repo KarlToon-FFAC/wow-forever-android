@@ -750,9 +750,31 @@ local function updateTargetMarker()
     end
     m:Show()
 end
--- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token), count,
--- then per number its value, state bits (1 exists, 2 target, 4 tap denied, 8 in combat,
--- 16*classification) and a reserved zero.
+-- What the game itself has under the cursor, so the phone presses only once the game has taken
+-- a moved cursor (the drawn cursor moves at once, the game's hover a few frames later). Per
+-- number: 0 unknown (secret or no answer), 1 not under the cursor, 2 under the cursor. The
+-- current target under the cursor is kept apart (true only when readable).
+local hoverOf, hoverTarget = {}, false
+local function readHover()
+    local changed = false
+    local any = readable(UnitExists, "mouseover")
+    for k=1,enemyCount do
+        local v = 0
+        local u = unitOf[k]
+        if any == false then v = 1
+        elseif any == true and u then
+            local same = readable(UnitIsUnit, "mouseover", "nameplate"..u)
+            if same == true then v = 2 elseif same == false then v = 1 end
+        end
+        if hoverOf[k] ~= v then hoverOf[k], changed = v, true end
+    end
+    local t = any == true and readable(UnitIsUnit, "mouseover", "target") == true
+    if t ~= hoverTarget then hoverTarget, changed = t, true end
+    return changed
+end
+-- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token, 2048 the
+-- target is under the cursor), count, then per number its value, state bits (1 exists, 2 target,
+-- 4 tap denied, 8 in combat, 16*classification) and its hover word (see readHover).
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
@@ -761,15 +783,17 @@ local function publishEnemies()
     if readable(UnitExists, "target") then flags=flags+2 end
     -- Version 2: the flags word also carries the key token of "target nearest enemy" above bit 1.
     flags=flags+4*(cycleToken or 0)
-    emit(0xE4A); emit(2); emit(flags); emit(enemyCount)
+    -- Version 3: bit 11 says the current target is under the cursor.
+    if hoverTarget then flags=flags+2048 end
+    emit(0xE4A); emit(3); emit(flags); emit(enemyCount)
     for k=1,enemyCount do
         local state, u = enemies[k], unitOf[k]
         local bits = 0
         if state and u then
             bits=1+(state.target and 2 or 0)+(state.tap and 4 or 0)+(state.combat and 8 or 0)+state.class*16
         end
-        -- The third word is reserved (always 0): numbers no longer map to keys of their own.
-        emit(k); emit(bits); emit(0)
+        -- The third word was a key token before version 2; it now carries the hover state.
+        emit(k); emit(bits); emit(u and hoverOf[k] or 0)
     end
     put(pos,sum)
 end
@@ -865,6 +889,18 @@ local function publishBars(beat)
     for i=0,#slots-1 do emit(barModes[i] or 0) end
     put(pos,sum)
 end
+-- Nameplate clicks need the game in mouse mode. After stick input (the on-screen stick is a
+-- gamepad) it stays in gamepad mode for GamePadOverlapMouseMs (2000 ms by default), where enemy
+-- plates can be neither clicked nor moused over: a click right after walking silently missed until
+-- two seconds of mouse-only input had passed. Only for layouts that click plates; never in combat.
+local function mouseNameplates()
+    if InCombatLockdown() then return end
+    local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+    local set = (C_CVar and C_CVar.SetCVar) or SetCVar
+    if not (get and set) then return end
+    local ok, v = pcall(get, "GamePadOverlapMouseMs")
+    if ok and v ~= nil and tostring(v) ~= "0" then pcall(set, "GamePadOverlapMouseMs", "0") end
+end
 local beat, elapsed, dirty=0,0,true
 local function publish()
     beat=(beat+1)%4096
@@ -913,6 +949,7 @@ f:SetScript("OnEvent", function(_, event, unit)
     if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then flushReserved() end
     if applying then return end
     if event=="PLAYER_ENTERING_WORLD" then inWorld=true; nextIdentity=0 end
+    if enemyEnabled and (event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_REGEN_ENABLED") then pcall(mouseNameplates) end
     if event=="PLAYER_LEAVING_WORLD" then inWorld=false; nextIdentity=0; publishIdentity(GetTime()) end
     if event=="PLAYER_LOGIN" or event=="UPDATE_BINDINGS" or event=="PLAYER_REGEN_ENABLED" then bindingDirty=true end
     if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then
@@ -941,7 +978,13 @@ f:SetScript("OnUpdate",function(_,dt)
         end
     end
     if #slots==0 and enemyCount==0 and not partyEnabled and elapsed<.75 then return end
-    if elapsed<.10 and not (dirty and elapsed>=.033) then return end
+    -- A hover change is published on this very frame: the phone holds a click until it sees it.
+    local hovered = false
+    if enemyCount>0 then
+        local ok, changed = pcall(readHover)
+        hovered = ok and changed
+    end
+    if not hovered and elapsed<.10 and not (dirty and elapsed>=.033) then return end
     elapsed,dirty=0,false
     if bindingDirty and not InCombatLockdown() then
         local ok=pcall(bind)

@@ -12,6 +12,11 @@ object EnemySync {
         private set
     /** Any saved layout binds a radial slot, or a whole nearby-enemies menu, to enemy numbers. */
     @Volatile var enabled = false
+    /**
+     * A nameplate click is waiting for the game to show its cursor on the plate: read every
+     * presented frame instead of every 40 ms, so the press follows the game's hover at once.
+     */
+    @Volatile var urgent = false
 
     @JvmStatic fun reset() { snapshot = null }
 

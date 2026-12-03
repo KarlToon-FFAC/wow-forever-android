@@ -102,6 +102,8 @@ end
 CreateFrame=frame; UIParent=frame("Frame"); ActionButton1={action=1}
 function GetPhysicalScreenSize() return 1152,1152 end
 function InCombatLockdown() return combat end
+local cvars = {GamePadOverlapMouseMs="2000"}
+C_CVar = {GetCVar=function(n) return cvars[n] end, SetCVar=function(n, v) assert(not combat); cvars[n]=tostring(v) end}
 function GetTime() return now end
 function ClearOverrideBindings() assert(not combat); aliases={} end
 function SetOverrideBinding(_,_,key,cmd) assert(not combat and not busy[key]); aliases[key]=cmd end
@@ -188,16 +190,25 @@ C_Spell={GetSpellCooldownDuration=function(spell)
     return {start=0, duration=0}
 end}
 -- Nameplate fixtures. units[token] describes what the client would report.
-local units, platesByUnit, target = {}, {}, nil
+local units, platesByUnit, target, mouseover, secretHover = {}, {}, nil, nil, false
 local function unitField(u, field)
     local v = units[u] and units[u][field]
     return v
 end
 if enemyMode then
-    function UnitExists(u) if u=="target" then return target~=nil end return unitField(u,"exists") or false end
+    function UnitExists(u)
+        if u=="target" then return target~=nil end
+        if u=="mouseover" then return mouseover~=nil end
+        return unitField(u,"exists") or false
+    end
     function UnitCanAttack(_,u) return unitField(u,"hostile") or false end
     function UnitIsDead(u) return unitField(u,"dead") or false end
     function UnitIsUnit(a,b)
+        if a=="mouseover" then
+            if secretHover then return secret end
+            if b=="target" then return mouseover~=nil and mouseover==target end
+            return mouseover==b
+        end
         if a=="target" and b=="player" then return target=="player" end
         return b=="target" and a==target
     end
@@ -492,13 +503,16 @@ if enemyMode then
     end
     local function enemyWords()
         local s=L.enemyStart
-        assert(cell(s)==0xE4A and cell(s+1)==2 and cell(s+3)==12)
+        assert(cell(s)==0xE4A and cell(s+1)==3 and cell(s+3)==12)
         assert(cell(s+4+36)==checksum(s, s+3+36), "enemy checksum")
-        local out={flags=cell(s+2)%4, cycle=math.floor(cell(s+2)/4)}
+        local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048}
         for k=1,12 do
             local base=s+4+(k-1)*3
-            assert(cell(base)==k and cell(base+2)==0, "reserved word")
-            out[k]={bits=cell(base+1)}
+            local hover=cell(base+2)
+            assert(cell(base)==k and hover>=0 and hover<=2, "hover word")
+            -- No unit on a number: never under the cursor.
+            if cell(base+1)==0 then assert(hover==0, "hover on an empty number") end
+            out[k]={bits=cell(base+1), hover=hover}
         end
         return out
     end
@@ -520,6 +534,10 @@ if enemyMode then
         target="nameplate6"; event("PLAYER_TARGET_CHANGED"); step()
         assert(not badgeOn(fp)); checkMarker(markerOn(fp), 13, fp)
         wire=enemyWords(); assert(wire.flags>=2 and math.floor(wire[1].bits/2)%2==0)
+        -- Plate clicks need mouse mode right after stick input: never in combat, then on entering the world.
+        combat=true; event("PLAYER_ENTERING_WORLD"); assert(cvars.GamePadOverlapMouseMs=="2000")
+        combat=false; event("PLAYER_ENTERING_WORLD"); assert(cvars.GamePadOverlapMouseMs=="0")
+        cvars.GamePadOverlapMouseMs="2000"; event("PLAYER_REGEN_ENABLED"); assert(cvars.GamePadOverlapMouseMs=="0")
         print("Target-only relay passed: plates marked without badges, numbered and friendly targets both locatable.")
         return
     end
@@ -655,6 +673,22 @@ if enemyMode then
     assert(b1.target and b1.scripts.OnUpdate and b1.ring.shown and b1.glow.shown and b1.edge.color[1]==0)
     b1.scripts.OnUpdate(b1, .3); assert(b1.glow.alpha and b1.glow.alpha > .45)
     if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file); file:close() end
+    -- Hover: nothing under the cursor is a readable "no" for every live number.
+    assert(wire[1].hover==1 and wire[4].hover==1 and not wire.targetHover)
+    -- The game's own mouseover is relayed on the very next frame, without waiting for the 33 ms tick.
+    mouseover="nameplate14"; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire[2].hover==2 and wire[1].hover==1 and wire[3].hover==1 and not wire.targetHover)
+    assert(wire.flags==3 and wire.cycle>0, "hover bit leaves flags and the cycle key intact")
+    -- The target under the cursor sets bit 11 as well.
+    mouseover="nameplate2"; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire[1].hover==2 and wire[2].hover==1 and wire.targetHover)
+    -- A secret answer is "unknown", never a guess.
+    secretHover=true; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire[1].hover==0 and wire[2].hover==0 and not wire.targetHover)
+    secretHover=false; mouseover=nil; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire[1].hover==1 and wire[2].hover==1 and not wire.targetHover)
+    -- No change: the 33 ms throttle still holds.
+    local before=cell(20); hooks.OnUpdate(nil,.001); assert(cell(20)==before, "no publish without a change")
     -- Numbers are sticky: the ticker never renumbers live units.
     hooks.OnUpdate(nil,.26); hooks.OnUpdate(nil,.26)
     wire=enemyWords(); assert(wire[1].bits==1+2+8+16 and wire[2].bits==1)
@@ -783,7 +817,7 @@ if enemyFull then
     end
     assert(cycle, "cycle key bound")
     local s=L.enemyStart
-    assert(cell(s)==0xE4A and cell(s+1)==2 and math.floor(cell(s+2)/4)>0)
+    assert(cell(s)==0xE4A and cell(s+1)==3 and math.floor((cell(s+2)%2048)/4)>0)
     -- Stances beyond the two known forms report no key by design.
     for index=1,98 do assert(cell(23+(index-1)*7+1)>0, index) end
     print("Full layout binds all 106 actions plus the target-nearest-enemy key without collisions.")
@@ -867,4 +901,5 @@ combat=false; guarded=false; event('PLAYER_REGEN_ENABLED'); step(); assert(cells
 charges=1; step(); assert(cells[28]==0 and cells[29]==0)
 assert(barMode(0)==1+4+8)
 charges=0; rate=2; step(); assert(cells[28]==70)
+assert(cvars.GamePadOverlapMouseMs=="2000", "layouts without plate clicks leave the gamepad setting alone")
 print('Relay checks passed for all eight bars, paging, keys, combat strips, in-combat starts and resets, charges and rate.')

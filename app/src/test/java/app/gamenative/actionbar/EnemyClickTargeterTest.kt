@@ -49,6 +49,30 @@ class EnemyClickTargeterTest {
     /** When set, every requested scan is answered with this world by the next presented frame. */
     private var world: ((Long) -> Map<Int, ActionBarSync.ScreenPoint>)? = null
     private var answeredFrame: Long? = null
+    /**
+     * The game's own hover, as the relay reports it: when set, a numbered plate counts as under the
+     * game's cursor only once the cursor has sat on its bar for this long (WoW takes a move frames
+     * after the drawn cursor shows it). Null: the relay cannot tell (old addon, secret answer).
+     */
+    private var gameLagMs: Long? = null
+    private val trail = mutableListOf<Pair<Long, ActionBarSync.ScreenPoint>>()
+    private var urgent = false
+    private val urgentLog = mutableListOf<Boolean>()
+
+    /** The relayed frame with each live slot's hover word filled in from [gameLagMs]. */
+    private fun relayed(): EnemyFrame? {
+        val base = current ?: return null
+        val lag = gameLagMs ?: return base
+        val plates = world?.invoke(now).orEmpty()
+        // The game still has the cursor where it was [lag] ms ago (nowhere known yet: on no plate).
+        val seen = trail.lastOrNull { it.first <= now - lag }?.second
+        val sinceSeen = seen != null && trail.filter { it.first > now - lag }.all { it.second == seen }
+        val hoverOf = { k: Int ->
+            val plate = plates[k]
+            if (plate != null && sinceSeen && EnemyClickTargeter.onBar(seen!!, plate)) EnemySlot.HOVER_YES else EnemySlot.HOVER_NO
+        }
+        return base.copy(slots = base.slots.map { if (it.exists) it.copy(key = hoverOf(it.index)) else it })
+    }
 
     private fun frame(target: Int, alive: Set<Int> = setOf(1, 2, 3), hasTarget: Boolean = target != 0) = EnemyFrame(true, hasTarget,
         (1..12).map { EnemySlot(it, it in alive, it == target, false, true, 0, 0) }, 303)
@@ -57,8 +81,9 @@ class EnemyClickTargeterTest {
         pointer = { pointer },
         requestScan = { pending = it; scans++ },
         cancelScan = { if (pending === it) { pending = null; cancelled++ } },
-        frame = { current },
+        frame = { relayed() },
         presents = { presentsAt(now) },
+        urgentRelay = { urgent = it; urgentLog += it },
     )
 
     /**
@@ -77,13 +102,16 @@ class EnemyClickTargeterTest {
                 }
             }
             onTick(now)
+            if (trail.lastOrNull()?.second != pointer.at) trail += now to pointer.at
             delay = targeter.step(now)
+            if (trail.lastOrNull()?.second != pointer.at) trail += now to pointer.at
         }
     }
     private fun at(x: Int, y: Int) = ActionBarSync.ScreenPoint(x, y)
     private fun confirmOnRelease(index: Int) = { _: Long -> if (pointer.log.any { it.startsWith("release") }) current = frame(target = index) }
 
     @Test fun stillMarkerIsClickedWithOneJumpAndNoCheckAfterMoving() {
+        gameLagMs = 40
         world = { mapOf(2 to at(300, 210), 3 to at(900, 100)) }
         val started = now
         targeter.start(2, now)
@@ -93,7 +121,7 @@ class EnemyClickTargeterTest {
         assertEquals(1, targeter.jumps)
         val movedAt = pointer.times.getValue("move"); val pressedAt = pointer.times.getValue("press")
         val releasedAt = pointer.times.getValue("release")
-        assertTrue(pressedAt - movedAt >= EnemyClickTargeter.MIN_SETTLE_MS)
+        assertTrue("pressed only once the game has the cursor there", pressedAt - movedAt >= 40)
         assertTrue("snappy: pressed ${pressedAt - started} ms after the release of the wheel", pressedAt - started <= 140)
         assertTrue(releasedAt - pressedAt >= EnemyClickTargeter.HOLD_MS)
         // The cursor stays on the bar until WoW has handled the button-up.
@@ -105,7 +133,44 @@ class EnemyClickTargeterTest {
         assertFalse("motion lock released", pointer.locked)
     }
 
-    @Test fun settlesForTwoPresentedFramesNotAFixedDelay() {
+    @Test fun pressWaitsForTheGameToHaveTheCursorOnThePlateHoweverLongItLags() {
+        // The drawn cursor is on the plate at once; the game takes the move 120 ms later (slow frames,
+        // a long GPU queue). Pressing on the old schedule clicked where the cursor had been.
+        gameLagMs = 120
+        world = { mapOf(2 to at(80, 210)) }                // far left, far from the cursor's old spot
+        targeter.start(2, now)
+        run(onTick = confirmOnRelease(2))
+        val movedAt = pointer.times.getValue("move"); val pressedAt = pointer.times.getValue("press")
+        assertTrue("pressed ${pressedAt - movedAt} ms after the move", pressedAt - movedAt >= 120)
+        assertTrue("and right after the game showed the hover", pressedAt - movedAt <= 120 + 2 * EnemyClickTargeter.POLL_MS)
+        assertEquals(listOf("move 80,210", "press", "release", "move 640,360"), pointer.moves)
+        assertEquals(1, targeter.attempts)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+        // The relay is read every frame only while the job runs.
+        assertEquals(listOf(true, false), urgentLog.distinct())
+        assertFalse(urgent)
+    }
+
+    @Test fun gameThatNeverShowsTheHoverIsPressedAfterTheHoverWait() {
+        gameLagMs = 100_000
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now)
+        run(onTick = confirmOnRelease(2))
+        val settle = pointer.times.getValue("press") - pointer.times.getValue("move")
+        assertTrue("$settle ms", settle >= EnemyClickTargeter.HOVER_WAIT_MS && settle <= EnemyClickTargeter.HOVER_WAIT_MS + 2 * EnemyClickTargeter.POLL_MS)
+        assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
+    }
+
+    @Test fun relayFramesFromBeforeTheMoveNeverCountAsAHover() {
+        // Relay frames older than the move say "not under the cursor": that is never taken as a yes.
+        gameLagMs = 60
+        world = { mapOf(2 to at(300, 210)) }
+        targeter.start(2, now)
+        run(onTick = confirmOnRelease(2))
+        assertTrue(pointer.times.getValue("press") - pointer.times.getValue("move") >= 60)
+    }
+
+    @Test fun settlesForPresentedFramesNotAFixedDelayWithoutAHoverAnswer() {
         presentsAt = { it / 16 }                                     // 60 fps
         world = { mapOf(2 to at(300, 210)) }
         targeter.start(2, now)
@@ -120,6 +185,7 @@ class EnemyClickTargeterTest {
     }
 
     private fun assertMovingPlateIsHitWithOneJump(vx: Int, vy: Int) {
+        gameLagMs = 50
         val start = now
         val plateAt = { t: Long -> at(300 + ((t - start) * vx / 1000).toInt(), 210 + ((t - start) * vy / 1000).toInt()) }
         world = { t -> mapOf(2 to plateAt(t)) }
@@ -329,8 +395,11 @@ class EnemyClickTargeterTest {
     }
 
     @Test fun timingIsShortButSpansGameFrames() {
-        assertTrue(EnemyClickTargeter.SETTLE_FRAMES >= 2)
-        assertTrue(EnemyClickTargeter.SETTLE_MS in 60..100)
+        // Without a hover answer, a presented frame may predate the move by up to three frames.
+        assertTrue(EnemyClickTargeter.SETTLE_FRAMES >= 4)
+        assertTrue(EnemyClickTargeter.MIN_SETTLE_MS >= 50)
+        assertTrue(EnemyClickTargeter.SETTLE_MS in 120..180)
+        assertTrue(EnemyClickTargeter.HOVER_WAIT_MS in EnemyClickTargeter.SETTLE_MS..260)
         assertTrue(EnemyClickTargeter.HOLD_MS in 40..60)
         assertTrue(EnemyClickTargeter.RESTORE_DELAY_MS in 80..132)
         assertTrue(EnemyClickTargeter.CONFIRM_MS >= EnemyClickTargeter.RESTORE_DELAY_MS)

@@ -94,9 +94,16 @@ internal class XServerPointer(
  *     plate's position and its motion per frame;
  *  2. the cursor jumps once, straight to where the plate will be when the press is handled (the
  *     motion led by [LEAD_FRAMES] frames), and is never re-aimed at a moving plate;
- *  3. after [SETTLE_FRAMES] presented frames (WoW has drawn the cursor there, so the bar under it has
- *     the mouse focus) the button goes down, is held [HOLD_MS] and released. Other pointer motion
- *     (gyro, touchpad) is held off from the jump until the cursor is put back;
+ *  3. the button goes down only once the game itself has the cursor on that plate: the relay shows
+ *     the unit as the game's mouseover ([EnemySlot.hovered]). The drawn cursor moves at once, but
+ *     WoW takes the move in a later frame (the frames presented right after the move were simulated
+ *     before it), and a press handled before that lands where the cursor WAS: on empty ground, or
+ *     on a unit near the old spot. That is why the first press missed most for plates far from the
+ *     cursor's old spot (screen sides, a plate that just came into view, a second unit while one is
+ *     targeted) and why the next press, with the cursor already there, hit. Without a readable
+ *     hover the press waits [SETTLE_FRAMES] presented frames (and [MIN_SETTLE_MS]) instead. It is
+ *     held [HOLD_MS] and released. Other pointer motion (gyro, touchpad) is held off from the jump
+ *     until the cursor is put back;
  *  4. a numbered enemy not shown targeted within [CONFIRM_MS] gets one more try ([MAX_ATTEMPTS]); it
  *     re-reads the plate and presses where the cursor already is when that is still on the bar.
  * Only a Win32 relative move reported back outside the bar's hit box is corrected
@@ -111,6 +118,8 @@ internal class EnemyClickTargeter(
     private val frame: (Long) -> EnemyFrame? = { EnemySync.frame(it) },
     /** Count of presented game frames; null when unknown, in which case settling is timed only. */
     private val presents: () -> Long? = { ActionBarSync.presentCount() },
+    /** Asks for the relay on every presented frame while a press waits for the game's hover. */
+    private val urgentRelay: (Boolean) -> Unit = { EnemySync.urgent = it },
 ) {
     enum class Outcome { NONE, CLICKED, MISSED, CANCELLED }
     private enum class Phase { IDLE, SCANNING, PROBE, SETTLE, HOLD, RELEASED, VERIFY }
@@ -308,15 +317,25 @@ internal class EnemyClickTargeter(
     }
 
     private fun aim(target: ActionBarSync.ScreenPoint, now: Long) {
+        urgentRelay(true)
         pointer().moveTo(target.x, target.y)
         clickedAt = target
         movedAt = now; presentsAtMove = presents()
         phase = Phase.SETTLE; phaseAt = now
     }
 
-    /** WoW has rendered [SETTLE_FRAMES] frames since the move (and at least [MIN_SETTLE_MS] passed), or [SETTLE_MS] passed. */
+    /**
+     * The game has taken the move: it reports the plate's unit under the cursor. Without a readable
+     * answer, WoW has presented [SETTLE_FRAMES] frames since the move (and at least [MIN_SETTLE_MS]
+     * passed), or [SETTLE_MS] passed. A "not under the cursor" answer waits up to [HOVER_WAIT_MS].
+     */
     private fun settled(now: Long): Boolean {
         val elapsed = now - movedAt
+        when (hovered(now)) {
+            true -> return true
+            false -> return elapsed >= HOVER_WAIT_MS
+            null -> Unit
+        }
         if (elapsed >= SETTLE_MS) return true
         val before = presentsAtMove ?: return false
         val count = presents() ?: return false
@@ -348,6 +367,16 @@ internal class EnemyClickTargeter(
         return HOLD_MS
     }
 
+    /** Whether the game has the clicked unit under its cursor; null when the relay cannot tell. */
+    private fun hovered(now: Long): Boolean? {
+        val relayed = frame(now) ?: return null
+        if (wanted != CURRENT_TARGET) return relayed.slot(wanted)?.takeIf { it.exists }?.hovered
+        val index = relayed.targetIndex
+        if (index > 0) return relayed.slot(index)?.hovered
+        // The unnumbered target only reports a "yes"; anything else is unknown.
+        return if (relayed.targetHovered) true else null
+    }
+
     private fun targeted(now: Long) = wanted != CURRENT_TARGET && frame(now)?.slot(wanted)?.let { it.exists && it.target } == true
 
     /** Finishes; the pointer goes back first, after [RESTORE_DELAY_MS] since a release if one happened. */
@@ -370,6 +399,7 @@ internal class EnemyClickTargeter(
     }
 
     private fun finish(result: Outcome) {
+        urgentRelay(false)
         phase = Phase.IDLE; wanted = 0; scan = null; restore = null; markers = null; pendingResult = null; first = null
         outcome = result
     }
@@ -382,13 +412,19 @@ internal class EnemyClickTargeter(
         const val SCAN_TIMEOUT_MS = 250L
         /** No second frame in this time: the cursor jumps to the first sighting without a lead. */
         const val PROBE_TIMEOUT_MS = 70L
-        /** Presented frames after the jump before WoW is sure to have the cursor there. */
-        const val SETTLE_FRAMES = 2L
-        const val MIN_SETTLE_MS = 20L
+        /**
+         * Without a hover answer: presented frames after the jump before WoW is sure to have taken
+         * it. A presented frame was simulated one to three frames before (the GPU queue), so two were
+         * not enough: those could still predate the move.
+         */
+        const val SETTLE_FRAMES = 4L
+        const val MIN_SETTLE_MS = 50L
         /** Settle limit when frames are slow or not counted. */
-        const val SETTLE_MS = 80L
-        /** Frames from the probe frame until the press is handled: the settle frames plus the press's own. */
-        const val LEAD_FRAMES = SETTLE_FRAMES + 1f
+        const val SETTLE_MS = 150L
+        /** The game says the plate is not under the cursor (yet): wait this long for it, then press anyway. */
+        const val HOVER_WAIT_MS = 220L
+        /** Frames from the probe frame until the press is handled: the game's hover showing up, plus the press's own. */
+        const val LEAD_FRAMES = 4f
         /** Frame time assumed when the present counter cannot tell (30 fps). */
         const val FRAME_MS_GUESS = 33f
         /** Press to release, spanning a frame or two like a real tap. */
