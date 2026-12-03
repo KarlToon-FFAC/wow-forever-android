@@ -40,6 +40,12 @@
       "summary": "A main action bar replacement"
     },
     {
+      "id": 1788574,
+      "slug": "gamepad-cursor-fix",
+      "title": "Gamepad Cursor Fix",
+      "summary": "Use an analog-stick keypad (HORI, Azeron, etc.) without WoW hijacking your mouse cursor or Esc key."
+    },
+    {
       "id": 26120,
       "slug": "gathermate2",
       "title": "GatherMate2",
