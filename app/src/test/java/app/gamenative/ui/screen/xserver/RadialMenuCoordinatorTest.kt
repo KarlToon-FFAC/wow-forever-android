@@ -678,4 +678,116 @@ class RadialMenuCoordinatorTest {
         assertEquals(null, app.gamenative.actionbar.TargetNameplateClick.handler)
         enemies.reset()
     }
+
+
+    private fun tapMenu(menuId: String, x: Float = 700f, y: Float = 500f) {
+        assertTrue(menu.onRadialMenuTouchStart(3, x, y, menuId))
+        menu.onRadialMenuTouchEnd(3, true)
+    }
+
+    private fun withTapBinding(menuId: String, binding: Binding = Binding.KEY_TAB, block: () -> Unit) {
+        val radial = requireNotNull(profile.getRadialMenu(menuId))
+        radial.tapBinding = binding
+        try {
+            block()
+        } finally {
+            radial.tapBinding = Binding.NONE
+            menu.onRadialMenuInputCancelled()
+        }
+    }
+
+    @Test
+    fun tappingTheButtonFiresTheDefaultTapBindingEvenWithNoNearbyEnemies() {
+        val sync = app.gamenative.actionbar.EnemySync
+        sync.reset()
+        withTapBinding("near") {
+            tapMenu("near", 500f, 450f)
+            verify(controls).handleInputEvent(Binding.KEY_TAB, true, 0f)
+            verify(controls, never()).handleInputEvent(Binding.KEY_9, true, 0f)
+            verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        }
+        sync.reset()
+    }
+
+    @Test
+    fun selectingASectorFiresTheSlotAndNotTheDefaultTapBinding() {
+        val density = context.resources.displayMetrics.density
+        withTapBinding(RadialMenu.DEFAULT_ID) {
+            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+            menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
+            assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+            menu.onRadialMenuTouchEnd(3, true)
+            verify(controls).handleInputEvent(Binding.KEY_1, true, 0f)
+            verify(controls, never()).handleInputEvent(Binding.KEY_TAB, true, 0f)
+        }
+    }
+
+    @Test
+    fun draggingOutThenBackToCenterDoesNotFireTheDefaultTapBinding() {
+        val density = context.resources.displayMetrics.density
+        withTapBinding(RadialMenu.DEFAULT_ID) {
+            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+            menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
+            val overlay = host.getChildAt(0) as RadialMenuOverlayView
+            assertEquals(0, overlay.selectedIndex())
+            menu.onRadialMenuTouchMove(3, 700f, 500f)
+            assertEquals(-1, overlay.selectedIndex())
+            menu.onRadialMenuTouchEnd(3, true)
+            verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+            verify(controls, never()).handleInputEvent(Binding.KEY_TAB, true, 0f)
+        }
+    }
+
+    @Test
+    fun tappingDoesNothingWhenTheDefaultTapBindingIsUnset() {
+        assertTrue(requireNotNull(profile.getRadialMenu(RadialMenu.DEFAULT_ID)).tapBindingCombo.isEmpty)
+        tapMenu(RadialMenu.DEFAULT_ID)
+        verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_TAB, true, 0f)
+        menu.onRadialMenuInputCancelled()
+    }
+
+    @Test
+    fun aStationaryTapOnAWheelFiresTheDefaultTapBinding() {
+        withTapBinding(RadialMenu.DEFAULT_ID) {
+            tapMenu(RadialMenu.DEFAULT_ID)
+            verify(controls).handleInputEvent(Binding.KEY_TAB, true, 0f)
+            verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+        }
+    }
+
+    @Test
+    fun aTapWithinSlopStillFiresTheDefaultTapBinding() {
+        val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        withTapBinding(RadialMenu.DEFAULT_ID) {
+            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+            menu.onRadialMenuTouchMove(3, 700f + slop / 2f, 500f)
+            assertEquals(-1, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+            menu.onRadialMenuTouchEnd(3, true)
+            verify(controls).handleInputEvent(Binding.KEY_TAB, true, 0f)
+            verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+        }
+    }
+
+    @Test
+    fun releasingAControllerButtonWithoutAimingFiresTheDefaultTapBinding() {
+        withTapBinding(RadialMenu.DEFAULT_ID) {
+            menu.onRadialMenuButtonStateChanged(true)
+            menu.onRadialMenuButtonStateChanged(false)
+            verify(controls).handleInputEvent(Binding.KEY_TAB, true, 0f)
+            verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+        }
+    }
+
+    @Test
+    fun movingTheStickOutAndBackCancelsInsteadOfFiringTheDefaultTapBinding() {
+        withTapBinding(RadialMenu.DEFAULT_ID) {
+            menu.onRadialMenuButtonStateChanged(true)
+            menu.onRadialMenuVectorChanged(0f, -1f)
+            menu.onRadialMenuVectorChanged(0f, 0f)
+            menu.onRadialMenuButtonStateChanged(false)
+            verify(controls, never()).handleInputEvent(Binding.KEY_TAB, true, 0f)
+            verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
+        }
+    }
 }

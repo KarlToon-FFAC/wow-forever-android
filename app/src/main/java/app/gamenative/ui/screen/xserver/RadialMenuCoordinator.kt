@@ -101,6 +101,9 @@ class RadialMenuCoordinator(
     private val touchOrigin = PointF()
     private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var awaitingControlDrag = false
+    // True once the finger or stick leaves the center (or highlights a sector). A later
+    // return to the dead zone is a cancel, not a light tap of the default binding.
+    private var browsedSelection = false
     private var activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
     private val wheelCenter = PointF()
     private val activeDispatchedBindings = mutableListOf<Binding>()
@@ -350,6 +353,7 @@ class RadialMenuCoordinator(
             selectSlot(-1)
             return
         }
+        browsedSelection = true
         val grid = activeGrid
         val scale = maxOf(1f, magnitude)
         // The analog vector is normalized before mapping it to a finite visible menu.
@@ -464,6 +468,7 @@ class RadialMenuCoordinator(
         opener = source
         touchOrigin.set(point)
         awaitingControlDrag = source == Opener.CONTROL
+        browsedSelection = false
         val width = host.width.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.widthPixels.toFloat()
         val height = host.height.takeIf { it > 0 }?.toFloat()
@@ -485,13 +490,16 @@ class RadialMenuCoordinator(
 
     private fun close(commit: Boolean) {
         if (openMenu == null) return
+        val menu = openMenu!!
         val slot = overlayView.slots.getOrNull(overlayView.selectedIndex())
+        val fireDefaultTap = commit && slot == null && !browsedSelection && !menu.tapBindingCombo.isEmpty
         selectSlot(-1)
         overlayView.hide()
         inputControlsView?.setRadialMenuOpen(false)
         openMenu = null
         activeGrid = null
         opener = null
+        browsedSelection = false
         activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
         if (commit && slot != null) {
             if (slot.enemyIndex > 0) startEnemySeek(slot.enemyIndex)
@@ -500,6 +508,8 @@ class RadialMenuCoordinator(
                 else if (slot.actionBarSlot > 0) app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot)
                 else slot.bindingCombo,
             )
+        } else if (fireDefaultTap) {
+            dispatchBinding(menu.tapBindingCombo)
         }
     }
 
@@ -512,6 +522,9 @@ class RadialMenuCoordinator(
             if (dx * dx + dy * dy <= tapSlop * tapSlop) return
             awaitingControlDrag = false
         }
+        val travelX = point.x - touchOrigin.x
+        val travelY = point.y - touchOrigin.y
+        if (travelX * travelX + travelY * travelY > tapSlop * tapSlop) browsedSelection = true
         val origin = if (opener == Opener.CONTROL && menu.style == RadialMenu.Style.DIRECTIONAL && activeGrid == null) touchOrigin else wheelCenter
         val localX = point.x - origin.x
         val localY = point.y - origin.y
@@ -523,7 +536,9 @@ class RadialMenuCoordinator(
             RadialMenu.Style.DIRECTIONAL -> radialSlotIndex(localX, localY, overlayView.deadZone(menu.style),
                 overlayView.slots.size)
         }
-        selectSlot(if (overlayView.slots.getOrNull(index)?.isEnabled == true) index else -1)
+        val enabled = overlayView.slots.getOrNull(index)?.isEnabled == true
+        if (enabled) browsedSelection = true
+        selectSlot(if (enabled) index else -1)
     }
 
     private fun selectSlot(index: Int) {

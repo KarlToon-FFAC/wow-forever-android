@@ -172,6 +172,9 @@ internal const val NEARBY_PARTY_HINT =
     "打开时按当前队伍里实际存在的成员数自动生成 1–5 格（单人 1 格），显示队友姓名；整格按职业着色，并按当前血量百分比填充，无需逐格绑定队友"
 internal const val NEARBY_ENEMIES_HINT =
     "打开时按周围可攻击的敌对和中立单位数量自动生成 1–12 格，编号和颜色与姓名板徽标一致；无需逐格绑定敌方 #x"
+internal const val TAP_BINDING_TITLE = "轻点默认按键"
+internal const val TAP_BINDING_HINT = "未选择任何选项直接轻点按钮时触发（例如绑定 Tab 快速选最近敌人）"
+internal const val TAP_BINDING_NONE = "无"
 
 internal fun newRadialMenu(name: String): RadialMenu = RadialMenu().apply {
     id = UUID.randomUUID().toString()
@@ -211,6 +214,8 @@ private fun RadialMenuEditor(
     var displayLabels by remember(menu) { mutableStateOf(menu.showIconLabels) }
     var nearbyEnemies by remember(menu) { mutableStateOf(menu.isNearbyEnemies) }
     var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies) }
+    var tapBinding by remember(menu) { mutableStateOf(menu.tapBindingCombo) }
+    var editingTapBinding by remember { mutableStateOf(false) }
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
     var slotCount by remember(menu) {
         mutableIntStateOf(initialSlots.size.coerceIn(1, RadialMenu.MAX_SLOTS))
@@ -249,6 +254,7 @@ private fun RadialMenuEditor(
             showIconLabels = displayLabels
             isNearbyEnemies = nearbyEnemies
             isNearbyParty = nearbyParty && !nearbyEnemies
+            tapBindingCombo = tapBinding
         }
         for (index in 0 until slotCount) {
             nextMenu.addSlot(slots[index].toSlot())
@@ -327,6 +333,26 @@ private fun RadialMenuEditor(
                 title = { Text(NEARBY_PARTY_TITLE) },
                 subtitle = { Text(NEARBY_PARTY_HINT) },
                 state = nearbyParty, onCheckedChange = { nearbyParty = it; if (it) nearbyEnemies = false },
+            )
+            SettingsMenuLink(
+                colors = settingsTileColors(),
+                title = { Text(TAP_BINDING_TITLE) },
+                subtitle = { Text(TAP_BINDING_HINT) },
+                action = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (tapBinding.isEmpty) TAP_BINDING_NONE else tapBinding.toString(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!tapBinding.isEmpty) {
+                            TextButton(onClick = { tapBinding = BindingCombo.none() }) {
+                                Text("清除")
+                            }
+                        }
+                    }
+                },
+                onClick = { editingTapBinding = true },
             )
             // The configured slots are kept (and restored when the switch goes off) but unused.
             if (!nearbyEnemies && !nearbyParty) {
@@ -423,6 +449,24 @@ private fun RadialMenuEditor(
             slots[index] = slots[index].copy(icon = key)
             iconSlotToEdit = null
         }, onClose = { iconSlotToEdit = null })
+    }
+    if (editingTapBinding) {
+        ControllerBindingDialog(
+            buttonName = TAP_BINDING_TITLE,
+            currentBinding = tapBinding.primaryBinding.takeIf { it != Binding.NONE },
+            currentBindingCombo = tapBinding,
+            onDismiss = { editingTapBinding = false },
+            onBindingSelected = {},
+            onBindingComboSelected = { bindingCombo ->
+                val binding = if (bindingCombo?.bindings?.contains(Binding.OPEN_RADIAL_MENU) == true) {
+                    BindingCombo.none()
+                } else {
+                    bindingCombo ?: BindingCombo.none()
+                }
+                tapBinding = binding
+                editingTapBinding = false
+            },
+        )
     }
     bindingSlotToEdit?.let { slotIndex ->
         ControllerBindingDialog(
