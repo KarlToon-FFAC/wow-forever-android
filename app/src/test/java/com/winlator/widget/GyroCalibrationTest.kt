@@ -85,7 +85,7 @@ class GyroCalibrationTest {
         GyroController.toDisplayFrame(floatArrayOf(1f, 2f, 3f), Surface.ROTATION_270, out)
         assertEquals(listOf(-2f, 1f, 3f), out.toList())
         // Flat phone: gravity along the screen normal cannot express screen roll.
-        assertTrue(GyroController.tiltRadians(floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 0f, 1f), true).isNaN())
+        assertEquals(0f, GyroController.tiltRadians(floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 0f, 1f), true), 0f)
     }
 
     @Test fun rotationVectorAndGravitySensorsAgreeOnUp() {
@@ -324,6 +324,83 @@ class GyroVerticalZeroTest {
         }
         // Phone flat: the wheel angle is undefined and reads 0 instead of jumping.
         assertEquals(0f, GyroController.verticalTiltRadians(floatArrayOf(0.1f, 0.05f, 0.99f), true), 0f)
+    }
+
+
+    // ---- Pitch-independent steering (t18u: slow at a normal 31° grip, exact only at 90°) ----
+
+    /** Display-frame up for a phone pitched [alpha]° up from flat, wheel-tilted [roll]° (+ = right). */
+    private fun grip(alpha: Double, roll: Double) = pose(90.0 - alpha, roll)
+
+    private val userTilt = { calibrated: FloatArray? ->
+        val base = GyroSettings(mode = GyroSettings.MODE_RIGHT_STICK, tiltSteeringEnabled = true,
+            tiltFullScaleDegrees = 60f, tiltDeadzoneDegrees = 2f)
+        if (calibrated == null) base else base.withCalibration(calibrated, null)
+    }
+
+    @Test fun steeringWheelTiltIsIdenticalAtEveryHoldingPitch() {
+        val expected = (20f - 2f) / (60f - 2f)
+        val neutrals = listOf(null, grip(31.0, 0.0), grip(31.0, -8.0))
+        for (type in sensorTypes) for (neutral in neutrals) for (roll in listOf(false, true)) {
+            val settings = userTilt(neutral).copy(screenRollSteering = roll)
+            val offset = if (neutral === neutrals[2]) -8.0 else 0.0
+            for (alpha in listOf(90.0, 60.0, 45.0, 31.0, 20.0)) {
+                val r = rig(type, settings = settings)
+                val right = feed(r, grip(alpha, offset + 20.0))
+                val left = feed(r, grip(alpha, offset - 20.0))
+                val label = "type $type neutral ${neutral?.toList()} roll $roll alpha $alpha"
+                assertEquals(label, expected, right, 2e-4f)
+                assertEquals(label, -right, left, 2e-4f)
+            }
+        }
+    }
+
+    @Test fun pitchingAloneNeverSteers() {
+        for (type in sensorTypes) for (neutral in listOf(null, grip(31.0, 0.0))) {
+            val r = rig(type, settings = userTilt(neutral))
+            for (alpha in listOf(31.0, 50.0, 20.0, 75.0, 90.0, 16.0)) {
+                assertEquals("type $type alpha $alpha", 0f, feed(r, grip(alpha, 0.0)), 0f)
+            }
+        }
+        // Crooked calibrated grip: pitching about the grip's own horizontal axis keeps it centered.
+        val crooked = grip(31.0, -8.0)
+        for (alpha in listOf(20.0, 50.0, 70.0)) {
+            assertEquals(0f, GyroController.tiltRadians(crooked, grip(alpha, -8.0), false), 1e-6f)
+        }
+    }
+
+    @Test fun nearFlatFadesSmoothlyWithoutNaNOrJumps() {
+        for (type in listOf(Sensor.TYPE_GRAVITY, Sensor.TYPE_GAME_ROTATION_VECTOR)) {
+            for (neutral in listOf(null, grip(31.0, 0.0))) {
+                val r = rig(type, settings = userTilt(neutral))
+                var previous = Float.NaN
+                var alpha = 25.0
+                while (alpha >= 0.0) {
+                    val x = feed(r, grip(alpha, 20.0))
+                    assertTrue("alpha $alpha", x.isFinite())
+                    if (alpha < 12.0) assertEquals("alpha $alpha", 0f, x, 0f)
+                    if (!previous.isNaN()) {
+                        assertTrue("monotonic at $alpha", x <= previous + 1e-6f)
+                        assertTrue("jump at $alpha: $previous -> $x", previous - x < 0.12f)
+                    }
+                    previous = x
+                    alpha -= 0.5
+                }
+            }
+        }
+        // Pure math: continuous fade, no NaN even at exactly flat or upside down.
+        assertEquals(0f, GyroController.flatFade(GyroController.FLAT_FADE_START), 0f)
+        assertEquals(1f, GyroController.flatFade(GyroController.FLAT_FADE_END), 0f)
+        assertEquals(0f, GyroController.verticalTiltRadians(floatArrayOf(0f, 0f, 1f), false), 0f)
+        assertEquals(0f, GyroController.tiltRadians(grip(31.0, 0.0), floatArrayOf(0f, 0f, -1f), false), 0f)
+    }
+
+    @Test fun oldAsinMeasureWasAttenuatedBySinPitch() {
+        // Documents the reported bug: asin(-ux) gave asin(sin20°·sin31°) ≈ 10.1° for a 20° tilt.
+        val up = grip(31.0, 20.0)
+        assertEquals(10.15, Math.toDegrees(kotlin.math.asin(-up[0].toDouble())), 0.1)
+        assertEquals(rad(20.0), GyroController.verticalTiltRadians(up, false), 1e-5f)
+        assertEquals(rad(20.0), GyroController.verticalTiltRadians(grip(90.0, 20.0), false), 1e-5f)
     }
 
     private fun rad(d: Double) = Math.toRadians(d).toFloat()

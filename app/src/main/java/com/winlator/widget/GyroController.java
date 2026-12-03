@@ -37,8 +37,6 @@ class GyroController implements SensorEventListener {
     private static final float MAX_MOUSE_EVENT_DELTA_SECONDS = 0.25f;
     private static final float MAX_SMOOTHING_DELTA_SECONDS = 0.05f;
     private static final float RADIANS_TO_DEGREES = (float)(180.0 / Math.PI);
-    /** Gravity must lean at least ~11.5° off the measuring axis for a well-conditioned angle. */
-    static final float MIN_TILT_PROJECTION = 0.2f;
     /** Per-sample low-pass weight when tilt has to come from the raw accelerometer. */
     static final float ACCELEROMETER_UP_FILTER = 0.1f;
     static final long CALIBRATION_SETTLE_MS = 250L;
@@ -385,64 +383,67 @@ class GyroController implements SensorEventListener {
     }
 
     /**
-     * Default (uncalibrated) steering angle against true vertical-to-ground. {@code up} is the unit
-     * world-up vector in display coordinates (x right, y up the screen, z out of the screen), so it
-     * already follows the current display rotation: "vertical" always means gravity lying in the
-     * screen's own vertical plane (ux == 0) in whatever orientation the UI is drawn.
-     *
-     * <ul>
-     *   <li>Tilt left/right (rotation about the screen's vertical axis, phone flat-ish or pitched):
-     *       {@code asin(-ux)}, the angle between gravity and the vertical plane. Pitching the phone
-     *       toward or away from you leaves ux at 0, so it never steers, and equal left/right tilts
-     *       are exact mirror images.</li>
-     *   <li>Screen roll (steering wheel, rotation about the screen normal): the twist
-     *       {@code atan2(-ux, uy)}, which is the full wheel angle however far the phone is pitched.
-     *       With the phone nearly flat the wheel angle is undefined, so it reads 0.</li>
-     * </ul>
-     *
-     * @return radians, positive = right.
+     * Below ~15° from flat the screen-plane wheel angle loses meaning (gravity points almost
+     * straight out of the screen), so its weight fades smoothly to 0 by ~12° instead of jumping.
      */
-    static float verticalTiltRadians(float[] up, boolean screenRoll) {
-        if (screenRoll) {
-            if (up[1] < MIN_TILT_PROJECTION) return 0f;
-            return (float)Math.atan2(-up[0], up[1]);
-        }
-        return (float)Math.asin(Math.max(-1f, Math.min(1f, -up[0])));
+    static final float FLAT_FADE_START = (float)Math.sin(Math.toRadians(12.0));
+    static final float FLAT_FADE_END = (float)Math.sin(Math.toRadians(15.0));
+
+    /** Smoothstep weight from the in-screen length of gravity ({@code hypot(ux, uy) = sin(pitch)}). */
+    static float flatFade(float planar) {
+        if (!(planar > FLAT_FADE_START)) return 0f;
+        if (planar >= FLAT_FADE_END) return 1f;
+        float t = (planar - FLAT_FADE_START) / (FLAT_FADE_END - FLAT_FADE_START);
+        return t * t * (3f - 2f * t);
     }
 
     /**
-     * Signed steering angle from the neutral pose, using only gravity so turning your body (yaw)
-     * never steers. Both vectors are display-frame "up".
+     * Default (uncalibrated) steering angle against true vertical-to-ground. {@code up} is the unit
+     * world-up vector in display coordinates (x right, y up the screen, z out of the screen), so it
+     * follows the current display rotation.
      *
-     * <p>The frame is first turned about the screen normal so the neutral pose has no sideways lean.
-     * A crooked grip then becomes the true center, which makes equal left and right tilts produce
-     * mirror-image angles; the old Euler roll minus a captured center did not.
+     * <p>Tilting the phone like a steering wheel by θ while it is pitched α from flat gives
+     * {@code up = (-sinθ·sinα, cosθ·sinα, cosα)}. The old {@code asin(-ux) = asin(sinθ·sinα)} shrank
+     * with the grip: exact at α = 90° (upright) but about half at a normal 31° grip. The in-screen
+     * angle {@code atan2(-ux, uy) = atan2(sinθ·sinα, cosθ·sinα)} is exactly θ at every pitch, and
+     * pitching alone keeps ux = 0, so it never steers. Tilt and screen-roll steering share this
+     * measurement; they differ only in how the stick responds.
      *
-     * @param screenRoll true for a twist about the screen normal (steering wheel), false for the
-     *                   classic roll about the screen's vertical axis.
-     * @return radians, positive = right, or NaN when gravity is too close to the measuring axis.
+     * @param screenRoll kept for call-site symmetry; both styles use the same angle.
+     * @return radians, positive = right; fades to 0 when the phone is nearly flat.
+     */
+    static float verticalTiltRadians(float[] up, boolean screenRoll) {
+        float planar = (float)Math.hypot(up[0], up[1]);
+        float weight = flatFade(planar);
+        if (weight == 0f) return 0f;
+        return weight * (float)Math.atan2(-up[0], up[1]);
+    }
+
+    /**
+     * Signed steering angle from a calibrated neutral pose, using only gravity so turning your body
+     * (yaw) never steers. Both vectors are display-frame "up".
+     *
+     * <p>Measures the in-screen angle between the neutral and current gravity directions: the
+     * steering-wheel angle about the screen normal, independent of how far the phone is pitched,
+     * and exactly symmetric around a crooked calibrated grip. Pitching toward/away from you keeps
+     * the in-screen direction, so it reads 0. A neutral calibrated almost flat has no in-screen
+     * direction, so screen-up is used as the reference instead.
+     *
+     * @param screenRoll kept for call-site symmetry; both styles use the same angle.
+     * @return radians, positive = right; fades to 0 when the phone is nearly flat.
      */
     static float tiltRadians(float[] neutralUp, float[] up, boolean screenRoll) {
-        float nx = neutralUp[0], ny = neutralUp[1], nz = neutralUp[2];
+        float nx = neutralUp[0], ny = neutralUp[1];
         float neutralPlanar = (float)Math.hypot(nx, ny);
-        if (screenRoll) {
-            float planar = (float)Math.hypot(up[0], up[1]);
-            if (neutralPlanar < MIN_TILT_PROJECTION || planar < MIN_TILT_PROJECTION) return Float.NaN;
-            // Gravity seen from the device turns counter-clockwise when the phone turns clockwise.
-            return (float)Math.atan2(nx * up[1] - ny * up[0], nx * up[0] + ny * up[1]);
+        if (neutralPlanar < FLAT_FADE_END) {
+            nx = 0f;
+            ny = 1f;
         }
-        float c = 1f, s = 0f;
-        if (neutralPlanar >= MIN_TILT_PROJECTION) {
-            c = ny / neutralPlanar;
-            s = nx / neutralPlanar;
-        }
-        float ux = up[0] * c - up[1] * s;
-        float uz = up[2];
-        float neutralX = nx * c - ny * s;
-        if ((float)Math.hypot(neutralX, nz) < MIN_TILT_PROJECTION
-                || (float)Math.hypot(ux, uz) < MIN_TILT_PROJECTION) return Float.NaN;
-        // Same convention as getOrientation roll (atan2(-x, z)), measured relative to the neutral.
-        return (float)Math.atan2(neutralX * uz - nz * ux, neutralX * ux + nz * uz);
+        float planar = (float)Math.hypot(up[0], up[1]);
+        float weight = flatFade(planar);
+        if (weight == 0f) return 0f;
+        // Gravity seen from the device turns counter-clockwise when the phone turns clockwise.
+        return weight * (float)Math.atan2(nx * up[1] - ny * up[0], nx * up[0] + ny * up[1]);
     }
 
     /** Captures the current pose and gyroscope drift while the phone is held still. */
