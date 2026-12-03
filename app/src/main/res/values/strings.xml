@@ -117,6 +117,10 @@
     <string name="enemy_targeting_click_description">点血条上的编号标记选中；找不到就不操作。</string>
     <string name="enemy_targeting_tab">Tab 闭环切换</string>
     <string name="enemy_targeting_tab_description">循环“选择最近的敌人”直到选中该编号。</string>
+    <string name="enemy_click_button_title">姓名板按钮点击方式</string>
+    <string name="enemy_click_button_left">左键点击</string>
+    <string name="enemy_click_button_right">右键点击</string>
+    <string name="enemy_click_button_description">左键只选中目标；右键选中后立即开始自动攻击，对 NPC 则是对话/交互。用于转盘里的敌方编号与周围非友方菜单（鼠标点击血条模式）。「点击当前目标姓名板（左键/右键）」可在按键绑定的「额外」类别里绑到任意按钮。</string>
     <string name="tools_wine_processes_running_hint">%1$d running, tap/click a process to close</string>
     <string name="tools_wine_processes_empty">No running EXEs detected.</string>
     <string name="performance_hud">Performance HUD</string>

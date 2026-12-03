@@ -1,5 +1,5 @@
 -- Run with Lua 5.1+ from the project root. Drive the real addon with WoW API fixtures.
--- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars.
+-- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars, targetonly.
 local hooks, cells, events, aliases = {}, {}, {}, {}
 local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
@@ -141,7 +141,8 @@ local mode = arg and arg[2]
 local stanceMode = mode=="stance"
 local enemyFull = mode=="enemyfull"
 local guidMode = mode=="enemyguid"
-local enemyMode = mode=="enemy" or guidMode
+local targetOnly = mode=="targetonly"
+local enemyMode = mode=="enemy" or guidMode or targetOnly
 local barsMode = mode=="bars"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
@@ -194,18 +195,26 @@ if enemyMode then
     function UnitExists(u) if u=="target" then return target~=nil end return unitField(u,"exists") or false end
     function UnitCanAttack(_,u) return unitField(u,"hostile") or false end
     function UnitIsDead(u) return unitField(u,"dead") or false end
-    function UnitIsUnit(a,b) return b=="target" and a==target end
+    function UnitIsUnit(a,b)
+        if a=="target" and b=="player" then return target=="player" end
+        return b=="target" and a==target
+    end
     function UnitClassification(u) return unitField(u,"class") or "normal" end
     function UnitGUID(u) return units[u] and units[u].guid end
     function UnitIsTapDenied(u) return unitField(u,"tap") or false end
     function UnitAffectingCombat(u) if u=="player" then return combat end return unitField(u,"combat") or false end
     function UnitReaction(u) return unitField(u,"reaction") end
     function UnitIsFriend(_,u) return unitField(u,"friend") end
-    C_NamePlate={GetNamePlateForUnit=function(u) return platesByUnit[u] end}
+    C_NamePlate={GetNamePlateForUnit=function(u)
+        if u=="target" then return target and platesByUnit[target] end
+        return platesByUnit[u]
+    end}
 end
 if enemyMode then busy["TAB"]="TARGETNEARESTENEMY" end
 local enemyConfig = enemyMode and {count=4, dirs={[1]=0,[2]=90,[3]=180,[4]=270}} or nil
 if enemyFull then enemyConfig = {count=12, nearby=true, dirs={}} end
+-- Only the "click the current target's nameplate" button is bound: no enemy numbers anywhere.
+if targetOnly then enemyConfig = {count=0, target=true, dirs={}} end
 loading=true
 local addonNs = {slots=selected, enemy=enemyConfig}
 assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars', addonNs)
@@ -319,6 +328,14 @@ if enemyMode then
             if holder.kids then for kid in pairs(holder.kids) do if kid.cells and kid.shown then return kid end end end
         end
     end
+    local function markersOn(p)
+        local n = 0
+        for _, holder in ipairs({p, addonNs.findHealthBar(p)}) do
+            if holder.kids then for kid in pairs(holder.kids) do if kid.cells and kid.shown then n = n + 1 end end end
+            if holder == addonNs.findHealthBar(p) then break end
+        end
+        return n
+    end
     -- Independent copy of the marker code shared with EnemyMarker.kt.
     local function expectedMarker(k)
         local pal={{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
@@ -366,6 +383,27 @@ if enemyMode then
             out[k]={bits=cell(base+1)}
         end
         return out
+    end
+    if targetOnly then
+        step(); assert(events.NAME_PLATE_UNIT_ADDED and events.PLAYER_TARGET_CHANGED)
+        -- Hostile plates are still numbered and marked for the relay, but no badge is shown.
+        local hp=plate(30); units.nameplate5={exists=true, hostile=true}; platesByUnit.nameplate5=hp
+        event("NAME_PLATE_UNIT_ADDED","nameplate5"); step()
+        assert(not badgeOn(hp), "no numbered badge without enemy numbers in any layout")
+        checkMarker(markerOn(hp), 1, hp)
+        local wire=enemyWords(); assert(wire[1].bits%2==1 and wire.flags<2)
+        -- The hostile target is found through its relayed number: no target marker on top.
+        target="nameplate5"; event("PLAYER_TARGET_CHANGED"); step()
+        wire=enemyWords(); assert(wire.flags>=2 and math.floor(wire[1].bits/2)%2==1)
+        assert(markersOn(hp)==1)
+        -- A friendly NPC target has no number: its plate gets the target marker 13.
+        local fp=plate(40); units.nameplate6={exists=true, hostile=false, reaction=5, friend=true}; platesByUnit.nameplate6=fp
+        event("NAME_PLATE_UNIT_ADDED","nameplate6")
+        target="nameplate6"; event("PLAYER_TARGET_CHANGED"); step()
+        assert(not badgeOn(fp)); checkMarker(markerOn(fp), 13, fp)
+        wire=enemyWords(); assert(wire.flags>=2 and math.floor(wire[1].bits/2)%2==0)
+        print("Target-only relay passed: plates marked without badges, numbered and friendly targets both locatable.")
+        return
     end
     if guidMode then
         step()
@@ -587,6 +625,30 @@ if enemyMode then
     -- Removing the plate hides its marker with the badge.
     event("NAME_PLATE_UNIT_REMOVED", "nameplate8")
     assert(not badgeOn(pp) and not markerOn(pp))
+    -- The current target's plate without a number (a friendly NPC here) carries marker 13 on its bar.
+    local fp=plate(60); local friendBar=frame("Frame"); friendBar.level=58; fp.UnitFrame={healthBar=friendBar}
+    units.nameplate20={exists=true, hostile=false, reaction=5, friend=true}; platesByUnit.nameplate20=fp
+    event("NAME_PLATE_UNIT_ADDED","nameplate20")
+    assert(not badgeOn(fp) and not markerOn(fp), "friendly plates get no number")
+    target="nameplate20"; event("PLAYER_TARGET_CHANGED"); step()
+    checkMarker(markerOn(fp), 13, friendBar)
+    assert(markerOn(fp).parent==friendBar and markerOn(fp).level==60+10)
+    local wire13=enemyWords(); assert(wire13.flags>=2)
+    for k=1,12 do assert(math.floor(wire13[k].bits/2)%2==0, "no numbered target") end
+    -- A numbered target needs no second marker: its number is relayed as the target.
+    target="nameplate7"; event("PLAYER_TARGET_CHANGED"); step()
+    assert(not markerOn(fp) and markersOn(bp)==1)
+    wire13=enemyWords(); assert(math.floor(wire13[1].bits/2)%2==1)
+    -- Back on the NPC, then its plate goes away: the marker goes at once, the client still answers for it.
+    target="nameplate20"; event("PLAYER_TARGET_CHANGED"); step(); assert(markerOn(fp))
+    event("NAME_PLATE_UNIT_REMOVED","nameplate20"); assert(not markerOn(fp))
+    units.nameplate20=nil; platesByUnit.nameplate20=nil; hooks.OnUpdate(nil,.26); assert(not markerOn(fp))
+    -- Targeting yourself never marks the personal resource plate; no target, no marker.
+    local self=plate(70); platesByUnit.player=self
+    target="player"; event("PLAYER_TARGET_CHANGED"); step(); assert(not markerOn(self))
+    target=nil; event("PLAYER_TARGET_CHANGED"); step()
+    for _,fr in ipairs(frames) do if fr.cells and fr.shown then assert(fr.parent~=fp and fr.parent~=self) end end
+    print("Target nameplate marker passed for unnumbered (friendly) targets, numbered targets, plate removal, self-target and no target.")
     print("Enemy badge and marker passed for left-of-bar anchoring on Blizzard and lazily created Plater bars, deterministic 1..12 marker codes and mouse-transparent frames.")
     print("Enemy nameplate relay passed for the relayed target-nearest-enemy key, sticky compact numbers across high and neutral tokens, target highlight, removal, reuse delay and wire encoding.")
     return

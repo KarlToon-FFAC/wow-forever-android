@@ -11,10 +11,14 @@ import kotlin.math.roundToInt
  * At one UI unit per physical pixel it is a 22x7 block: a 1-pixel black border around five 4x5 cells
  * `[white][d1][d2][check][white]`. Data cells use six saturated colours (red, green, blue, yellow,
  * cyan, magenta), so every channel is either fully on or off and survives scaling, blending at cell
- * edges and mild noise. Number k (1..12) is v = k - 1 with d1 = v / 6, d2 = v % 6 and
+ * edges and mild noise. Number k (1..13) is v = k - 1 with d1 = v / 6, d2 = v % 6 and
  * check = (d1 + d2 + 4) % 6; any single wrong data cell fails the check. Shared with ActionBars.lua.
+ * Numbers 1..12 mark the numbered non-friendly plates; [TARGET] marks the current target's plate when
+ * that plate has no number (a friendly or non-attackable NPC, or a 13th enemy).
  */
 internal object EnemyMarker {
+    const val TARGET = 13
+    const val MAX_INDEX = TARGET
     const val CELLS = 5
     const val CELL_WIDTH = 4
     const val CELL_HEIGHT = 5
@@ -23,7 +27,7 @@ internal object EnemyMarker {
     private const val WHITE = 7
 
     fun encode(index: Int): IntArray {
-        require(index in 1..12)
+        require(index in 1..MAX_INDEX)
         val v = index - 1
         val d1 = v / 6
         val d2 = v % 6
@@ -36,8 +40,8 @@ internal object EnemyMarker {
         val d1 = PALETTE.indexOf(classes[1])
         val d2 = PALETTE.indexOf(classes[2])
         val check = PALETTE.indexOf(classes[3])
-        if (d1 !in 0..1 || d2 < 0 || check != (d1 + d2 + 4) % 6) return 0
-        return d1 * 6 + d2 + 1
+        if (d1 < 0 || d2 < 0 || check != (d1 + d2 + 4) % 6) return 0
+        return (d1 * 6 + d2 + 1).takeIf { it <= MAX_INDEX } ?: 0
     }
 
     /** Centre of a marker in frame-buffer pixels, with the number of scan rows that confirmed it. */

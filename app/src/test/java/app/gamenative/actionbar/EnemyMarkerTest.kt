@@ -186,4 +186,23 @@ class EnemyMarkerTest {
             }
         }
     }
+
+    @Test fun targetMarkerThirteenRoundTripsAndIsFoundBesideTheNumbers() {
+        val code = EnemyMarker.encode(EnemyMarker.TARGET)
+        assertEquals(EnemyMarker.TARGET, EnemyMarker.decode(code))
+        // Same palette and check rule as ActionBars.lua: v = 12 -> d1 = 2 (blue), d2 = 0 (red), check = 0 (red).
+        assertEquals(listOf(7, 1, 4, 4, 7), code.toList())
+        for (cell in 1..3) for (other in EnemyMarker.PALETTE) {
+            if (other == code[cell]) continue
+            assertEquals(0, EnemyMarker.decode(code.copyOf().also { it[cell] = other }))
+        }
+        // Anything past 13 is not a marker.
+        assertEquals(0, EnemyMarker.decode(intArrayOf(7, 1, 2, 2, 7)))
+        val pixels = frame(3)
+        EnemyMarker.draw(pixels, stride, 200, 100, 1)
+        EnemyMarker.draw(pixels, stride, 600, 300, EnemyMarker.TARGET, 1.5f)
+        val hits = scan(pixels)
+        assertEquals(setOf(1, EnemyMarker.TARGET), hits.keys)
+        assertEquals(600 + 33 / 2f, hits.getValue(EnemyMarker.TARGET).x, 2f)
+    }
 }

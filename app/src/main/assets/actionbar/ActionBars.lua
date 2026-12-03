@@ -4,9 +4,12 @@ local _, ns = ...
 local slots = ns.slots or {}
 -- ns.enemy = {count=N, dirs={[k]=degrees}} turns on enemy numbering. Visible non-friendly
 -- nameplates (any nameplate1..40 token) receive sticky compact numbers 1..12; count only
--- enables the feature, every number up to 12 is always tracked and relayed.
+-- enables the feature, every number up to 12 is always tracked and relayed. target=true (the
+-- "click the current target's nameplate" button) needs the markers too: alone (count=0) it numbers
+-- and marks plates for the relay without showing the numbered badges.
 local enemyConfig = type(ns.enemy)=="table" and ns.enemy or {}
-local enemyEnabled = (tonumber(enemyConfig.count) or 0) > 0 or enemyConfig.nearby == true
+local showBadges = (tonumber(enemyConfig.count) or 0) > 0 or enemyConfig.nearby == true
+local enemyEnabled = showBadges or enemyConfig.target == true
 local enemyCount = enemyEnabled and 12 or 0
 local enemyUnits = enemyEnabled and 40 or 0
 local enemyDirs = type(enemyConfig.dirs)=="table" and enemyConfig.dirs or {}
@@ -628,6 +631,22 @@ local function levelOf(frame)
     local level = frame and readable(frame.GetFrameLevel, frame)
     return type(level) == "number" and level or 0
 end
+-- Puts marker m on the plate's health bar; returns the base frame level of plate and bar.
+local function anchorMarker(m, plate, bar)
+    local holder = plate
+    if bar ~= plate and pcall(m.SetParent, m, bar) then holder = bar else pcall(m.SetParent, m, plate) end
+    local strata = readable(holder.GetFrameStrata, holder)
+    if type(strata) == "string" and m.SetFrameStrata then pcall(m.SetFrameStrata, m, strata) end
+    local base = math.max(levelOf(plate), levelOf(bar))
+    -- Vertically centred on the bar, just left of its centre text (offsets are physical pixels).
+    -- A plate drawn in front also hides this marker, so a click never lands on the wrong unit.
+    m:ClearAllPoints(); m:SetPoint("CENTER", bar, "CENTER", MARK_X, 0)
+    m:SetFrameLevel(math.min(9000, base + 10))
+    if m.SetIgnoreParentScale then m:SetIgnoreParentScale(true) end
+    if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(true) end
+    markerScale(m)
+    return base
+end
 local function mount(k, unit)
     if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return false end
     local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
@@ -641,25 +660,15 @@ local function mount(k, unit)
         -- The marker overlaps the bar, so it lives on the bar itself: Plater can give its unit frame a
         -- different strata from the Blizzard plate (or reparent it), and a marker left on the plate is
         -- then drawn underneath the bar it marks while the badge beside it still shows.
-        local holder = plate
-        if bar ~= plate and pcall(m.SetParent, m, bar) then holder = bar else pcall(m.SetParent, m, plate) end
-        local strata = readable(holder.GetFrameStrata, holder)
-        if type(strata) == "string" and m.SetFrameStrata then pcall(m.SetFrameStrata, m, strata) end
-        local base = math.max(levelOf(plate), levelOf(bar))
+        local base = anchorMarker(m, plate, bar)
         -- Numbers sit left of the bar, so overlapping plates still show them in a column.
         b:ClearAllPoints(); b:SetPoint("RIGHT", bar, "LEFT", -4, 0)
         b:SetFrameLevel(math.min(9000, base + 20))
         if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
-        -- Vertically centred on the bar, just left of its centre text (offsets are physical pixels).
-        -- A plate drawn in front also hides this marker, so a click never lands on the wrong unit.
-        m:ClearAllPoints(); m:SetPoint("CENTER", bar, "CENTER", MARK_X, 0)
-        m:SetFrameLevel(math.min(9000, base + 10))
-        if m.SetIgnoreParentScale then m:SetIgnoreParentScale(true) end
-        if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(true) end
-        markerScale(m)
         plates[k], bars[k] = plate, bar
     end
-    b:Show(); m:Show()
+    if showBadges then b:Show() else b:Hide() end
+    m:Show()
     return true
 end
 -- Hostile and neutral units both pass UnitCanAttack. When that answer is restricted, a
@@ -696,6 +705,33 @@ local function updateUnit(u)
     state.combat = readable(UnitAffectingCombat, unit) == true
     enemies[k] = state
     if mount(k, unit) then style(badges[k], state) else unmount(k) end
+end
+-- The current target's plate when it has no number of its own (a friendly or non-attackable NPC, or
+-- a thirteenth enemy) carries marker TARGET_MARK, so Android can click the target's plate directly.
+-- A numbered target needs none: the relay flags its number as the target. Never on the player.
+local TARGET_MARK = 13
+local targetPlate, targetBar
+local function hideTargetMarker()
+    local m = markers[TARGET_MARK]
+    if m and (targetPlate or m:IsShown()) then m:Hide(); m:ClearAllPoints(); pcall(m.SetParent, m, UIParent) end
+    targetPlate, targetBar = nil, nil
+end
+ns.hideTargetMarker = hideTargetMarker
+local function updateTargetMarker()
+    if not readable(UnitExists, "target") or readable(UnitIsUnit, "target", "player") == true then return hideTargetMarker() end
+    for k=1,enemyCount do
+        if unitOf[k] and plates[k] and enemies[k] and enemies[k].target then return hideTargetMarker() end
+    end
+    if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return hideTargetMarker() end
+    local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, "target")
+    if not ok or not public(plate) or type(plate) ~= "table" then return hideTargetMarker() end
+    local m = marker(TARGET_MARK)
+    local bar = findHealthBar(plate)
+    if targetPlate ~= plate or targetBar ~= bar then
+        anchorMarker(m, plate, bar)
+        targetPlate, targetBar = plate, bar
+    end
+    m:Show()
 end
 -- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token), count,
 -- then per number its value, state bits (1 exists, 2 target, 4 tap denied, 8 in combat,
@@ -762,6 +798,9 @@ f:SetScript("OnEvent", function(_, event, unit)
     if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED" then
         local u=nameplateIndex(unit)
         if u and event=="NAME_PLATE_UNIT_REMOVED" then release(u, true) elseif u then pcall(updateUnit,u) end
+        -- The target's own plate went away (the client still answers for it during the event).
+        if event=="NAME_PLATE_UNIT_REMOVED" and readable(UnitIsUnit, unit, "target") == true then hideTargetMarker() end
+        if event=="NAME_PLATE_UNIT_ADDED" then pcall(updateTargetMarker) end
         dirty=true
         return
     end
@@ -789,6 +828,7 @@ f:SetScript("OnUpdate",function(_,dt)
         if enemyDirty or enemyElapsed>=.25 then
             enemyElapsed,enemyDirty=0,false
             for u=1,enemyUnits do pcall(updateUnit,u) end
+            pcall(updateTargetMarker)
             dirty=true
         end
     end

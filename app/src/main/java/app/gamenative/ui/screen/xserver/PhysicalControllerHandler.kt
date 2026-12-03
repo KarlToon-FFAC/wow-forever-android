@@ -776,6 +776,7 @@ class PhysicalControllerHandler(
         sourceController: ExternalController? = null,
     ) {
         if (binding == Binding.NONE) return
+        if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return
 
         if (binding == Binding.GYRO_MODIFIER) {
             setGyroModifierPressed(sourceDeviceId, sourceKeyCode, sourceController, isActionDown)

@@ -92,6 +92,10 @@
     <string name="enemy_targeting_click_description">點血條上的編號標記選中；找不到就不操作。</string>
     <string name="enemy_targeting_tab">Tab 閉環切換</string>
     <string name="enemy_targeting_tab_description">循環「選擇最近的敵人」直到選中該編號。</string>
+    <string name="enemy_click_button_title">名條按鈕點擊方式</string>
+    <string name="enemy_click_button_left">左鍵點擊</string>
+    <string name="enemy_click_button_right">右鍵點擊</string>
+    <string name="enemy_click_button_description">左鍵只選中目標；右鍵選中後立即開始自動攻擊，對 NPC 則是對話/互動。用於轉盤裡的敵方編號與周圍非友方選單（滑鼠點擊血條模式）。「点击当前目标姓名板（左键/右键）」可在按鍵綁定的「額外」類別裡綁到任意按鈕。</string>
     <string name="performance_hud">效能 HUD</string>
     <string name="performance_hud_position_lock">鎖定 HUD 位置</string>
     <string name="performance_hud_position_lock_summary">鎖定後，點擊和滑動會傳給下方的按鍵或遊戲。</string>
