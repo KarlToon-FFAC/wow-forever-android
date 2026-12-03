@@ -952,6 +952,18 @@ public class InputControlsView extends View {
         return gyroActive;
     }
 
+    /** Result of {@link #calibrateGyro}; vectors are null when that sensor was unavailable or failed. */
+    public interface GyroCalibrationCallback {
+        void onGyroCalibration(boolean ok, boolean moved, @androidx.annotation.Nullable float[] neutralUp,
+                               @androidx.annotation.Nullable float[] bias);
+    }
+
+    /** Samples the current still pose (~0.85 s) as the gyro neutral; the callback runs on the main thread. */
+    public boolean calibrateGyro(GyroCalibrationCallback callback) {
+        return gyroController.startCalibration(result -> callback.onGyroCalibration(result.isOk(),
+                result.status == GyroCalibrator.Status.MOVED, result.neutralUp, result.bias));
+    }
+
     public boolean isGyroEnabled() {
         return gyroEnabled;
     }

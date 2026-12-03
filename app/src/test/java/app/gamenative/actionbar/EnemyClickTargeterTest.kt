@@ -21,7 +21,6 @@ class EnemyClickTargeterTest {
     private val pointer = FakePointer()
     private var pending: ActionBarSync.MarkerScanCallback? = null
     private var cancelled = 0
-    private val fallbacks = mutableListOf<Int>()
     private var current: EnemyFrame? = frame(target = 0)
     private var now = 1_000L
 
@@ -30,7 +29,6 @@ class EnemyClickTargeterTest {
 
     private val targeter = EnemyClickTargeter(
         pointer = { pointer },
-        fallback = { fallbacks += it },
         requestScan = { pending = it },
         cancelScan = { if (pending === it) { pending = null; cancelled++ } },
         frame = { current },
@@ -62,50 +60,75 @@ class EnemyClickTargeterTest {
         assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
         assertEquals(ActionBarSync.ScreenPoint(300, 210), targeter.clickedAt)
         assertFalse(targeter.active)
-        assertTrue(fallbacks.isEmpty())
     }
 
-    @Test fun hiddenMarkerFallsBackToTabWithoutClicking() {
+    private fun assertMissedQuietly(expectedLog: List<String> = emptyList()) {
+        assertEquals(EnemyClickTargeter.Outcome.MISSED, targeter.outcome)
+        assertFalse(targeter.active)
+        assertEquals(expectedLog, pointer.log)
+        // The job is over: later steps do nothing, and the targeter has no way to press a key anyway.
+        assertNull(targeter.step(now + 5_000))
+        assertEquals(expectedLog, pointer.log)
+    }
+
+    @Test fun occludedMarkerEndsQuietlyWithoutClicking() {
         targeter.start(3, now)
-        pending!!.onMarkers(mapOf(1 to ActionBarSync.ScreenPoint(10, 10)))
+        pending!!.onMarkers(mapOf(1 to ActionBarSync.ScreenPoint(10, 10)))   // #3 is behind a tree trunk
         run()
-        assertTrue(pointer.log.isEmpty())
-        assertEquals(listOf(3), fallbacks)
-        assertEquals(EnemyClickTargeter.Outcome.FALLBACK, targeter.outcome)
+        assertMissedQuietly()
     }
 
-    @Test fun unconfirmedClickFallsBackAfterTheVerifyWindow() {
+    @Test fun duplicateOrOffScreenMarkerEndsQuietly() {
+        // The scanner drops a number seen in two places, so the wanted number is simply absent.
+        targeter.start(2, now)
+        pending!!.onMarkers(emptyMap())
+        run()
+        assertMissedQuietly()
+    }
+
+    @Test fun unconfirmedClickEndsAfterTheVerifyWindowWithoutAnythingElse() {
         targeter.start(1, now)
         pending!!.onMarkers(mapOf(1 to ActionBarSync.ScreenPoint(50, 60)))
         val started = now
         run()
-        assertEquals(listOf("move 50,60", "press", "release", "move 640,360"), pointer.log)
-        assertEquals(listOf(1), fallbacks)
+        assertMissedQuietly(listOf("move 50,60", "press", "release", "move 640,360"))
         assertTrue(now - started >= EnemyClickTargeter.SETTLE_MS + EnemyClickTargeter.HOLD_MS + EnemyClickTargeter.VERIFY_MS)
     }
 
-    @Test fun noFrameMeansNoScanAndAFallback() {
+    @Test fun anotherUnitTargetedByTheClickIsNotCorrected() {
+        targeter.start(1, now)
+        pending!!.onMarkers(mapOf(1 to ActionBarSync.ScreenPoint(50, 60)))
+        run { if (pointer.log.contains("release")) current = frame(target = 3) }   // the click landed on #3
+        assertMissedQuietly(listOf("move 50,60", "press", "release", "move 640,360"))
+    }
+
+    @Test fun noFrameMeansNoScanAndTheJobJustEnds() {
         targeter.start(2, now)
         run()
         assertEquals(1, cancelled)
         assertNull(pending)
-        assertEquals(listOf(2), fallbacks)
-        assertTrue(pointer.log.isEmpty())
+        assertMissedQuietly()
     }
 
-    @Test fun relativeMouseOrAHeldButtonGoesStraightToTab() {
+    @Test fun relativeMouseOrAHeldButtonEndsImmediately() {
         pointer.usableNow = false
         targeter.start(2, now)
         assertNull(pending)
-        assertEquals(listOf(2), fallbacks)
-        assertFalse(targeter.active)
+        assertMissedQuietly()
+    }
+
+    @Test fun pointerBecomingUnusableAfterTheScanEndsBeforeMoving() {
+        targeter.start(2, now)
+        pending!!.onMarkers(mapOf(2 to ActionBarSync.ScreenPoint(300, 210)))
+        pointer.usableNow = false                       // right button went down meanwhile
+        run()
+        assertMissedQuietly()
     }
 
     @Test fun alreadyTargetedNeedsNothing() {
         current = frame(target = 2)
         targeter.start(2, now)
         assertNull(pending)
-        assertTrue(fallbacks.isEmpty())
         assertEquals(EnemyClickTargeter.Outcome.CLICKED, targeter.outcome)
     }
 
@@ -119,7 +142,6 @@ class EnemyClickTargeterTest {
         assertEquals(listOf("move 300,210", "press", "release", "move 640,360"), pointer.log)
         assertEquals(EnemyClickTargeter.Outcome.CANCELLED, targeter.outcome)
         assertNull(targeter.step(now + 100))
-        assertTrue(fallbacks.isEmpty())
         // Cancelling while still waiting for a frame withdraws the scan.
         targeter.start(2, now)
         targeter.cancel()

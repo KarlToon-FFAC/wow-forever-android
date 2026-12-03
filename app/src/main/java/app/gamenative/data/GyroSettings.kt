@@ -18,7 +18,42 @@ data class GyroSettings(
     val invertX: Boolean = false,
     val invertY: Boolean = false,
     val screenRollSteering: Boolean = false,
+    /** Calibrated neutral pose: the device-frame "up" (gravity reaction) unit vector. */
+    val neutralCalibrated: Boolean = false,
+    val neutralUpX: Float = 0f,
+    val neutralUpY: Float = 0f,
+    val neutralUpZ: Float = 0f,
+    /** Calibrated gyroscope zero-rate bias in raw device axes, rad/s. */
+    val biasCalibrated: Boolean = false,
+    val gyroBiasX: Float = 0f,
+    val gyroBiasY: Float = 0f,
+    val gyroBiasZ: Float = 0f,
 ) {
+    val isCalibrated: Boolean get() = neutralCalibrated || biasCalibrated
+
+    /** Copies only the calibration onto [other], e.g. when resetting the remaining settings. */
+    fun copyCalibrationTo(other: GyroSettings) = other.copy(
+        neutralCalibrated = neutralCalibrated, neutralUpX = neutralUpX, neutralUpY = neutralUpY, neutralUpZ = neutralUpZ,
+        biasCalibrated = biasCalibrated, gyroBiasX = gyroBiasX, gyroBiasY = gyroBiasY, gyroBiasZ = gyroBiasZ,
+    )
+
+    fun clearCalibration() = copy(
+        neutralCalibrated = false, neutralUpX = 0f, neutralUpY = 0f, neutralUpZ = 0f,
+        biasCalibrated = false, gyroBiasX = 0f, gyroBiasY = 0f, gyroBiasZ = 0f,
+    )
+
+    /** Applies a successful capture. Missing parts (no tilt or no gyro sensor) keep their old values. */
+    fun withCalibration(neutralUp: FloatArray?, bias: FloatArray?): GyroSettings {
+        var next = this
+        if (neutralUp != null && neutralUp.size >= 3) {
+            next = next.copy(neutralCalibrated = true, neutralUpX = neutralUp[0], neutralUpY = neutralUp[1], neutralUpZ = neutralUp[2])
+        }
+        if (bias != null && bias.size >= 3) {
+            next = next.copy(biasCalibrated = true, gyroBiasX = bias[0], gyroBiasY = bias[1], gyroBiasZ = bias[2])
+        }
+        return next.normalized()
+    }
+
     fun normalized(): GyroSettings {
         val normalizedMode = mode.takeIf { it in MODE_DISABLED..MODE_MOUSE } ?: MODE_DISABLED
         val normalizedLastTarget = lastTarget.takeIf { it in MODE_LEFT_STICK..MODE_MOUSE } ?: MODE_RIGHT_STICK
@@ -29,7 +64,21 @@ data class GyroSettings(
             MAX_TILT_DEADZONE_DEGREES,
             normalizedTiltFullScale - MIN_TILT_ACTIVE_RANGE_DEGREES,
         )
+        val neutralLength = kotlin.math.sqrt(
+            (neutralUpX * neutralUpX + neutralUpY * neutralUpY + neutralUpZ * neutralUpZ).toDouble(),
+        ).toFloat()
+        val validNeutral = neutralCalibrated && neutralLength.isFinite() && neutralLength >= 0.5f
+        val validBias = biasCalibrated && listOf(gyroBiasX, gyroBiasY, gyroBiasZ)
+            .all { it.isFinite() && kotlin.math.abs(it) <= MAX_GYRO_BIAS_RADIANS_PER_SECOND }
         return copy(
+            neutralCalibrated = validNeutral,
+            neutralUpX = if (validNeutral) neutralUpX / neutralLength else 0f,
+            neutralUpY = if (validNeutral) neutralUpY / neutralLength else 0f,
+            neutralUpZ = if (validNeutral) neutralUpZ / neutralLength else 0f,
+            biasCalibrated = validBias,
+            gyroBiasX = if (validBias) gyroBiasX else 0f,
+            gyroBiasY = if (validBias) gyroBiasY else 0f,
+            gyroBiasZ = if (validBias) gyroBiasZ else 0f,
             mode = normalizedMode,
             lastTarget = if (normalizedMode == MODE_DISABLED) normalizedLastTarget else normalizedMode,
             activationMode = activationMode.takeIf { it in ACTIVATION_ALWAYS..ACTIVATION_RATCHET }
@@ -62,6 +111,14 @@ data class GyroSettings(
         container.putExtra(EXTRA_TILT_DEADZONE, value.tiltDeadzoneDegrees)
         container.putExtra(EXTRA_INVERT_X, value.invertX)
         container.putExtra(EXTRA_INVERT_Y, value.invertY)
+        container.putExtra(EXTRA_NEUTRAL_CALIBRATED, value.neutralCalibrated)
+        container.putExtra(EXTRA_NEUTRAL_X, value.neutralUpX)
+        container.putExtra(EXTRA_NEUTRAL_Y, value.neutralUpY)
+        container.putExtra(EXTRA_NEUTRAL_Z, value.neutralUpZ)
+        container.putExtra(EXTRA_BIAS_CALIBRATED, value.biasCalibrated)
+        container.putExtra(EXTRA_BIAS_X, value.gyroBiasX)
+        container.putExtra(EXTRA_BIAS_Y, value.gyroBiasY)
+        container.putExtra(EXTRA_BIAS_Z, value.gyroBiasZ)
         container.saveData()
     }
 
@@ -89,6 +146,17 @@ data class GyroSettings(
         const val MAX_TILT_DEADZONE_DEGREES = 10f
         const val DEFAULT_TILT_DEADZONE_DEGREES = 2f
         const val MIN_TILT_ACTIVE_RANGE_DEGREES = 1f
+        /** ~5.7°/s; a larger "bias" means the phone was moving during calibration. */
+        const val MAX_GYRO_BIAS_RADIANS_PER_SECOND = 0.1f
+
+        private const val EXTRA_NEUTRAL_CALIBRATED = "gyroNeutralCalibrated"
+        private const val EXTRA_NEUTRAL_X = "gyroNeutralUpX"
+        private const val EXTRA_NEUTRAL_Y = "gyroNeutralUpY"
+        private const val EXTRA_NEUTRAL_Z = "gyroNeutralUpZ"
+        private const val EXTRA_BIAS_CALIBRATED = "gyroBiasCalibrated"
+        private const val EXTRA_BIAS_X = "gyroBiasX"
+        private const val EXTRA_BIAS_Y = "gyroBiasY"
+        private const val EXTRA_BIAS_Z = "gyroBiasZ"
 
         private const val EXTRA_MODE = "gyroMode"
         private const val EXTRA_LAST_TARGET = "gyroLastTarget"
@@ -135,6 +203,14 @@ data class GyroSettings(
                 tiltDeadzoneDegrees = floatExtra(EXTRA_TILT_DEADZONE, DEFAULT_TILT_DEADZONE_DEGREES),
                 invertX = booleanExtra(EXTRA_INVERT_X, false),
                 invertY = booleanExtra(EXTRA_INVERT_Y, false),
+                neutralCalibrated = booleanExtra(EXTRA_NEUTRAL_CALIBRATED, false),
+                neutralUpX = floatExtra(EXTRA_NEUTRAL_X, 0f),
+                neutralUpY = floatExtra(EXTRA_NEUTRAL_Y, 0f),
+                neutralUpZ = floatExtra(EXTRA_NEUTRAL_Z, 0f),
+                biasCalibrated = booleanExtra(EXTRA_BIAS_CALIBRATED, false),
+                gyroBiasX = floatExtra(EXTRA_BIAS_X, 0f),
+                gyroBiasY = floatExtra(EXTRA_BIAS_Y, 0f),
+                gyroBiasZ = floatExtra(EXTRA_BIAS_Z, 0f),
             ).normalized()
         }
 

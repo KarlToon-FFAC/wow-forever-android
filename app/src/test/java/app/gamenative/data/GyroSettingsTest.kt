@@ -90,6 +90,21 @@ class GyroSettingsTest {
         assertEquals(GyroSettings.ACTIVATION_ALWAYS, normalized.activationMode)
     }
 
+    @Test
+    fun calibration_persistsAcrossSessionsAndLegacyContainersStayUncalibrated() {
+        val extras = mutableMapOf<String, String>()
+        val container = containerWithExtras(extras)
+        val calibrated = GyroSettings(mode = GyroSettings.MODE_LEFT_STICK, tiltSteeringEnabled = true)
+            .withCalibration(floatArrayOf(0.1f, 0.8f, 0.59f), floatArrayOf(0.002f, -0.003f, 0.0001f))
+        calibrated.saveTo(container)
+        val restored = GyroSettings.fromContainer(container)
+        assertEquals(calibrated, restored)
+        assertTrue(restored.neutralCalibrated && restored.biasCalibrated)
+
+        val legacy = GyroSettings.fromContainer(containerWithExtras(mutableMapOf("gyroMode" to "1")))
+        assertTrue(!legacy.isCalibrated)
+    }
+
     private fun containerWithExtras(extras: MutableMap<String, String>): Container {
         val container = mock<Container>()
         whenever(container.getExtra(any(), any())).thenAnswer { invocation ->

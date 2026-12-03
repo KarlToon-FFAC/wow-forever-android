@@ -54,17 +54,56 @@ public class Keyboard {
     }
 
     public void setKeyPress(byte keycode, int keysym, boolean autoRepeat) {
+        // X reports the state from just before the event, so listeners run first.
+        boolean alreadyPressed = pressedKeys.contains(keycode);
         triggerOnKeyPress(keycode, keysym, autoRepeat);
         pressedKeys.add(keycode);
-        if (isModifier(keycode)) modifiersMask.set(getModifierFlag(keycode));
+        if (isLockModifier(keycode)) {
+            // Num Lock / Caps Lock are locking modifiers: their state bit flips on each new
+            // press and stays latched after release, like a real X server. Wine compares this
+            // bit with its own toggle on every key event and injects a synthetic lock press
+            // when they differ; a momentary bit made every key after Num Lock (WoW autorun)
+            // send a phantom Num Lock that stopped or restarted autorun.
+            if (!alreadyPressed) {
+                int flag = getModifierFlag(keycode);
+                modifiersMask.set(flag, !modifiersMask.isSet(flag));
+            }
+        }
+        else if (isModifier(keycode)) modifiersMask.set(getModifierFlag(keycode));
     }
 
     public void setKeyRelease(byte keycode) {
         if (pressedKeys.contains(keycode)) {
             pressedKeys.remove(keycode);
-            if (isModifier(keycode)) modifiersMask.unset(getModifierFlag(keycode));
+            if (isModifier(keycode) && !isLockModifier(keycode)) modifiersMask.unset(getModifierFlag(keycode));
             triggerOnKeyRelease(keycode);
         }
+    }
+
+    /**
+     * Core-protocol modifier map (GetModifierMapping): {@link #KEYCODES_PER_MODIFIER} keycodes for each
+     * of Shift, Lock, Control, Mod1..Mod5. Wine derives its NumLockMask from the modifier holding
+     * Num_Lock; with an empty map that mask was 0, so Wine always believed the X Num Lock state was
+     * off and "corrected" its toggle with a synthetic Num Lock on the next key event.
+     */
+    public static final byte KEYCODES_PER_MODIFIER = 2;
+    private static final byte[] MODIFIER_MAP = {
+            XKeycode.KEY_SHIFT_L.getId(), XKeycode.KEY_SHIFT_R.getId(), // Shift
+            XKeycode.KEY_CAPS_LOCK.getId(), 0,                          // Lock
+            XKeycode.KEY_CTRL_L.getId(), XKeycode.KEY_CTRL_R.getId(),   // Control
+            XKeycode.KEY_ALT_L.getId(), XKeycode.KEY_ALT_R.getId(),     // Mod1
+            XKeycode.KEY_NUM_LOCK.getId(), 0,                           // Mod2
+            0, 0,                                                       // Mod3
+            0, 0,                                                       // Mod4
+            0, 0,                                                       // Mod5
+    };
+
+    public static byte[] getModifierMap() {
+        return MODIFIER_MAP.clone();
+    }
+
+    public static boolean isLockModifier(byte keycode) {
+        return keycode == XKeycode.KEY_CAPS_LOCK.getId() || keycode == XKeycode.KEY_NUM_LOCK.getId();
     }
 
     public void addOnKeyboardListener(OnKeyboardListener onKeyboardListener) {
