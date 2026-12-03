@@ -546,10 +546,13 @@ if enemyMode then
         assert(cell(s)==0xE4A and cell(s+1)==4 and cell(s+3)%16==12)
         assert(cell(s+4+36)==checksum(s, s+3+36), "enemy checksum")
         local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048,
-            mode=math.floor(cell(s+3)/16)}
+            targetSeq=math.floor(cell(s+3)/16), mode=math.floor(cell(s+4+2)/4)}
+        assert(out.targetSeq<256 and out.mode<16, "v4 sequence and input mode in range")
         for k=1,12 do
             local base=s+4+(k-1)*3
             local hover=cell(base+2)
+            -- Version 4: the first number's hover word also carries 4*input mode.
+            if k==1 then hover=hover%4 end
             assert(cell(base)==k and hover>=0 and hover<=2, "hover word")
             -- No unit on a number: never under the cursor.
             if cell(base+1)==0 then assert(hover==0, "hover on an empty number") end
@@ -748,6 +751,32 @@ if enemyMode then
     hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==0)
     IsUsingMouse, IsMouselooking, IsGamePadFreelookEnabled = nil, nil, nil
     hooks.OnUpdate(nil,.001)
+    -- A target change is published on the very next frame too, and steps the target sequence even
+    -- when the target moves between units without a number (Tab must see every hop at once).
+    local seq=wire.targetSeq
+    target=nil; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+1)%256 and wire.flags==1 and wire[1].bits==1+8+16, "target change published at once")
+    units.nameplate40={exists=true, hostile=false, reaction=5, friend=true}
+    target="nameplate40"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+2)%256 and wire.flags==3, "unnumbered target still steps the sequence")
+    units.nameplate41={exists=true, hostile=false, reaction=5, friend=true}
+    target="nameplate41"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+3)%256 and wire.flags==3, "unnumbered to unnumbered hop is visible")
+    for k=1,12 do assert(math.floor(wire[k].bits/2)%2==0) end
+    units.nameplate40, units.nameplate41 = nil, nil
+    target="nameplate2"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+4)%256 and wire[1].bits==1+2+8+16)
+    -- The sequence wraps within its eight bits.
+    for _=1,300 do event("PLAYER_TARGET_CHANGED") end; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.targetSeq==(seq+304)%256 and wire.targetSeq<256)
+    -- Both version 4 fields travel together without touching each other or the hover state.
+    local seqNow=wire.targetSeq
+    IsUsingGamepad=function() return true end; IsMouselooking=function() return true end
+    target="nameplate2"; event("PLAYER_TARGET_CHANGED"); hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.mode==1+2+4 and wire.targetSeq==(seqNow+1)%256, "mode and sequence coexist")
+    assert(wire[1].hover==1 and wire[1].bits==1+2+8+16 and wire.flags==3, "v4 fields leave the trailer intact")
+    IsUsingGamepad, IsMouselooking = nil, nil; hooks.OnUpdate(nil,.001)
+    wire=enemyWords(); assert(wire.mode==0 and wire.targetSeq==(seqNow+1)%256)
     -- No change: the 33 ms throttle still holds.
     local before=cell(20); hooks.OnUpdate(nil,.001); assert(cell(20)==before, "no publish without a change")
     -- Numbers are sticky: the ticker never renumbers live units.

@@ -758,7 +758,7 @@ end
 -- number: 0 unknown (secret or no answer), 1 not under the cursor, 2 under the cursor. The
 -- current target under the cursor is kept apart (true only when readable).
 local hoverOf, hoverTarget = {}, false
--- How the game takes input right now (version 4, in the count word): 1 known, 2 gamepad mode
+-- How the game takes input right now (version 4, in the first number's hover word): 1 known, 2 gamepad mode
 -- (IsUsingGamepad: after stick input the game hides the cursor and plates take no mouse at all),
 -- 4 mouselook (camera mode, cursor hidden), 8 gamepad free look. The phone wakes the mouse and
 -- waits for a plain mouse state before it moves onto a plate.
@@ -795,9 +795,13 @@ local function readHover()
     return changed
 end
 -- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token, 2048 the
--- target is under the cursor), count + 16*input mode (see readInputMode), then per number its
--- value, state bits (1 exists, 2 target, 4 tap denied, 8 in combat, 16*classification) and its
--- hover word (see readHover).
+-- target is under the cursor), count + 16*target sequence, then per number its value, state bits
+-- (1 exists, 2 target, 4 tap denied, 8 in combat, 16*classification) and its hover word (see readHover).
+-- The target sequence (0..255) steps on every PLAYER_TARGET_CHANGED, so the phone sees a Tab press
+-- land even when the target moved between two unnumbered units (a thirteenth enemy, an unplated one).
+-- The first number's hover word also carries 4*input mode (see readInputMode): the count word has
+-- no room left once it holds the sequence.
+local targetSeq, targetUrgent = 0, false
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
@@ -808,8 +812,9 @@ local function publishEnemies()
     flags=flags+4*(cycleToken or 0)
     -- Version 3: bit 11 says the current target is under the cursor.
     if hoverTarget then flags=flags+2048 end
-    -- Version 4: the count word also carries the input mode above bit 3.
-    emit(0xE4A); emit(4); emit(flags); emit(enemyCount + 16*inputMode)
+    -- Version 4: the count word also carries the target sequence above its low four bits, and the
+    -- first number's hover word the input mode above its low two bits.
+    emit(0xE4A); emit(4); emit(flags); emit(enemyCount + 16*targetSeq)
     for k=1,enemyCount do
         local state, u = enemies[k], unitOf[k]
         local bits = 0
@@ -817,7 +822,9 @@ local function publishEnemies()
             bits=1+(state.target and 2 or 0)+(state.tap and 4 or 0)+(state.combat and 8 or 0)+state.class*16
         end
         -- The third word was a key token before version 2; it now carries the hover state.
-        emit(k); emit(bits); emit(u and hoverOf[k] or 0)
+        local hover = u and hoverOf[k] or 0
+        if k == 1 then hover = hover + 4*inputMode end
+        emit(k); emit(bits); emit(hover)
     end
     put(pos,sum)
 end
@@ -1000,6 +1007,8 @@ f:SetScript("OnEvent", function(_, event, unit)
         dirty=true
         return
     end
+    -- A changed target is published on the very next frame (no 33 ms throttle): Tab seeking waits on it.
+    if event=="PLAYER_TARGET_CHANGED" then targetSeq, targetUrgent = (targetSeq+1)%256, true end
     if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty=true,true; return end
     if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then partyDue,dirty=0,true; return end
     -- Health changes refresh the roster at once. Unit events are registered for the party only; a
@@ -1050,8 +1059,8 @@ f:SetScript("OnUpdate",function(_,dt)
         local ok, changed = pcall(readHover)
         hovered = ok and changed
     end
-    if not hovered and elapsed<.10 and not (dirty and elapsed>=.033) then return end
-    elapsed,dirty=0,false
+    if not hovered and not targetUrgent and elapsed<.10 and not (dirty and elapsed>=.033) then return end
+    elapsed,dirty,targetUrgent=0,false,false
     if bindingDirty and not InCombatLockdown() then
         local ok=pcall(bind)
         if not ok then applying,bindingDirty=false,false end

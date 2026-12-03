@@ -64,7 +64,7 @@ class EnemyWireTest {
         assertNull(WirePixels(w, 1).decode()!!.enemies)
         // Version 2 had no hover: the same bit is an out-of-range key token there.
         val v2 = words.toMutableList()
-        v2[enemyStart + 1] = 2
+        v2[enemyStart + 1] = 2; v2[enemyStart + 3] = 12
         for (k in 0 until 12) v2[enemyStart + 4 + k * 3 + 2] = 0
         resum(v2)
         val old = WirePixels(v2, 1).decode()!!.enemies!!
@@ -73,33 +73,49 @@ class EnemyWireTest {
         assertNull(WirePixels(v2, 1).decode()!!.enemies)
     }
 
-    @Test fun versionFourCarriesTheGamesInputModeInTheCountWord() {
+    @Test fun versionFourCarriesTheGamesInputModeInTheFirstHoverWord() {
         val fromLua = WirePixels(words, 1).decode()!!.enemies!!
         assertEquals(0, fromLua.inputMode)
         assertNull("no input API in the fixture: unknown", fromLua.mouseReady)
+        val hoverWord = enemyStart + 4 + 2
         for ((mode, ready) in listOf(EnemyFrame.INPUT_KNOWN to true,
                 EnemyFrame.INPUT_KNOWN + EnemyFrame.INPUT_GAMEPAD to false,
                 EnemyFrame.INPUT_KNOWN + EnemyFrame.INPUT_MOUSELOOK to false,
-                EnemyFrame.INPUT_KNOWN + EnemyFrame.INPUT_FREELOOK to false)) {
+                EnemyFrame.INPUT_KNOWN + EnemyFrame.INPUT_FREELOOK to false,
+                15 to false)) {
             val w = words.toMutableList()
-            w[enemyStart + 3] = 12 + 16 * mode; resum(w)
+            w[hoverWord] = words[hoverWord] + 4 * mode; resum(w)
             val enemies = WirePixels(w, 1).decode()!!.enemies!!
             assertEquals(12, enemies.slots.size)
             assertEquals(mode, enemies.inputMode)
             assertEquals(mode.toString(), ready, enemies.mouseReady)
+            // The mode never leaks into the first number's hover state or the target sequence.
             assertEquals(fromLua.slots, enemies.slots)
+            assertEquals(fromLua.targetSeq, enemies.targetSeq)
         }
-        // Before version 4 the same word is a plain count: a mode there is damage.
+        // Mode and target sequence share version 4 without overlapping.
+        val both = words.toMutableList()
+        both[enemyStart + 3] = 12 + 16 * 200; both[hoverWord] = words[hoverWord] + 4 * 3; resum(both)
+        val e = WirePixels(both, 1).decode()!!.enemies!!
+        assertEquals(200, e.targetSeq); assertEquals(3, e.inputMode); assertEquals(false, e.mouseReady)
+        assertEquals(fromLua.slots, e.slots)
+        // Out of range mode is damage.
+        val big = words.toMutableList().apply { this[hoverWord] = words[hoverWord] + 4 * 16 }; resum(big)
+        assertNull(WirePixels(big, 1).decode()!!.enemies)
+        // Before version 4 the hover word is a bare hover state: a mode there is damage.
         val v3 = words.toMutableList()
-        v3[enemyStart + 1] = 3; v3[enemyStart + 3] = 12 + 16 * 3; resum(v3)
+        v3[enemyStart + 1] = 3; v3[enemyStart + 3] = 12; v3[hoverWord] = words[hoverWord] + 4 * 3; resum(v3)
         assertNull(WirePixels(v3, 1).decode()!!.enemies)
+        // Only the first number carries it.
+        val second = words.toMutableList().apply { this[hoverWord + 3] = words[hoverWord + 3] + 4 }; resum(second)
+        assertNull(WirePixels(second, 1).decode()!!.enemies)
     }
 
     @Test fun versionOneTrailersStillDecodeWithoutACycleKey() {
         // Same layout, but the old flags word (0..3) and checksum: the cycle key is simply unknown.
         val old = words.toMutableList()
         val flags = old[enemyStart + 2] and 3
-        old[enemyStart + 1] = 1; old[enemyStart + 2] = flags
+        old[enemyStart + 1] = 1; old[enemyStart + 2] = flags; old[enemyStart + 3] = 12
         var sum = 0
         for (i in enemyStart until enemyStart + 4 + 36) sum = wireSum(sum, old[i])
         old[enemyStart + 4 + 36] = sum
@@ -109,6 +125,27 @@ class EnemyWireTest {
         // A version 1 trailer must not carry a key token.
         val smuggled = old.toMutableList().apply { this[enemyStart + 2] = flags + 4 * 100 }
         assertNull(WirePixels(smuggled, 1).decode()!!.enemies)
+    }
+
+    @Test fun versionFourCarriesTheTargetSequenceInTheCountWord() {
+        // The fixture changed target once (to nameplate2) before it was dumped.
+        val enemies = WirePixels(words, 1).decode()!!.enemies!!
+        assertEquals(1, enemies.targetSeq)
+        assertEquals(12, enemies.slots.size)
+        val w = words.toMutableList()
+        w[enemyStart + 3] = 12 + 16 * 255; resum(w)
+        val wrapped = WirePixels(w, 1).decode()!!.enemies!!
+        assertEquals(255, wrapped.targetSeq); assertEquals(12, wrapped.slots.size)
+        // Version 3 had a bare count: the sequence is unknown, and a sequence there is damage.
+        val v3 = words.toMutableList().apply { this[enemyStart + 1] = 3; this[enemyStart + 3] = 12 }
+        resum(v3)
+        val old = WirePixels(v3, 1).decode()!!.enemies!!
+        assertEquals(-1, old.targetSeq); assertEquals(1, old.targetIndex)
+        v3[enemyStart + 3] = 12 + 16; resum(v3)
+        assertNull(WirePixels(v3, 1).decode()!!.enemies)
+        // A zero count is still invalid whatever the sequence.
+        w[enemyStart + 3] = 16 * 3; resum(w)
+        assertNull(WirePixels(w, 1).decode()!!.enemies)
     }
 
     @Test fun nearbyListsOnlyLiveFreshEnemies() {
