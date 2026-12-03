@@ -673,7 +673,7 @@
     <string name="gyro_output">Output</string>
     <string name="gyro_output_subtitle">Choose what device motion controls.</string>
     <string name="gyro_tilt_steering">Tilt steering</string>
-    <string name="gyro_tilt_steering_subtitle">Hold the device at an angle to sustain horizontal stick input. The current position is centered whenever gyro activates.</string>
+    <string name="gyro_tilt_steering_subtitle">Hold the device at an angle to sustain horizontal stick input. The center is the phone vertical to the ground (or your calibrated pose).</string>
     <string name="gyro_tilt_unavailable">This device does not provide the orientation sensor required for tilt steering.</string>
     <string name="gyro_activation">Activation</string>
     <string name="gyro_activation_help">Hold, Toggle, and Ratchet use a control assigned to Gyro.</string>
