@@ -428,7 +428,8 @@ class RadialMenuCoordinator(
             ?: context.resources.displayMetrics.heightPixels.toFloat()
         val density = context.resources.displayMetrics.density
         overlayView.prepareGeometry(menu, width, height)
-        val grid = if (menu.style == RadialMenu.Style.GRID)
+        // Grid menus, and wheels or quick directions with more than eight cells, share one grid layout.
+        val grid = if (GridMenuLayout.usesGrid(menu.style, slots.size))
             GridMenuLayout.create(slots.size, density, width, height, menu.sizePercent) else null
         activeGrid = grid
         val center = if (grid != null) {
@@ -468,11 +469,12 @@ class RadialMenuCoordinator(
             if (dx * dx + dy * dy <= tapSlop * tapSlop) return
             awaitingControlDrag = false
         }
-        val origin = if (opener == Opener.CONTROL && menu.style == RadialMenu.Style.DIRECTIONAL) touchOrigin else wheelCenter
+        val origin = if (opener == Opener.CONTROL && menu.style == RadialMenu.Style.DIRECTIONAL && activeGrid == null) touchOrigin else wheelCenter
         val localX = point.x - origin.x
         val localY = point.y - origin.y
-        val index = when (menu.style) {
-            RadialMenu.Style.GRID -> activeGrid?.slotAt(localX, localY) ?: -1
+        val grid = activeGrid
+        val index = if (grid != null) grid.slotAt(localX, localY) else when (menu.style) {
+            RadialMenu.Style.GRID -> -1
             RadialMenu.Style.WHEEL -> wheelSlotIndex(localX, localY, overlayView.deadZone(menu.style),
                 overlayView.radiusPx, overlayView.slots.size)
             RadialMenu.Style.DIRECTIONAL -> radialSlotIndex(localX, localY, overlayView.deadZone(menu.style),

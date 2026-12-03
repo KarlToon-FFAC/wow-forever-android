@@ -1,22 +1,74 @@
 package app.gamenative.ui.screen.xserver
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GridMenuLayoutTest {
     @Test fun scaledGridDrawAndHitBoundsAgree() {
         val normal = GridMenuLayout.create(4, 1f, 1000f, 1000f)
-        val large = GridMenuLayout.create(4, 1f, 1000f, 1000f, 200)
-        org.junit.Assert.assertEquals(2f * normal.cellWidth, large.cellWidth, .001f)
-        org.junit.Assert.assertEquals(3, large.slotAt(large.halfWidth - 1f, large.halfHeight - 1f))
+        val large = GridMenuLayout.create(4, 1f, 1000f, 1000f, 150)
+        assertEquals(1.5f * normal.cellWidth, large.cellWidth, .001f)
+        assertEquals(3, large.slotAt(large.halfWidth - 1f, large.halfHeight - 1f))
         val fitted = GridMenuLayout.create(12, 3f, 400f, 500f, 200)
-        org.junit.Assert.assertTrue(fitted.halfWidth <= 200f && fitted.halfHeight <= 250f)
+        assertTrue(fitted.halfWidth <= 200f && fitted.halfHeight <= 250f)
+    }
+
+    @Test fun layoutsAreShortWideRectanglesForEveryCount() {
+        val expected = mapOf(1 to (1 to 1), 2 to (2 to 1), 3 to (3 to 1), 4 to (2 to 2), 5 to (3 to 2), 6 to (3 to 2),
+            7 to (4 to 2), 8 to (4 to 2), 9 to (3 to 3), 10 to (4 to 3), 11 to (4 to 3), 12 to (4 to 3), 40 to (8 to 5))
+        for ((n, shape) in expected) {
+            val grid = GridMenuLayout.create(n, 1f, 3000f, 2000f)
+            assertEquals("columns for $n", shape.first, grid.columns)
+            assertEquals("rows for $n", shape.second, grid.rows)
+            assertTrue(grid.columns >= grid.rows)
+            assertTrue("no empty row for $n", grid.columns * (grid.rows - 1) < n)
+        }
+        // Wider than tall from 4 cells up, at most 2.8:1 for the 4x2 pair and 2.4:1 from nine cells up to 40.
+        for (n in 4..40) {
+            val grid = GridMenuLayout.create(n, 1f, 3000f, 2000f)
+            val aspect = grid.halfWidth / grid.halfHeight
+            assertTrue("aspect $aspect for $n", aspect in 1.2f..(if (n in 5..8) 2.9f else 2.4f))
+        }
+        assertEquals(8 * 72f + 7 * 5f, 2 * GridMenuLayout.create(40, 1f, 3000f, 2000f).halfWidth, .01f)
+    }
+
+    @Test fun cellsStayWithinComfortableBoundsAndTheGridWithinTheScreen() {
+        for ((w, h) in listOf(3000f to 2000f, 1400f to 1000f, 800f to 400f)) for (density in listOf(1f, 2.5f)) {
+            for (n in listOf(1, 2, 3, 4, 8, 9, 12, 40)) for (percent in listOf(50, 100, 200)) {
+                val grid = GridMenuLayout.create(n, density, w, h, percent)
+                assertTrue("fits width", 2 * grid.halfWidth <= w * .92f + .01f && 2 * grid.halfWidth <= w - 16f * density + .01f)
+                assertTrue("fits height", 2 * grid.halfHeight <= h * .85f + .01f && 2 * grid.halfHeight <= h - 16f * density + .01f)
+                // Where the screen allows it, a cell is never below 58x42 dp nor above 115x83 dp.
+                val screenForced = grid.cellWidth < .8f * 72f * density - .01f
+                if (!screenForced) assertTrue(grid.cellWidth >= .8f * 72f * density - .01f && grid.cellHeight >= .8f * 52f * density - .01f)
+                assertTrue("max cell", grid.cellWidth <= 1.6f * 72f * density + .01f && grid.cellHeight <= 1.6f * 52f * density + .01f)
+            }
+        }
+        // 50% would be a tiny target and 200% a giant one for a single cell on a big screen.
+        val tiny = GridMenuLayout.create(1, 1f, 3000f, 2000f, 50)
+        val huge = GridMenuLayout.create(1, 1f, 3000f, 2000f, 200)
+        assertEquals(.8f * 72f, tiny.cellWidth, .01f)
+        assertEquals(1.6f * 72f, huge.cellWidth, .01f)
+        // The 40-cell grid on a phone shrinks to the screen instead of overflowing it.
+        val phone = GridMenuLayout.create(40, 2.5f, 800f, 400f)
+        assertTrue(phone.halfWidth * 2 <= 800f * .92f + .01f && phone.halfHeight * 2 <= 400f * .85f + .01f)
+        assertTrue(phone.cellWidth < 72f * 2.5f)
+    }
+
+    @Test fun gridIsUsedForGridStyleAndForAnythingOverEightCells() {
+        val wheel = com.winlator.inputcontrols.RadialMenu.Style.WHEEL
+        val directional = com.winlator.inputcontrols.RadialMenu.Style.DIRECTIONAL
+        val grid = com.winlator.inputcontrols.RadialMenu.Style.GRID
+        for (n in 1..8) { assertFalse(GridMenuLayout.usesGrid(wheel, n)); assertFalse(GridMenuLayout.usesGrid(directional, n)) }
+        for (n in 9..12) { assertTrue(GridMenuLayout.usesGrid(wheel, n)); assertTrue(GridMenuLayout.usesGrid(directional, n)) }
+        assertTrue(GridMenuLayout.usesGrid(grid, 1))
     }
 
     @Test
     fun cellsGapsAndScreenEdgesUseTheSameGeometry() {
-        for (n in 1..12) {
+        for (n in (1..12) + 40) {
             for ((w, h) in listOf(1400f to 1000f, 720f to 360f, 300f to 220f)) {
                 val grid = GridMenuLayout.create(n, 1f, w, h)
                 for (i in 0 until n) {

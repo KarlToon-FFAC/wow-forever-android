@@ -47,6 +47,22 @@ class RadialMenuCoordinatorTest {
                 // Configured cells are ignored while the menu follows nearby units.
                 addSlot(RadialMenu.Slot("Ignored", Binding.KEY_9))
             },
+            RadialMenu().apply { // Ten cells on a wheel: becomes a grid.
+                id = "bigwheel"
+                for (key in listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"))
+                    addSlot(RadialMenu.Slot(key, Binding.valueOf("KEY_$key")))
+            },
+            RadialMenu().apply { // Twelve quick directions: becomes a grid.
+                id = "bigdir"
+                style = RadialMenu.Style.DIRECTIONAL
+                for (key in listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"))
+                    addSlot(RadialMenu.Slot(key, Binding.valueOf("KEY_$key")))
+            },
+            RadialMenu().apply { // Eight cells stay a wheel.
+                id = "wheel8"
+                for (key in listOf("A", "B", "C", "D", "E", "F", "G", "H"))
+                    addSlot(RadialMenu.Slot(key, Binding.valueOf("KEY_$key")))
+            },
             RadialMenu().apply {
                 id = "enemies"
                 style = RadialMenu.Style.DIRECTIONAL
@@ -254,6 +270,58 @@ class RadialMenuCoordinatorTest {
         verify(controls).handleInputEvent(Binding.KEY_2, true, 0f)
         verify(controls, never()).handleInputEvent(Binding.KEY_3, true, 0f)
         menu.onRadialMenuInputCancelled()
+    }
+
+    @Test
+    fun wheelAndDirectionalMenusOverEightCellsAreDrawnAndHitTestedAsAGrid() {
+        val density = context.resources.displayMetrics.density
+        for ((id, count) in listOf("bigwheel" to 10, "bigdir" to 12)) {
+            val grid = GridMenuLayout.create(count, density, 1400f, 1000f)
+            assertEquals(4, grid.columns)
+            val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f * density, true)
+            for (target in listOf(0, count - 1, 5)) {
+                assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, id))
+                val overlay = host.getChildAt(0) as RadialMenuOverlayView
+                assertEquals(count, overlay.slots.size)
+                menu.onRadialMenuTouchMove(3, cx + grid.left(target) + grid.cellWidth / 2f, cy + grid.top(target) + grid.cellHeight / 2f)
+                assertEquals(target, overlay.selectedIndex())
+                // A point between cells selects nothing; wheel geometry would have chosen a sector.
+                menu.onRadialMenuTouchMove(3, cx + grid.left(target) + grid.cellWidth + grid.gap / 2f, cy + grid.top(target) + 1f)
+                if (grid.left(target) + grid.cellWidth + grid.gap / 2f < grid.halfWidth) assertEquals(-1, overlay.selectedIndex())
+                menu.onRadialMenuTouchMove(3, cx + grid.left(target) + grid.cellWidth / 2f, cy + grid.top(target) + grid.cellHeight / 2f)
+                menu.onRadialMenuTouchEnd(3, true)
+                verify(controls).handleInputEvent(Binding.valueOf("KEY_" + "ABCDEFGHIJKL"[target]), true, 0f)
+                menu.onRadialMenuInputCancelled()
+                org.mockito.Mockito.clearInvocations(controls)
+            }
+        }
+    }
+
+    @Test
+    fun eightCellsOrFewerKeepTheWheelHitTesting() {
+        val density = context.resources.displayMetrics.density
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8"))
+        val overlay = host.getChildAt(0) as RadialMenuOverlayView
+        assertEquals(8, overlay.slots.size)
+        menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)   // straight up: sector 0
+        assertEquals(0, overlay.selectedIndex())
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).handleInputEvent(Binding.KEY_A, true, 0f)
+        menu.onRadialMenuInputCancelled()
+    }
+
+    @Test
+    fun nearbyEnemiesWheelBecomesAGridOnlyWhenMoreThanEightAreAround() {
+        val sync = app.gamenative.actionbar.EnemySync
+        val wheelMenu = RadialMenu().apply { isNearbyEnemies = true }
+        for ((alive, grid) in listOf(8 to false, 9 to true, 12 to true)) {
+            val slots = radialSelectionSlots(wheelMenu, (1..alive).map {
+                app.gamenative.actionbar.EnemySlot(it, true, false, false, false, 0, 0)
+            })
+            assertEquals(alive, slots.size)
+            assertEquals(grid, GridMenuLayout.usesGrid(wheelMenu.style, slots.size))
+        }
+        sync.reset()
     }
 
     @Test

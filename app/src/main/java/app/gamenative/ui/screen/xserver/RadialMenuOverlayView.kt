@@ -123,10 +123,8 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         if (visibility != VISIBLE || slots.isEmpty()) return
         // Enemy presence and the current target change while the menu is held open.
         if (slots.any { it.enemyIndex > 0 }) postInvalidateDelayed(120)
-        if (currentMenu.style == RadialMenu.Style.GRID) {
-            gridLayout?.let { drawGrid(canvas, it) }
-            return
-        }
+        gridLayout?.let { drawGrid(canvas, it); return }
+        if (currentMenu.style == RadialMenu.Style.GRID) return
         if (currentMenu.style == RadialMenu.Style.DIRECTIONAL) {
             drawDirectional(canvas, slots)
             return
