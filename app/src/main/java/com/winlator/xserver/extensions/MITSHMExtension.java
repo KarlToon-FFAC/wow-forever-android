@@ -123,8 +123,11 @@ public class MITSHMExtension implements Extension {
                 && clippedW * clippedH * 5 >= drawable.width * drawable.height * 4
                 && client.connectorClient != null) {
             if (depth == 24 || depth == 32) {
+                // A window's content drawable shares the window's id; its root position maps pixels to the pointer.
+                com.winlator.xserver.Window target = client.xServer.windowManager.getWindow(drawableId);
                 app.gamenative.actionbar.ActionBarSync.onPresent(drawable, drawable.width, drawable.height,
-                        client.xServer.screenInfo.width, client.xServer.screenInfo.height, true);
+                        client.xServer.screenInfo.width, client.xServer.screenInfo.height, true,
+                        target != null ? target.getRootX() : 0, target != null ? target.getRootY() : 0);
             }
             long delayNs = com.winlator.xserver.ShmFramePacer.framePresented(drawableId);
             if (delayNs > 0) {

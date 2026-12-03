@@ -105,7 +105,8 @@ class RadialMenuCoordinator(
     private val wheelCenter = PointF()
     private val activeDispatchedBindings = mutableListOf<Binding>()
     private var bindingDispatchGeneration = 0
-    // nameplateN cannot be targeted directly, so an enemy number is reached by cycling "target nearest enemy".
+    // nameplateN cannot be targeted directly. Click mode clicks the number's health-bar marker and
+    // falls back to cycling "target nearest enemy" (Tab) when the marker is hidden or the click missed.
     private val enemySeeker = app.gamenative.actionbar.EnemySeeker(press = { combo -> dispatchBinding(combo) })
     private val enemySeekStep = object : Runnable {
         override fun run() {
@@ -113,14 +114,36 @@ class RadialMenuCoordinator(
             previewHandler.postDelayed(this, delay)
         }
     }
+    /** The pointer used for health-bar clicks; replaceable in tests. */
+    internal var enemyPointer: app.gamenative.actionbar.VirtualPointer = app.gamenative.actionbar.XServerPointer(xServer)
+    internal val enemyClicker = app.gamenative.actionbar.EnemyClickTargeter(
+        pointer = { enemyPointer },
+        fallback = { index -> startTabSeek(index) },
+    )
+    private val enemyClickStep = object : Runnable {
+        override fun run() {
+            val delay = enemyClicker.step(android.os.SystemClock.uptimeMillis()) ?: return
+            previewHandler.postDelayed(this, delay)
+        }
+    }
 
     private fun startEnemySeek(index: Int) {
         cancelEnemySeek()
+        if (app.gamenative.actionbar.EnemyTargeting.mode(context) == app.gamenative.actionbar.EnemyTargetingMode.CLICK) {
+            enemyClicker.start(index, android.os.SystemClock.uptimeMillis())
+            if (enemyClicker.active) previewHandler.postDelayed(enemyClickStep, app.gamenative.actionbar.EnemyClickTargeter.POLL_MS)
+        } else startTabSeek(index)
+    }
+
+    private fun startTabSeek(index: Int) {
+        previewHandler.removeCallbacks(enemySeekStep)
         enemySeeker.start(index, android.os.SystemClock.uptimeMillis())
         enemySeekStep.run()
     }
 
     private fun cancelEnemySeek() {
+        previewHandler.removeCallbacks(enemyClickStep)
+        enemyClicker.cancel()
         previewHandler.removeCallbacks(enemySeekStep)
         enemySeeker.cancel()
     }

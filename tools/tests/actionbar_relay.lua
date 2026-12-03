@@ -24,7 +24,8 @@ local function recorder(owner)
     function r:SetText(t) r.text=t end
     function r:SetVertexColor(cr,cg,cb) r.color={cr,cg,cb} end
     function r:SetSize(w,h) r.w,r.h=w,h end
-    function r:SetPoint(_,_,_,x,y) r.x,r.y=x,y end
+    function r:SetPoint(p,rel,relP,x,y) r.x,r.y=x,y; r.anchor={p,rel,relP,x,y} end
+    function r:SetColorTexture(cr,cg,cb) r.rgb={cr,cg,cb} end
     function r:Show() r.shown=true end
     function r:Hide() r.shown=false end
     function r:SetAlpha(a) r.alpha=a end
@@ -62,7 +63,12 @@ local function frame(kind, name, parent, template)
     function f:GetFrameLevel() return f.level or 5 end
     function f:SetAlpha(v) f.alpha=v end
     function f:SetAttribute(k,v) f.attrs[k]=v end
-    function f:SetPoint(_,_,_,x,y) f.x,f.y=x,y end
+    function f:SetPoint(p,rel,relP,x,y) f.x,f.y=x,y; f.anchor={p,rel,relP,x,y} end
+    function f:ClearAllPoints() f.anchor=nil end
+    function f:SetScale(v) f.scale=v end
+    function f:SetIgnoreParentScale(v) f.ignoreScale=v end
+    function f:SetMouseMotionEnabled(v) f.motion=v end
+    function f:SetSize(w,h) f.w,f.h=w,h end
     function f:SetParent(p)
         if f.parent then f.parent.kids[f]=nil end
         f.parent=p; if p then p.kids[f]=true end
@@ -77,7 +83,7 @@ local function frame(kind, name, parent, template)
     end
     function f:CreateFontString() local r=recorder(f); f.label=r; return r end
     function f:CreateTexture()
-        if f ~= main then return recorder(f) end
+        if f ~= main then local r=recorder(f); f.textures=f.textures or {}; f.textures[#f.textures+1]=r; return r end
         local index
         local t = {}
         function t:SetPoint(_,_,_,x,y)
@@ -197,7 +203,8 @@ if enemyMode then busy["TAB"]="TARGETNEARESTENEMY" end
 local enemyConfig = enemyMode and {count=4, dirs={[1]=0,[2]=90,[3]=180,[4]=270}} or nil
 if enemyFull then enemyConfig = {count=12, nearby=true, dirs={}} end
 loading=true
-assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars',{slots=selected, enemy=enemyConfig})
+local addonNs = {slots=selected, enemy=enemyConfig}
+assert(loadfile('app/src/main/assets/actionbar/ActionBars.lua'))('WFP_ActionBars', addonNs)
 loading=false
 local function step() hooks.OnUpdate(nil,.11) end
 local function event(name, unit) hooks.OnEvent(nil,name,unit) end
@@ -303,6 +310,32 @@ if enemyMode then
     local function badgeOn(p)
         for kid in pairs(p.kids) do if kid.label and kid.shown then return kid end end
     end
+    local function markerOn(p)
+        for kid in pairs(p.kids) do if kid.cells and kid.shown then return kid end end
+    end
+    -- Independent copy of the marker code shared with EnemyMarker.kt.
+    local function expectedMarker(k)
+        local pal={{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
+        local v=k-1; local d1,d2=math.floor(v/6),v%6
+        return {{1,1,1},pal[d1+1],pal[d2+1],pal[(d1+d2+4)%6+1],{1,1,1}}
+    end
+    local function sameColor(a,b) return a[1]==b[1] and a[2]==b[2] and a[3]==b[3] end
+    local function checkMarker(m, k, bar)
+        assert(m and m.mouse==false and m.click==false and m.motion==false, "marker never takes the mouse")
+        assert(m.ignoreScale==true and m.ignoreAlpha==true and math.abs(m.scale-768/1152)<1e-9, "pixel-exact marker")
+        assert(m.w==22 and m.h==7, "22x7 pixels")
+        assert(m.anchor[1]=="BOTTOM" and m.anchor[2]==bar and m.anchor[3]=="BOTTOM" and m.anchor[4]==0 and m.anchor[5]==1, "marker on the bar's bottom edge")
+        local want=expectedMarker(k)
+        assert(sameColor(m.border.rgb,{0,0,0}) and m.border.w==22 and m.border.h==7)
+        for i=1,5 do
+            local c=m.cells[i]
+            assert(sameColor(c.rgb,want[i]), "marker "..k.." cell "..i)
+            assert(c.w==4 and c.h==5 and c.anchor[4]==1+(i-1)*4 and c.anchor[5]==-1)
+        end
+    end
+    local function checkBadge(b, bar)
+        assert(b.anchor[1]=="RIGHT" and b.anchor[2]==bar and b.anchor[3]=="LEFT" and b.anchor[4]==-4 and b.anchor[5]==0, "badge left of the bar")
+    end
     -- Same key order as ActionBars.lua and ActionBarSync.kt.
     local keyToken = {}
     do
@@ -399,6 +432,60 @@ if enemyMode then
     assert(badgeOn(platesByUnit.nameplate38) and badgeOn(platesByUnit.nameplate38).label.text=="2")
     -- Combat never reconfigures the secure buttons.
     event("UPDATE_BINDINGS"); step()
+    -- Health-bar resolution: Plater's unitFrame.healthBar first, then the default UI's bars.
+    local fhb=addonNs.findHealthBar
+    do
+        local a,b,c,d=frame("Frame"),frame("Frame"),frame("Frame"),frame("Frame")
+        local pl=frame("Frame"); pl.unitFrame={healthBar=a}; pl.UnitFrame={healthBar=b}
+        assert(fhb(pl)==a)
+        local bz=frame("Frame"); bz.UnitFrame={healthBar=b, HealthBarsContainer=c}; assert(fhb(bz)==b)
+        local hc=frame("Frame"); hc.UnitFrame={HealthBarsContainer=c}; assert(fhb(hc)==c)
+        local uf=frame("Frame"); uf.unitFrame=d; assert(fhb(uf)==d)
+        local bare=frame("Frame"); assert(fhb(bare)==bare)
+    end
+    -- Every mounted number has its own marker with the deterministic code.
+    for k=1,12 do
+        local colors=addonNs.markerColors(k); local want=expectedMarker(k)
+        for i=1,5 do assert(sameColor(colors[i],want[i])) end
+    end
+    local seen=0
+    for u=1,40 do
+        local p=platesByUnit["nameplate"..u]
+        local b=p and badgeOn(p)
+        if b then
+            seen=seen+1
+            checkBadge(b, p); checkMarker(markerOn(p), tonumber(b.label.text), p)
+            assert(markerOn(p).level < b.level, "badge above marker")
+        end
+    end
+    assert(seen==12, seen)
+    -- Blizzard plate: badge left of UnitFrame.healthBar, marker on its centre, above the bar.
+    for u=31,38 do units["nameplate"..u]=nil end
+    units.nameplate14=nil; units.nameplate23=nil; units.nameplate30=nil; units.nameplate6=nil; units.nameplate2=nil
+    now=now+2; hooks.OnUpdate(nil,.26)
+    local bp=plate(40); local blizzBar=frame("Frame"); blizzBar.level=44
+    bp.UnitFrame={healthBar=blizzBar}
+    units.nameplate7={exists=true, hostile=true}; platesByUnit.nameplate7=bp
+    event("NAME_PLATE_UNIT_ADDED", "nameplate7")
+    local bb=badgeOn(bp); assert(bb and bb.label.text=="1", bb and bb.label.text)
+    checkBadge(bb, blizzBar); checkMarker(markerOn(bp), 1, blizzBar)
+    assert(bb.level==44+20 and markerOn(bp).level==44+10 and bb.mouse==false)
+    -- Plater creates plate.unitFrame.healthBar after NAME_PLATE_UNIT_ADDED: start on the plate,
+    -- then follow the bar on the next scan tick.
+    local pp=plate(50)
+    units.nameplate8={exists=true, hostile=true}; platesByUnit.nameplate8=pp
+    event("NAME_PLATE_UNIT_ADDED", "nameplate8")
+    local pb=badgeOn(pp); assert(pb and pb.label.text=="2")
+    checkBadge(pb, pp); checkMarker(markerOn(pp), 2, pp)
+    local platerBar=frame("Frame"); platerBar.level=60
+    pp.unitFrame={healthBar=platerBar}; pp.UnitFrame={healthBar=frame("Frame")}
+    hooks.OnUpdate(nil,.26)
+    assert(badgeOn(pp)==pb); checkBadge(pb, platerBar); checkMarker(markerOn(pp), 2, platerBar)
+    assert(pb.level==80 and markerOn(pp).level==70)
+    -- Removing the plate hides its marker with the badge.
+    event("NAME_PLATE_UNIT_REMOVED", "nameplate8")
+    assert(not badgeOn(pp) and not markerOn(pp))
+    print("Enemy badge and marker passed for left-of-bar anchoring on Blizzard and lazily created Plater bars, deterministic 1..12 marker codes and mouse-transparent frames.")
     print("Enemy nameplate relay passed for the relayed target-nearest-enemy key, sticky compact numbers across high and neutral tokens, target highlight, removal, reuse delay and wire encoding.")
     return
 end

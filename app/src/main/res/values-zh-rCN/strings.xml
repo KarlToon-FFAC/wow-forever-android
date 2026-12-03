@@ -86,6 +86,12 @@
     <string name="screen_effects_reset">重置</string>
     <string name="screen_effects_close">关闭</string>
     <string name="quick_menu_tab_controller">控制器</string>
+    <string name="quick_menu_tab_mechanics">公共机制</string>
+    <string name="enemy_targeting_mode_title">敌对目标切换方式</string>
+    <string name="enemy_targeting_click">鼠标点击血条（推荐，遮挡自动回退 Tab）</string>
+    <string name="enemy_targeting_click_description">点击编号对应血条中央的标记；标记被遮挡、不在屏幕内或点击未选中时自动改用 Tab 闭环。</string>
+    <string name="enemy_targeting_tab">Tab 闭环切换</string>
+    <string name="enemy_targeting_tab_description">不扫描画面也不点击，循环“选择最近的敌人”直到选中该编号。</string>
     <string name="performance_hud">性能 HUD</string>
     <string name="performance_hud_position_lock">锁定 HUD 位置</string>
     <string name="performance_hud_position_lock_summary">锁定后，点击和滑动会传给下方的按键或游戏。</string>

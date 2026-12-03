@@ -177,6 +177,125 @@ class RadialMenuCoordinatorTest {
         sync.reset()
     }
 
+    private class RecordingPointer : app.gamenative.actionbar.VirtualPointer {
+        val log = mutableListOf<String>()
+        var at = app.gamenative.actionbar.ActionBarSync.ScreenPoint(700, 500)
+        override val usable = true
+        override fun position() = at
+        override fun moveTo(x: Int, y: Int) { at = app.gamenative.actionbar.ActionBarSync.ScreenPoint(x, y); log += "move $x,$y" }
+        override fun pressLeft() { log += "press" }
+        override fun releaseLeft() { log += "release" }
+    }
+    private val targeting = app.gamenative.actionbar.EnemyTargeting
+    private val sync get() = app.gamenative.actionbar.ActionBarSync
+
+    @org.junit.After
+    fun resetTargetingMode() {
+        targeting.setMode(context, targeting.DEFAULT)
+        sync.cancelMarkerScan()
+    }
+
+    @Test
+    fun clickModeClicksTheHealthBarMarkerAndStopsOnceTargeted() {
+        val enemies = app.gamenative.actionbar.EnemySync
+        enemies.reset()
+        val pointer = RecordingPointer().also { menu.enemyPointer = it }
+        targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
+        publish(0, setOf(1, 2))
+        flick("enemies", 500f, 60f)
+        // Release only asks for one scan of the next frame; nothing is pressed yet.
+        val scan = requireNotNull(sync.takeMarkerScan())
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        scan.onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(321, 123)))
+        idle(20)
+        assertEquals(listOf("move 321,123"), pointer.log)
+        idle(80)
+        assertEquals(listOf("move 321,123", "press", "release", "move 700,500"), pointer.log)
+        publish(2, setOf(1, 2)); idle(400)
+        assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.CLICKED, menu.enemyClicker.outcome)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        enemies.reset()
+    }
+
+    @Test
+    fun clickModeFallsBackToTabWhenTheMarkerIsHiddenOrTheClickMisses() {
+        val enemies = app.gamenative.actionbar.EnemySync
+        enemies.reset()
+        val pointer = RecordingPointer().also { menu.enemyPointer = it }
+        publish(0, setOf(1, 2))
+        flick("enemies", 500f, 60f)
+        requireNotNull(sync.takeMarkerScan()).onMarkers(emptyMap())   // #2's bar is covered
+        idle(20)
+        assertTrue(pointer.log.isEmpty())
+        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
+        menu.onRadialMenuInputCancelled()
+        // A click that lands but does not select #2 is followed by Tab cycling as well.
+        publish(0, setOf(1, 2)); idle(500)
+        flick("enemies", 500f, 60f)
+        requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(50, 40)))
+        for (i in 0 until 20) { publish(0, setOf(1, 2)); idle(20) }
+        assertEquals(listOf("move 50,40", "press", "release", "move 700,500"), pointer.log)
+        verify(controls, org.mockito.kotlin.atLeast(2)).handleInputEvent(Binding.KEY_K, true, 0f)
+        enemies.reset()
+    }
+
+    @Test
+    fun tabModeNeverScansOrClicksAndTheSwitchAppliesImmediately() {
+        val enemies = app.gamenative.actionbar.EnemySync
+        enemies.reset()
+        val pointer = RecordingPointer().also { menu.enemyPointer = it }
+        targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
+        publish(0, setOf(1, 2))
+        flick("enemies", 500f, 60f)
+        assertEquals(null, sync.takeMarkerScan())
+        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
+        publish(2, setOf(1, 2)); idle(500)
+        // Switching back to click mode takes effect on the very next release.
+        targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
+        publish(0, setOf(1, 2))
+        flick("enemies", 500f, 60f)
+        assertTrue(sync.takeMarkerScan() != null)
+        assertTrue(pointer.log.isEmpty())
+        menu.onRadialMenuInputCancelled()
+        enemies.reset()
+    }
+
+    @Test
+    fun targetingModeIsPersisted() {
+        targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
+        targeting.clearCache()
+        assertEquals(app.gamenative.actionbar.EnemyTargetingMode.TAB, targeting.mode(context))
+        targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
+        targeting.clearCache()
+        assertEquals(app.gamenative.actionbar.EnemyTargetingMode.CLICK, targeting.mode(context))
+    }
+
+    @Test
+    fun openingAMenuOrDetachingCancelsAPendingClick() {
+        val enemies = app.gamenative.actionbar.EnemySync
+        enemies.reset()
+        val pointer = RecordingPointer().also { menu.enemyPointer = it }
+        publish(0, setOf(1, 2))
+        flick("enemies", 500f, 60f)
+        // Still waiting for the frame: a new menu withdraws the scan request.
+        assertTrue(menu.onRadialMenuTouchStart(4, 500f, 450f, "mounts"))
+        assertEquals(null, sync.takeMarkerScan())
+        menu.onRadialMenuInputCancelled()
+        idle(400)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        // Mid-click: the pointer goes back and the button is released, with no Tab fallback.
+        flick("enemies", 500f, 60f)
+        requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(90, 80)))
+        idle(20)
+        assertEquals(listOf("move 90,80"), pointer.log)
+        menu.detach()
+        assertEquals(listOf("move 90,80", "move 700,500"), pointer.log)
+        idle(400)
+        assertEquals(listOf("move 90,80", "move 700,500"), pointer.log)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        enemies.reset()
+    }
+
     @Test
     fun nearbySlotsFallBackToAnInertCellAndLeaveFixedMenusAlone() {
         val near = RadialMenu().apply { isNearbyEnemies = true; addSlot(RadialMenu.Slot("x", Binding.KEY_1)) }
