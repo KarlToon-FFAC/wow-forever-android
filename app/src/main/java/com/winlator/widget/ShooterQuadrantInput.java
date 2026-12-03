@@ -39,6 +39,12 @@ final class ShooterQuadrantInput {
         final int index;
         float lastX, lastY;
         boolean dragged, ownsStick, allowTap;
+        /**
+         * Whether a pointer drag may still turn into a held mouse button (mouselook / camera drag).
+         * Independent of {@link #allowTap}: another finger already down (the movement thumb) makes this
+         * contact a non-tap, but must never stop its drag from holding the right/left button.
+         */
+        boolean allowHold;
         Binding pressed = Binding.NONE;
         PortraitMouseHold mouseHold;
         Contact(ShooterQuadrant config, float x, float y, long time, int index) {
@@ -105,8 +111,11 @@ final class ShooterQuadrantInput {
     void down(int id, float x, float y, long time, int index, ShooterQuadrant config, boolean allowTap) {
         Contact c = new Contact(config, x, y, time, index);
         c.allowTap = allowTap;
+        c.allowHold = allowTap;
         if (contacts.size() != 0) {
-            // A second finger while another is down is not a clean single-finger tap.
+            // A second finger while another is down is not a clean single-finger tap. Only the tap is
+            // withdrawn: the drag keeps its mouse-button hold, or holding the movement thumb while
+            // turning the camera with the right thumb would never press the right button.
             for (int i = 0; i < contacts.size(); i++) contacts.valueAt(i).allowTap = false;
             doubleTaps.clear();
             c.allowTap = false;
@@ -128,6 +137,7 @@ final class ShooterQuadrantInput {
         for (int i = 0; i < contacts.size(); i++) {
             Contact c = contacts.valueAt(i);
             c.allowTap = false;
+            c.allowHold = false;
             if (c.config.getDrag() == QuadrantDrag.POINTER && c.mouseHold != null && !c.dragged) {
                 c.mouseHold.clear();
             }
@@ -143,7 +153,7 @@ final class ShooterQuadrantInput {
             case LEFT_DRAG: return Binding.MOUSE_LEFT_BUTTON;
             case RIGHT_DRAG: return Binding.MOUSE_RIGHT_BUTTON;
             case POINTER:
-                if (c.allowTap) {
+                if (c.allowHold) {
                     switch (c.config.getMouseHold()) {
                         case LEFT: return Binding.MOUSE_LEFT_BUTTON;
                         case RIGHT: return Binding.MOUSE_RIGHT_BUTTON;
