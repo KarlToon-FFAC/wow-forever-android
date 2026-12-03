@@ -301,10 +301,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.color = if (look == null && active && Color.luminance(secondaryColor) > 0.45f) Color.BLACK else Color.WHITE
         textPaint.textSize = textSizePx
         textPaint.isFakeBoldText = active || look != null
-        val sliceWidth = 2f * textRadiusPx * sin(Math.toRadians((sweep * 0.5f).toDouble())).toFloat()
-        val maxLabelWidth = min(radiusPx * 0.62f, (sliceWidth - 8f * density).coerceAtLeast(24f * density))
-        val iconSize = if (slots.size == 1) 36f * density else min(36f * density, maxLabelWidth)
-        if (drawIconAndLabel(canvas, index, textX, textY, iconSize, if (slots.size == 1) radiusPx * .62f else maxLabelWidth)) return
+        val maxLabelWidth = wheelLabelMaxWidth(slots.size, radiusPx, textRadiusPx, 8f * density)
+        val iconSize = min(36f * density, maxLabelWidth)
+        if (drawIconAndLabel(canvas, index, textX, textY, iconSize, maxLabelWidth)) return
         val label = fitLabel(labelOf(slot).take(if (look != null) 24 else 14), maxLabelWidth)
         drawLabelText(canvas, label, textX, centeredTextBaseline(textY, textPaint), look)
     }
