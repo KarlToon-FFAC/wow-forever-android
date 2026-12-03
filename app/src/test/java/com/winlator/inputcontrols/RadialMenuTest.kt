@@ -44,21 +44,41 @@ class RadialMenuTest {
     }
 
     @Test
-    fun `old menus open as wheels and new directional menus retain their id`() {
+    fun `old menus open as wheels and retain their id`() {
         assertEquals(RadialMenu.Style.WHEEL, RadialMenu.fromJSONObject(JSONObject()).style)
         val menu = RadialMenu().apply {
             id = "mounts"
-            style = RadialMenu.Style.DIRECTIONAL
             addSlot(RadialMenu.Slot("Mount", Binding.KEY_7))
         }
         val restored = RadialMenu.fromJSONObject(menu.toJSONObject())
         assertEquals("mounts", restored.id)
-        assertEquals(RadialMenu.Style.DIRECTIONAL, restored.style)
+        assertEquals(RadialMenu.Style.WHEEL, restored.style)
         assertEquals("Mount", restored.enabledSlots.single().label)
+        org.junit.Assert.assertFalse(restored.toJSONObject().has("style"))
     }
 
     @Test
-    fun `empty quick directions keep the other skills at their configured angles`() {
+    fun `legacy directional style falls back to a wheel without dropping slots`() {
+        val json = JSONObject()
+            .put("id", "mounts")
+            .put("style", "DIRECTIONAL")
+            .put("slots", JSONArray().put(
+                JSONObject().put("label", "Mount").put("binding", "KEY_7")
+            ))
+        val restored = RadialMenu.fromJSONObject(json)
+        assertEquals("mounts", restored.id)
+        assertEquals(RadialMenu.Style.WHEEL, restored.style)
+        assertEquals("Mount", restored.enabledSlots.single().label)
+        org.junit.Assert.assertFalse(restored.toJSONObject().has("style"))
+        assertEquals(RadialMenu.Style.WHEEL, RadialMenu.styleFromName("DIRECTIONAL"))
+        assertEquals(RadialMenu.Style.WHEEL, RadialMenu.styleFromName("WHEEL"))
+        assertEquals(RadialMenu.Style.WHEEL, RadialMenu.styleFromName(""))
+        assertEquals(RadialMenu.Style.WHEEL, RadialMenu.styleFromName("UNKNOWN"))
+        assertEquals(RadialMenu.Style.GRID, RadialMenu.styleFromName("GRID"))
+    }
+
+    @Test
+    fun `wheels skip empty slots while grids keep them at their configured positions`() {
         val menu = RadialMenu().apply {
             addSlot(RadialMenu.Slot("Up", Binding.KEY_1))
             addSlot(RadialMenu.Slot())
@@ -66,7 +86,7 @@ class RadialMenuTest {
             addSlot(RadialMenu.Slot())
         }
         assertEquals(2, menu.selectionSlots.size)
-        menu.style = RadialMenu.Style.DIRECTIONAL
+        menu.style = RadialMenu.Style.GRID
         assertEquals(4, menu.selectionSlots.size)
         assertEquals(Binding.NONE, menu.selectionSlots[1].binding)
         assertEquals(Binding.KEY_2, menu.selectionSlots[2].binding)

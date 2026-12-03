@@ -25,7 +25,13 @@ public class RadialMenu {
         return "敌方 #" + index;
     }
 
-    public enum Style { WHEEL, DIRECTIONAL, GRID }
+    public enum Style { WHEEL, GRID }
+
+    /**
+     * Wheels get too cramped past this many cells, so they open as a grid instead.
+     * Kept here so configuration UI and runtime layout share one limit.
+     */
+    public static final int AUTO_GRID_ABOVE = 8;
 
     private Style style = Style.WHEEL;
     private int sizePercent = 100;
@@ -249,6 +255,16 @@ public class RadialMenu {
         }
     }
 
+
+    /**
+     * Maps a persisted style name. Legacy "DIRECTIONAL" (and any unknown value)
+     * falls back to a wheel so older profiles keep loading.
+     */
+    public static Style styleFromName(String name) {
+        if (Style.GRID.name().equals(name)) return Style.GRID;
+        return Style.WHEEL;
+    }
+
     public static RadialMenu fromJSONObject(JSONObject object) {
         RadialMenu menu = new RadialMenu();
         if (object == null) return menu;
@@ -261,8 +277,7 @@ public class RadialMenu {
         if (object.has("tapBinding")) {
             menu.setTapBindingCombo(BindingCombo.fromJsonValue(object.opt("tapBinding")));
         }
-        if (Style.DIRECTIONAL.name().equals(object.optString("style"))) menu.setStyle(Style.DIRECTIONAL);
-        else if (Style.GRID.name().equals(object.optString("style"))) menu.setStyle(Style.GRID);
+        menu.setStyle(styleFromName(object.optString("style", "")));
         menu.setName(object.optString("name", "Radial Menu"));
         JSONArray slotsJson = object.optJSONArray("slots");
         if (slotsJson != null) {

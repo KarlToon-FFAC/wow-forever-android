@@ -59,11 +59,12 @@ class GridMenuLayoutTest {
 
     @Test fun gridIsUsedForGridStyleAndForAnythingOverEightCells() {
         val wheel = com.winlator.inputcontrols.RadialMenu.Style.WHEEL
-        val directional = com.winlator.inputcontrols.RadialMenu.Style.DIRECTIONAL
         val grid = com.winlator.inputcontrols.RadialMenu.Style.GRID
-        for (n in 1..8) { assertFalse(GridMenuLayout.usesGrid(wheel, n)); assertFalse(GridMenuLayout.usesGrid(directional, n)) }
-        for (n in 9..12) { assertTrue(GridMenuLayout.usesGrid(wheel, n)); assertTrue(GridMenuLayout.usesGrid(directional, n)) }
+        for (n in 1..GridMenuLayout.AUTO_GRID_ABOVE) assertFalse(GridMenuLayout.usesGrid(wheel, n))
+        for (n in (GridMenuLayout.AUTO_GRID_ABOVE + 1)..12) assertTrue(GridMenuLayout.usesGrid(wheel, n))
         assertTrue(GridMenuLayout.usesGrid(grid, 1))
+        assertEquals(8, GridMenuLayout.AUTO_GRID_ABOVE)
+        assertEquals(com.winlator.inputcontrols.RadialMenu.AUTO_GRID_ABOVE, GridMenuLayout.AUTO_GRID_ABOVE)
     }
 
     @Test

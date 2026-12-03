@@ -176,6 +176,24 @@ internal const val TAP_BINDING_TITLE = "轻点默认按键"
 internal const val TAP_BINDING_HINT = "未选择任何选项直接轻点按钮时触发（例如绑定 Tab 快速选最近敌人）"
 internal const val TAP_BINDING_NONE = "无"
 
+
+/** Resource for the style-picker warning, or null when a wheel can still open as a wheel. */
+internal fun radialMenuAutoGridHintRes(
+    style: RadialMenu.Style,
+    slotCount: Int,
+    nearbyEnemies: Boolean,
+    nearbyParty: Boolean,
+): Int? {
+    val limit = RadialMenu.AUTO_GRID_ABOVE
+    return when {
+        // Party menus cap at five members, so they never trip the wheel limit.
+        nearbyParty && !nearbyEnemies -> null
+        nearbyEnemies && style == RadialMenu.Style.WHEEL -> R.string.radial_menu_style_auto_grid_hint_nearby
+        !nearbyEnemies && !nearbyParty && slotCount > limit -> R.string.radial_menu_style_auto_grid_hint
+        else -> null
+    }
+}
+
 internal fun newRadialMenu(name: String): RadialMenu = RadialMenu().apply {
     id = UUID.randomUUID().toString()
     this.name = name
@@ -299,20 +317,31 @@ private fun RadialMenuEditor(
                 label = { Text(stringResource(R.string.name)) },
                 singleLine = true,
             )
-            val styles = RadialMenu.Style.values()
+            val styles = listOf(RadialMenu.Style.WHEEL, RadialMenu.Style.GRID)
+            val selectedStyle = if (menuStyle in styles) menuStyle else RadialMenu.Style.WHEEL
             SettingsListDropdown(
                 colors = settingsTileColors(),
                 title = { Text(stringResource(R.string.radial_menu_style)) },
-                value = styles.indexOf(menuStyle),
+                value = styles.indexOf(selectedStyle),
                 items = styles.map {
                     stringResource(when (it) {
                         RadialMenu.Style.WHEEL -> R.string.radial_menu_style_wheel
-                        RadialMenu.Style.DIRECTIONAL -> R.string.radial_menu_style_directional
                         RadialMenu.Style.GRID -> R.string.radial_menu_style_grid
                     })
                 },
                 onItemSelected = { menuStyle = styles[it] },
             )
+            radialMenuAutoGridHintRes(selectedStyle, slotCount, nearbyEnemies, nearbyParty)?.let { hintRes ->
+                Text(
+                    text = stringResource(hintRes),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = MaterialTheme.colorScheme.tertiary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Text(stringResource(R.string.menu_display_size, menuSize))
                 Slider(value = menuSize.toFloat(), onValueChange = { menuSize = (it / 10).roundToInt() * 10 },
