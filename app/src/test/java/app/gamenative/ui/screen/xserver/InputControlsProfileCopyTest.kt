@@ -45,7 +45,7 @@ class InputControlsProfileCopyTest {
         }
         val sourceMenus = listOf(RadialMenu.createDefault(), RadialMenu().apply {
             id = "utility"
-            style = RadialMenu.Style.DIRECTIONAL
+            style = RadialMenu.Style.GRID
             addSlot(RadialMenu.Slot("Mount", Binding.KEY_7))
         })
         `when`(source.elements).thenReturn(arrayListOf(sourceElement))

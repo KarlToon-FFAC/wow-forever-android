@@ -478,14 +478,14 @@ class RadialMenuCoordinator(
             ?: context.resources.displayMetrics.heightPixels.toFloat()
         val density = context.resources.displayMetrics.density
         overlayView.prepareGeometry(menu, width, height)
-        // Grid menus, and wheels or quick directions with more than eight cells, share one grid layout.
+        // Grid menus, and wheels with more than eight cells, share one grid layout.
         val grid = if (GridMenuLayout.usesGrid(menu.style, slots.size))
             GridMenuLayout.create(slots.size, density, width, height, menu.sizePercent) else null
         activeGrid = grid
         val center = if (grid != null) {
             val (cx, cy) = grid.centerNear(point.x, point.y, width, height, 8f * density, source == Opener.CONTROL)
             PointF(cx, cy)
-        } else clampCenter(point, menu.style)
+        } else clampCenter(point)
         wheelCenter.set(center)
         overlayView.show(menu, center.x, center.y, grid, slots)
         return true
@@ -528,15 +528,12 @@ class RadialMenuCoordinator(
         val travelX = point.x - touchOrigin.x
         val travelY = point.y - touchOrigin.y
         if (travelX * travelX + travelY * travelY > tapSlop * tapSlop) browsedSelection = true
-        val origin = if (opener == Opener.CONTROL && menu.style == RadialMenu.Style.DIRECTIONAL && activeGrid == null) touchOrigin else wheelCenter
-        val localX = point.x - origin.x
-        val localY = point.y - origin.y
+        val localX = point.x - wheelCenter.x
+        val localY = point.y - wheelCenter.y
         val grid = activeGrid
         val index = if (grid != null) grid.slotAt(localX, localY) else when (menu.style) {
             RadialMenu.Style.GRID -> -1
-            RadialMenu.Style.WHEEL -> wheelSlotIndex(localX, localY, overlayView.deadZone(menu.style),
-                overlayView.radiusPx, overlayView.slots.size)
-            RadialMenu.Style.DIRECTIONAL -> radialSlotIndex(localX, localY, overlayView.deadZone(menu.style),
+            RadialMenu.Style.WHEEL -> wheelSlotIndex(localX, localY, overlayView.deadZone(),
                 overlayView.slots.size)
         }
         val enabled = overlayView.slots.getOrNull(index)?.isEnabled == true
@@ -581,12 +578,12 @@ class RadialMenuCoordinator(
         )
     }
 
-    private fun clampCenter(point: PointF, style: RadialMenu.Style): PointF {
+    private fun clampCenter(point: PointF): PointF {
         val width = host.width.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.widthPixels.toFloat()
         val height = host.height.takeIf { it > 0 }?.toFloat()
             ?: context.resources.displayMetrics.heightPixels.toFloat()
-        val margin = overlayView.displayRadius(style) + 8f * context.resources.displayMetrics.density
+        val margin = overlayView.displayRadius() + 8f * context.resources.displayMetrics.density
         fun clampAxis(value: Float, size: Float): Float {
             return if (size <= margin * 2f) size * 0.5f else value.coerceIn(margin, size - margin)
         }

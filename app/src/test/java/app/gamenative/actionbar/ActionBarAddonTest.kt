@@ -28,13 +28,19 @@ class ActionBarAddonTest {
         assertTrue(ActionBarAddon.collect(profile).isEmpty())
     }
 
-    @Test fun quickDirectionsKeepBlankSlotsInTheirAngles() {
-        val menu = RadialMenu().apply {
-            style = RadialMenu.Style.DIRECTIONAL
-            addSlot(RadialMenu.Slot()); addSlot(enemy(4)); addSlot(RadialMenu.Slot()); addSlot(enemy(7))
-        }
+    @Test fun legacyDirectionalMenusLoadAsWheelsAndSkipBlankAngles() {
+        val json = JSONObject()
+            .put("style", "DIRECTIONAL")
+            .put("slots", JSONArray()
+                .put(JSONObject())
+                .put(enemy(4).toJSONObject())
+                .put(JSONObject())
+                .put(enemy(7).toJSONObject()))
+        val menu = RadialMenu.fromJSONObject(json)
+        assertEquals(RadialMenu.Style.WHEEL, menu.style)
         val profile = JSONObject().put("radialMenus", JSONArray().put(menu.toJSONObject()))
-        assertEquals(mapOf(4 to 90, 7 to 270), ActionBarAddon.collectEnemies(profile))
+        // Wheels skip blanks, so 4 is at the top and 7 is opposite it.
+        assertEquals(mapOf(4 to 0, 7 to 180), ActionBarAddon.collectEnemies(profile))
     }
 
     @Test fun nearbyEnemiesMenuEnablesAllTwelveNumbersWithoutDirections() {

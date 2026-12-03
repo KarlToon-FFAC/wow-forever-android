@@ -59,11 +59,12 @@ class GridMenuLayoutTest {
 
     @Test fun gridIsUsedForGridStyleAndForAnythingOverEightCells() {
         val wheel = com.winlator.inputcontrols.RadialMenu.Style.WHEEL
-        val directional = com.winlator.inputcontrols.RadialMenu.Style.DIRECTIONAL
         val grid = com.winlator.inputcontrols.RadialMenu.Style.GRID
-        for (n in 1..8) { assertFalse(GridMenuLayout.usesGrid(wheel, n)); assertFalse(GridMenuLayout.usesGrid(directional, n)) }
-        for (n in 9..12) { assertTrue(GridMenuLayout.usesGrid(wheel, n)); assertTrue(GridMenuLayout.usesGrid(directional, n)) }
+        for (n in 1..GridMenuLayout.AUTO_GRID_ABOVE) assertFalse(GridMenuLayout.usesGrid(wheel, n))
+        for (n in (GridMenuLayout.AUTO_GRID_ABOVE + 1)..12) assertTrue(GridMenuLayout.usesGrid(wheel, n))
         assertTrue(GridMenuLayout.usesGrid(grid, 1))
+        assertEquals(8, GridMenuLayout.AUTO_GRID_ABOVE)
+        assertEquals(com.winlator.inputcontrols.RadialMenu.AUTO_GRID_ABOVE, GridMenuLayout.AUTO_GRID_ABOVE)
     }
 
     @Test
@@ -89,13 +90,14 @@ class GridMenuLayoutTest {
     }
 
     @Test
-    fun adjacentGridAndBoundedWheelCancelOutsideTheirItems() {
+    fun adjacentGridCancelsOutsideCellsWhileAWheelKeepsTheAngledSectorPastTheRim() {
         val grid = GridMenuLayout.create(9, 1f, 1400f, 1000f)
         val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f, true)
         assertEquals(-1, grid.slotAt(500f - cx, 450f - cy))
-        assertEquals(0, wheelSlotIndex(0f, -80f, 38f, 132f, 4))
-        assertEquals(1, wheelSlotIndex(80f, 0f, 38f, 132f, 4))
-        assertEquals(-1, wheelSlotIndex(0f, 0f, 38f, 132f, 4))
-        assertEquals(-1, wheelSlotIndex(0f, 133f, 38f, 132f, 4))
+        assertEquals(0, wheelSlotIndex(0f, -80f, 38f, 4))
+        assertEquals(1, wheelSlotIndex(80f, 0f, 38f, 4))
+        assertEquals(-1, wheelSlotIndex(0f, 0f, 38f, 4))
+        // Straight down just past the old 132 px rim still selects the bottom sector.
+        assertEquals(2, wheelSlotIndex(0f, 133f, 38f, 4))
     }
 }

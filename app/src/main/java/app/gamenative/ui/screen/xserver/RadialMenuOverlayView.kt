@@ -27,7 +27,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
 
     fun prepareGeometry(menu: RadialMenu, width: Float, height: Float) {
         val requested = screenDensity * menu.sizePercent / 100f
-        val diameter = if (menu.style == RadialMenu.Style.DIRECTIONAL) 116f else 264f
+        val diameter = 264f
         density = if (width > 0 && height > 0 && menu.style != RadialMenu.Style.GRID)
             min(requested, ((min(width, height) - 16f * screenDensity) / diameter).coerceAtLeast(0.01f))
         else requested
@@ -51,8 +51,8 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
     var onMenuTouch: ((MotionEvent) -> Boolean)? = null
-    fun displayRadius(style: RadialMenu.Style) = if (style == RadialMenu.Style.DIRECTIONAL) 58f * density else radiusPx
-    fun deadZone(style: RadialMenu.Style) = if (style == RadialMenu.Style.DIRECTIONAL) 18f * density else innerRadiusPx
+    fun displayRadius() = radiusPx
+    fun deadZone() = innerRadiusPx
 
     private var menu: RadialMenu? = null
     private var gridLayout: GridMenuLayout? = null
@@ -127,10 +127,6 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         if (slots.any { it.enemyIndex > 0 || it.partyIndex > 0 }) postInvalidateDelayed(120)
         gridLayout?.let { drawGrid(canvas, it); return }
         if (currentMenu.style == RadialMenu.Style.GRID) return
-        if (currentMenu.style == RadialMenu.Style.DIRECTIONAL) {
-            drawDirectional(canvas, slots)
-            return
-        }
 
         val sweep = 360f / slots.size
         val clampedCenterX = centerX
@@ -411,69 +407,6 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 cellBounds.centerX(), centeredTextBaseline(cellBounds.centerY(), textPaint), look,
             )
         }
-    }
-
-    private fun drawDirectional(canvas: Canvas, slots: List<RadialMenu.Slot>) {
-        val radius = displayRadius(RadialMenu.Style.DIRECTIONAL)
-        fillPaint.color = Color.argb(236, 26, 32, 42)
-        canvas.drawCircle(centerX, centerY, radius, fillPaint)
-        val sweep = 360f / slots.size
-        val iconRadius = radius * .66f
-        val spacing = 2f * iconRadius * sin(Math.PI / slots.size).toFloat()
-        val iconSize = if (slots.size == 1) 20f * density else min(20f * density, spacing * .78f)
-        val inset = 4f * density
-        arcBounds.set(centerX - radius + inset, centerY - radius + inset, centerX + radius - inset, centerY + radius - inset)
-        for (i in slots.indices) {
-            val active = i == selectedIndex
-            val look = partyLook(slots[i], active)
-            if (look != null) drawPartyWedge(canvas, look, radius - inset, -90f + (i - 0.5f) * sweep, sweep)
-            strokePaint.color = when {
-                look != null -> look.stroke
-                slots[i].enemyIndex > 0 -> enemyColor(slots[i].enemyIndex)
-                active -> readableTextColor(secondaryColor)
-                slots[i].isEnabled -> scaledAlphaColor(primaryColor, 0.75f)
-                else -> scaledAlphaColor(primaryColor, 0.2f)
-            }
-            strokePaint.strokeWidth = (if (active) 5f else 2f) * density
-            canvas.drawArc(arcBounds, -90f + (i - 0.5f) * sweep + 3f, sweep - 6f, false, strokePaint)
-            val angle = Math.toRadians(-90.0 + i * sweep)
-            val iconX = centerX + cos(angle).toFloat() * iconRadius
-            val iconY = centerY + sin(angle).toFloat() * iconRadius
-            textPaint.color = Color.WHITE
-            textPaint.textSize = 8f * density
-            textPaint.isFakeBoldText = active || look != null
-            val cellWidth = min(36f * density, if (slots.size == 1) radius else spacing * .92f)
-            if (look != null && icons.getOrNull(i) == null) {
-                drawLabelText(canvas, fitLabel(labelOf(slots[i]), cellWidth * 1.4f), iconX, centeredTextBaseline(iconY, textPaint), look)
-            } else drawIconAndLabel(canvas, i, iconX, iconY, iconSize, cellWidth)
-        }
-        textPaint.color = Color.WHITE
-        textPaint.textSize = textSizePx
-        textPaint.isFakeBoldText = selectedIndex >= 0
-        val label = slots.getOrNull(selectedIndex)?.let(::labelOf)
-            ?: slots.singleOrNull()?.takeIf { !it.isEnabled && it.label.isNotEmpty() }?.label ?: centerLabel
-        val maxLabelWidth = if (slots.any { it.actionBarSlot > 0 || it.enemyIndex > 0 } || icons.any { it != null }) iconRadius * 1.4f else radius * 1.65f
-        canvas.drawText(fitLabel(label, maxLabelWidth), centerX, centeredTextBaseline(centerY, textPaint), textPaint)
-    }
-
-    /** A quick-direction wedge of a party member: class colour from the centre outwards up to the health share. */
-    private fun drawPartyWedge(canvas: Canvas, look: PartyLook, radius: Float, startAngle: Float, sweep: Float) {
-        slicePath.rewind()
-        if (sweep >= 359.9f) slicePath.addCircle(centerX, centerY, radius, Path.Direction.CW)
-        else {
-            slicePath.moveTo(centerX, centerY)
-            slicePath.arcTo(arcBounds, startAngle, sweep)
-            slicePath.close()
-        }
-        fillPaint.color = look.empty
-        canvas.drawPath(slicePath, fillPaint)
-        if (look.healthFraction <= 0f) return
-        canvas.save()
-        canvas.clipPath(slicePath)
-        fillPaint.color = look.fill
-        canvas.drawCircle(centerX, centerY, radius * look.healthFraction, fillPaint)
-        drawHealthEdge(canvas, look, radius * look.healthFraction)
-        canvas.restore()
     }
 
     private fun scaledAlphaColor(color: Int, factor: Float): Int {

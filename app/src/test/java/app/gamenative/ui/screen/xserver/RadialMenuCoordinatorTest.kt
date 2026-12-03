@@ -30,7 +30,6 @@ class RadialMenuCoordinatorTest {
             RadialMenu().apply { addSlot(RadialMenu.Slot("Default", Binding.KEY_1)) },
             RadialMenu().apply {
                 id = "mounts"
-                style = RadialMenu.Style.DIRECTIONAL
                 addSlot(RadialMenu.Slot("Mount", Binding.KEY_7))
             },
             RadialMenu().apply {
@@ -52,9 +51,8 @@ class RadialMenuCoordinatorTest {
                 for (key in listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"))
                     addSlot(RadialMenu.Slot(key, Binding.valueOf("KEY_$key")))
             },
-            RadialMenu().apply { // Twelve quick directions: becomes a grid.
+            RadialMenu().apply { // Twelve wheel cells: becomes a grid.
                 id = "bigdir"
-                style = RadialMenu.Style.DIRECTIONAL
                 for (key in listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"))
                     addSlot(RadialMenu.Slot(key, Binding.valueOf("KEY_$key")))
             },
@@ -65,12 +63,10 @@ class RadialMenuCoordinatorTest {
             },
             RadialMenu().apply {
                 id = "enemies"
-                style = RadialMenu.Style.DIRECTIONAL
                 addSlot(RadialMenu.Slot().apply { enemyIndex = 2 })
             },
             RadialMenu().apply {
                 id = "targetplate"
-                style = RadialMenu.Style.DIRECTIONAL
                 addSlot(RadialMenu.Slot("", Binding.CLICK_TARGET_NAMEPLATE_RIGHT))
             },
         ))
@@ -87,7 +83,7 @@ class RadialMenuCoordinatorTest {
         assertFalse(menu.onRadialMenuTouchStart(3, 500f, 450f, "removed"))
         assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "mounts"))
         assertFalse(menu.onRadialMenuTouchStart(4, 100f, 100f, RadialMenu.DEFAULT_ID))
-        menu.onRadialMenuTouchMove(3, 500f, 60f)
+        menu.onRadialMenuTouchMove(3, 500f, upOnWheel())
         menu.onRadialMenuTouchEnd(4, true)
         menu.onRadialMenuButtonStateChanged(false)
         verify(controls, never()).handleInputEvent(Binding.KEY_7, true, 0f)
@@ -106,7 +102,11 @@ class RadialMenuCoordinatorTest {
         .idleFor(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
     private fun publish(target: Int, alive: Set<Int>, cycleKey: Int = 303) =
         app.gamenative.actionbar.EnemySync.update(frameWith(target, alive, cycleKey), clock())
-    private fun flick(menuId: String, x: Float, y: Float) {
+    private val density = context.resources.displayMetrics.density
+    /** A point inside the upward wheel sector, not beyond the visible ring. */
+    private fun upOnWheel(x: Float = 500f, y: Float = 450f) = y - 80f * density
+
+    private fun flick(menuId: String, x: Float = 500f, y: Float = upOnWheel()) {
         assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, menuId))
         menu.onRadialMenuTouchMove(3, x, y)
         menu.onRadialMenuTouchEnd(3, true)
@@ -118,7 +118,7 @@ class RadialMenuCoordinatorTest {
         val sync = app.gamenative.actionbar.EnemySync
         sync.reset()
         publish(0, setOf(1, 2))
-        flick("enemies", 500f, 60f)           // fixed slot bound to enemy #2
+        flick("enemies")           // fixed slot bound to enemy #2
         // Release presses the player's cycle key (never a key of a nameplate of its own).
         verify(controls).handleInputEvent(Binding.KEY_CTRL_L, true, 0f)
         verify(controls).handleInputEvent(Binding.KEY_SHIFT_L, true, 0f)
@@ -139,15 +139,15 @@ class RadialMenuCoordinatorTest {
         val sync = app.gamenative.actionbar.EnemySync
         sync.reset()
         publish(0, setOf(1))                   // #2 is not around
-        flick("enemies", 500f, 60f); idle(500)
+        flick("enemies"); idle(500)
         publish(2, setOf(1, 2))                // #2 already is the target
-        flick("enemies", 500f, 60f); idle(500)
+        flick("enemies"); idle(500)
         publish(0, setOf(1, 2), cycleKey = 0)  // addon without a cycle key
-        flick("enemies", 500f, 60f); idle(500)
+        flick("enemies"); idle(500)
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         publish(0, setOf(1, 2))
         idle(sync.STALE_MS + 50)               // frame went stale: no blind press
-        flick("enemies", 500f, 60f); idle(100)
+        flick("enemies"); idle(100)
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         sync.reset()
     }
@@ -180,7 +180,7 @@ class RadialMenuCoordinatorTest {
         val sync = app.gamenative.actionbar.EnemySync
         sync.reset()
         publish(0, setOf(1, 2))
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
         assertTrue(menu.onRadialMenuTouchStart(4, 500f, 450f, "mounts"))
         publish(1, setOf(1, 2)); idle(600)
@@ -224,7 +224,7 @@ class RadialMenuCoordinatorTest {
         val pointer = RecordingPointer().also { menu.enemyPointer = it }
         targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
         publish(0, setOf(1, 2))
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         // Release only asks for one scan of the next frame; nothing is pressed yet.
         val scan = requireNotNull(sync.takeMarkerScan())
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
@@ -257,7 +257,7 @@ class RadialMenuCoordinatorTest {
         val pointer = RecordingPointer().also { menu.enemyPointer = it }
         targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
         publish(0, setOf(1, 2))
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         requireNotNull(sync.takeMarkerScan()).onMarkers(emptyMap())   // #2's bar is behind a tree trunk
         idle(1500)
         assertTrue(pointer.log.isEmpty())
@@ -266,7 +266,7 @@ class RadialMenuCoordinatorTest {
         // A click that lands but does not select #2 is not followed by Tab either, even over seconds
         // while other frames keep arriving (turning the camera must never reach another mob).
         publish(0, setOf(1, 2)); idle(500)
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(50, 40)))
         for (i in 0 until 200) {
             publish(if (i > 100) 1 else 0, setOf(1, 2))
@@ -278,7 +278,7 @@ class RadialMenuCoordinatorTest {
         assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.MISSED, menu.enemyClicker.outcome)
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         // No frame ever arrives: the scan times out and the job ends with no key.
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         idle(1500)
         assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.MISSED, menu.enemyClicker.outcome)
         assertEquals(null, sync.takeMarkerScan())
@@ -298,7 +298,7 @@ class RadialMenuCoordinatorTest {
             override fun release(button: app.gamenative.actionbar.NameplateClickButton) = throw AssertionError("must not release")
         }
         publish(0, setOf(1, 2))
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         idle(1000)
         assertEquals(null, sync.takeMarkerScan())
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
@@ -312,7 +312,7 @@ class RadialMenuCoordinatorTest {
         val pointer = RecordingPointer().also { menu.enemyPointer = it }
         targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
         publish(0, setOf(1, 2))
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         assertEquals(null, sync.takeMarkerScan())
         verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
         publish(2, setOf(1, 2)); idle(500)
@@ -320,7 +320,7 @@ class RadialMenuCoordinatorTest {
         // Switching back to click mode takes effect on the very next release.
         targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
         publish(0, setOf(1, 2))
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         assertTrue(sync.takeMarkerScan() != null)
         assertTrue(pointer.log.isEmpty())
         menu.onRadialMenuInputCancelled()
@@ -343,7 +343,7 @@ class RadialMenuCoordinatorTest {
         enemies.reset()
         val pointer = RecordingPointer().also { menu.enemyPointer = it }
         publish(0, setOf(1, 2))
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         // Still waiting for the frame: a new menu withdraws the scan request.
         assertTrue(menu.onRadialMenuTouchStart(4, 500f, 450f, "mounts"))
         assertEquals(null, sync.takeMarkerScan())
@@ -351,7 +351,7 @@ class RadialMenuCoordinatorTest {
         idle(400)
         verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         // Mid-click: the pointer goes back and the button is released, with no Tab fallback.
-        flick("enemies", 500f, 60f)
+        flick("enemies")
         requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(90, 80)))
         idle(20)
         requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(90, 80)))
@@ -486,7 +486,7 @@ class RadialMenuCoordinatorTest {
     }
 
     @Test
-    fun wheelAndDirectionalMenusOverEightCellsAreDrawnAndHitTestedAsAGrid() {
+    fun wheelsOverEightCellsAreDrawnAndHitTestedAsAGrid() {
         val density = context.resources.displayMetrics.density
         for ((id, count) in listOf("bigwheel" to 10, "bigdir" to 12)) {
             val grid = GridMenuLayout.create(count, density, 1400f, 1000f)
@@ -538,18 +538,40 @@ class RadialMenuCoordinatorTest {
     }
 
     @Test
-    fun wheelDoesNotCommitWhenReleasedOutsideTheVisibleRing() {
+    fun wheelStillCommitsWhenReleasedPastTheOuterRimAndCancelsInTheDeadZone() {
         val density = context.resources.displayMetrics.density
+        val farUp = 500f - 150f * density
+        val farRight = 700f + 150f * density
+        // One-slot wheel: sliding well past the drawn rim still highlights and fires the sector.
         assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
         assertEquals(View.VISIBLE, host.getChildAt(0).visibility)
         menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
-        menu.onRadialMenuTouchMove(3, 700f, 500f - 150f * density)
-        menu.onRadialMenuTouchEnd(3, true)
-        verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
-        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
-        menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
+        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        menu.onRadialMenuTouchMove(3, 700f, farUp)
+        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
         menu.onRadialMenuTouchEnd(3, true)
         verify(controls).handleInputEvent(Binding.KEY_1, true, 0f)
+        menu.onRadialMenuInputCancelled()
+        org.mockito.Mockito.clearInvocations(controls)
+
+        // Eight-slot wheel: a far-right release past the rim fires the right-hand sector, not the top.
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8"))
+        menu.onRadialMenuTouchMove(3, farRight, 500f)
+        assertEquals(2, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls).handleInputEvent(Binding.KEY_C, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_A, true, 0f)
+        menu.onRadialMenuInputCancelled()
+        org.mockito.Mockito.clearInvocations(controls)
+
+        // Sliding back into the centre dead zone clears the highlight and does not fire.
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+        menu.onRadialMenuTouchMove(3, 700f, farUp)
+        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        menu.onRadialMenuTouchMove(3, 700f, 500f)
+        assertEquals(-1, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        menu.onRadialMenuTouchEnd(3, true)
+        verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
         menu.onRadialMenuInputCancelled()
     }
     @Test
@@ -615,7 +637,7 @@ class RadialMenuCoordinatorTest {
             targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
             targeting.setClickButton(context, button)
             publish(0, setOf(1, 2))
-            flick("enemies", 500f, 60f)
+            flick("enemies")
             answerScans(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + 120, mapOf(2 to point(321, 123)))
             val suffix = if (button == right) " right" else ""
             assertEquals(listOf("move 321,123", "press$suffix", "release$suffix"), pointer.log.take(3))
@@ -637,7 +659,7 @@ class RadialMenuCoordinatorTest {
         targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
         assertTrue(app.gamenative.actionbar.TargetNameplateClick.handler != null)
         publishUnnumberedTarget()
-        flick("targetplate", 500f, 60f)
+        flick("targetplate")
         answerScans(app.gamenative.actionbar.EnemyClickTargeter.SETTLE_MS + 120,
             mapOf(app.gamenative.actionbar.EnemyMarker.TARGET to point(400, 260), 2 to point(90, 80)))
         assertEquals(listOf("move 400,260", "press right", "release right"), pointer.log.take(3))

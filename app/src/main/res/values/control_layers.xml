@@ -19,8 +19,9 @@
     <string name="radial_menu_delete_hint">Buttons assigned to this menu will need a new menu.</string>
     <string name="radial_menu_style">Menu style</string>
     <string name="radial_menu_style_wheel">Wheel · Slide to a labeled sector</string>
-    <string name="radial_menu_style_directional">Directional · Slide toward a shortcut</string>
     <string name="radial_menu_style_grid">Grid · Release inside a rectangular cell</string>
+    <string name="radial_menu_style_auto_grid_hint">More than 8 options will automatically display as a grid</string>
+    <string name="radial_menu_style_auto_grid_hint_nearby">If more than 8 nearby units are visible, the menu will automatically display as a grid</string>
     <string name="portrait_launcher_name">WoW Forever Portrait</string>
     <string name="wow_button_icon">Game icon</string>
     <string name="wow_icon_search">Search skills, items or classes</string>
