@@ -176,4 +176,179 @@ class PortraitZoomHostTest {
             assertEquals(1f, host.content.scaleX, 0f)
         }
     }
+
+    // ── Edge auto-pan ────────────────────────────────────────────────
+
+    private class EdgeRig(val host: PortraitZoomHost) {
+        val start = SystemClock.uptimeMillis()
+        val contentActions = mutableListOf<Int>()
+        init {
+            host.content.setOnTouchListener { _, e -> contentActions.add(e.actionMasked); true }
+            val exact = View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY)
+            host.measure(exact, exact)
+            host.layout(0, 0, 400, 400)
+        }
+        fun send(action: Int, vararg pts: Float) {
+            val n = pts.size / 2
+            val props = Array(n) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+            val coords = Array(n) { i -> MotionEvent.PointerCoords().apply { x = pts[2 * i]; y = pts[2 * i + 1]; pressure = 1f } }
+            val e = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, n, props, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            try { host.dispatchTouchEvent(e) } finally { e.recycle() }
+        }
+        fun zoom2x() { host.transform(200f, 200f, 200f, 200f, 2f) }
+        fun drag(x0: Float, y0: Float, x1: Float, y1: Float) {
+            send(MotionEvent.ACTION_DOWN, x0, y0)
+            send(MotionEvent.ACTION_MOVE, (x0 + x1) / 2, (y0 + y1) / 2)
+            send(MotionEvent.ACTION_MOVE, x1, y1)
+        }
+    }
+
+    private fun newHost() = PortraitZoomHost(ApplicationProvider.getApplicationContext<Context>())
+
+    @Test fun edgeAutoPanNeverStartsWhenNotZoomedOrFingerStaysInSafeCenter() {
+        val rig = EdgeRig(newHost())
+        rig.drag(200f, 200f, 5f, 200f)
+        assertFalse(rig.host.isEdgePanning)
+        assertFalse(rig.host.autoPanStep(0.1f))
+        rig.send(MotionEvent.ACTION_UP, 5f, 200f)
+        rig.zoom2x()
+        rig.drag(150f, 150f, 250f, 250f)
+        assertFalse(rig.host.isEdgePanning)
+        assertEquals(0f to 0f, rig.host.edgePressure)
+        rig.send(MotionEvent.ACTION_UP, 250f, 250f)
+    }
+
+    @Test fun edgeBandIsTenPercentClampedTo28To40DpAndSpeedIsProportional() {
+        val rig = EdgeRig(newHost())
+        rig.zoom2x()
+        val density = rig.host.resources.displayMetrics.density
+        val band = (400 * PortraitZoomHost.EDGE_FRACTION).coerceIn(28f * density, 40f * density)
+        // Finger just outside the band does nothing; half way in is 0.5; on the border is 1.
+        rig.drag(200f, 200f, band + 2f, 200f)
+        assertFalse(rig.host.isEdgePanning)
+        rig.send(MotionEvent.ACTION_MOVE, band / 2f, 200f)
+        assertTrue(rig.host.isEdgePanning)
+        assertEquals(0.5f, rig.host.edgePressure.first, .01f)
+        val before = rig.host.content.translationX
+        assertTrue(rig.host.autoPanStep(0.05f))
+        val half = rig.host.content.translationX - before
+        assertEquals(PortraitZoomHost.EDGE_MAX_SPEED_DP_PER_S * density * 0.05f * 0.5f, half, .5f)
+        rig.send(MotionEvent.ACTION_MOVE, 0f, 200f)
+        assertEquals(1f, rig.host.edgePressure.first, .001f)
+        val b2 = rig.host.content.translationX
+        rig.host.autoPanStep(0.05f)
+        assertEquals(half * 2, rig.host.content.translationX - b2, .5f)
+        rig.send(MotionEvent.ACTION_UP, 0f, 200f)
+    }
+
+    @Test fun eachEdgeAndCornerPansTheViewportTowardTheFingerAndClampsAtTheBounds() {
+        data class Case(val x: Float, val y: Float, val dx: Int, val dy: Int)
+        // Scale 2 on 400x400: translation range is -400..0. Start centred at (-200,-200).
+        val cases = listOf(
+            Case(2f, 200f, +1, 0), Case(398f, 200f, -1, 0), Case(200f, 2f, 0, +1), Case(200f, 398f, 0, -1),
+            Case(2f, 2f, +1, +1), Case(398f, 398f, -1, -1), Case(2f, 398f, +1, -1), Case(398f, 2f, -1, +1),
+        )
+        for (c in cases) {
+            val rig = EdgeRig(newHost())
+            rig.zoom2x()
+            val sx = rig.host.content.translationX
+            val sy = rig.host.content.translationY
+            rig.drag(200f, 200f, c.x, c.y)
+            assertTrue(rig.host.isEdgePanning)
+            assertTrue(rig.host.autoPanStep(0.05f))
+            assertEquals(c.dx, Math.signum(rig.host.content.translationX - sx).toInt())
+            assertEquals(c.dy, Math.signum(rig.host.content.translationY - sy).toInt())
+            repeat(200) { rig.host.autoPanStep(0.05f) }
+            assertEquals(if (c.dx > 0) 0f else if (c.dx < 0) -400f else sx, rig.host.content.translationX, .01f)
+            assertEquals(if (c.dy > 0) 0f else if (c.dy < 0) -400f else sy, rig.host.content.translationY, .01f)
+            assertFalse(rig.host.autoPanStep(0.05f)) // already at the bound: no movement, no overshoot
+            rig.send(MotionEvent.ACTION_UP, c.x, c.y)
+        }
+    }
+
+    @Test fun edgePanStopsWhenFingerReturnsInsideLiftsCancelsOrZoomResets() {
+        fun scenario(end: (EdgeRig) -> Unit) {
+            val rig = EdgeRig(newHost())
+            rig.zoom2x()
+            rig.drag(200f, 200f, 4f, 200f)
+            assertTrue(rig.host.isEdgePanning)
+            end(rig)
+            assertFalse(rig.host.isEdgePanning)
+            val tx = rig.host.content.translationX
+            assertFalse(rig.host.autoPanStep(0.1f))
+            assertEquals(tx, rig.host.content.translationX, 0f)
+        }
+        scenario { it.send(MotionEvent.ACTION_MOVE, 200f, 200f) }
+        scenario { it.send(MotionEvent.ACTION_UP, 4f, 200f) }
+        scenario { it.send(MotionEvent.ACTION_CANCEL, 4f, 200f) }
+        scenario { it.host.transform(200f, 200f, 200f, 200f, 0.01f) }
+        scenario { it.host.layout(0, 0, 401, 401) }
+    }
+
+    @Test fun edgePanStopsWhenTheHostIsDetached() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val host = newHost()
+        val container = FrameLayout(activity)
+        container.addView(host, FrameLayout.LayoutParams(400, 400))
+        activity.setContentView(container, android.view.ViewGroup.LayoutParams(400, 400))
+        val exact = View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY)
+        container.measure(exact, exact)
+        container.layout(0, 0, 400, 400)
+        val rig = EdgeRig(host)
+        rig.zoom2x()
+        rig.drag(200f, 200f, 4f, 200f)
+        assertTrue(host.isEdgePanning)
+        container.removeView(host)
+        assertFalse(host.isEdgePanning)
+    }
+
+    @Test fun aTapOrRestingFingerInTheEdgeBandDoesNotArmAutoPan() {
+        val rig = EdgeRig(newHost())
+        rig.zoom2x()
+        rig.send(MotionEvent.ACTION_DOWN, 3f, 200f)
+        rig.send(MotionEvent.ACTION_MOVE, 4f, 201f)
+        assertFalse(rig.host.isEdgePanning)
+        rig.send(MotionEvent.ACTION_UP, 4f, 201f)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), rig.contentActions)
+    }
+
+    @Test fun edgePanKeepsGameTouchesFlowingToTheContentAndDisabledZoomNeverPans() {
+        val rig = EdgeRig(newHost())
+        rig.zoom2x()
+        rig.drag(200f, 200f, 3f, 200f)
+        rig.send(MotionEvent.ACTION_UP, 3f, 200f)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), rig.contentActions)
+        val off = EdgeRig(PortraitZoomHost(ApplicationProvider.getApplicationContext<Context>(), zoomEnabled = false))
+        off.host.transform(200f, 200f, 200f, 200f, 2f)
+        off.drag(200f, 200f, 3f, 200f)
+        assertFalse(off.host.isEdgePanning)
+    }
+
+    @Test fun pinchFocusNearAnEdgeAutoPansAndStopsWhenAFingerLifts() {
+        val rig = EdgeRig(newHost())
+        rig.zoom2x()
+        val sx = rig.host.content.translationX
+        rig.send(MotionEvent.ACTION_DOWN, 200f, 200f)
+        rig.send(MotionEvent.ACTION_POINTER_DOWN or (1 shl 8), 200f, 200f, 240f, 200f)
+        rig.send(MotionEvent.ACTION_MOVE, 120f, 200f, 160f, 200f)
+        assertFalse(rig.host.isEdgePanning)
+        rig.send(MotionEvent.ACTION_MOVE, 12f, 200f, 52f, 200f) // focus 32 px from the left edge, span unchanged
+        assertTrue(rig.host.isEdgePanning)
+        assertTrue(rig.host.edgePressure.first > 0f)
+        val moved = rig.host.content.translationX
+        assertTrue(rig.host.autoPanStep(0.05f))
+        assertTrue(rig.host.content.translationX > moved)
+        assertTrue(rig.host.content.translationX <= 0f)
+        rig.send(MotionEvent.ACTION_MOVE, 200f, 200f, 240f, 200f)
+        assertFalse(rig.host.isEdgePanning)
+        rig.send(MotionEvent.ACTION_MOVE, 8f, 200f, 48f, 200f)
+        assertTrue(rig.host.isEdgePanning)
+        rig.send(MotionEvent.ACTION_POINTER_DOWN or (2 shl 8), 8f, 200f, 48f, 200f, 100f, 100f)
+        assertFalse(rig.host.isEdgePanning) // third finger belongs to the wheel gesture
+        rig.send(MotionEvent.ACTION_UP, 20f, 200f)
+        assertFalse(rig.host.isEdgePanning)
+        assertTrue(rig.host.content.translationX != sx)
+    }
 }
+
