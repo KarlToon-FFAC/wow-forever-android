@@ -6,7 +6,6 @@ import com.winlator.inputcontrols.BindingCombo
 import com.winlator.renderer.NativeTexture
 import com.winlator.xserver.Drawable
 import java.nio.ByteOrder
-import kotlin.math.abs
 
 internal enum class CharacterRelayState(val message: String) {
     WAITING("等待游戏提交画面"), UNREADABLE("已收到画面，暂时无法读取像素"),
@@ -26,7 +25,9 @@ object ActionBarSync {
     private val state = kotlinx.coroutines.flow.MutableStateFlow(CharacterRelayState.WAITING)
     internal val characterState: kotlinx.coroutines.flow.StateFlow<CharacterRelayState> get() = state
     private val nextRead = LongArray(2)
-    private val trackers = Array(ActionBarSlot.LAST_SLOT + 1) { CooldownTracker() }
+    /** Cooldown lengths by icon, shared by every slot so a spell learnt on one button helps all. */
+    private val durations = CooldownDurations()
+    private val trackers = Array(ActionBarSlot.LAST_SLOT + 1) { CooldownTracker(durations) }
     @JvmStatic @Synchronized fun reset() {
         snapshot = null; nextRead.fill(0); nextIdentityRead = 0; currentCharacter.value = null; state.value = CharacterRelayState.WAITING
         trackers.forEach { it.clear() }
@@ -110,69 +111,4 @@ object ActionBarSync {
             }
         }
     }
-}
-
-/**
- * Turns pixel-bar fills (remaining fraction only) into a sweep and, once the rate is known, seconds.
- * The rate comes from a readable duration seen out of combat when the decay agrees with it, or else
- * from the measured decay itself. Seconds stay hidden for global-cooldown-length runs and until the
- * rate is known, so a GCD on a long spell never flashes the spell's full duration.
- */
-internal class CooldownTracker {
-    private var knownIcon = 0
-    private var knownTotal = 0f
-    private var knownEnd = 0L
-    private var running = false
-    private var runStart = 0L
-    private var runIcon = 0
-    private var startFill = 0f
-    private var lastFill = 0f
-    private var lastAt = 0L
-    private var continued = false
-    private var shown = 1f
-
-    @Synchronized fun clear() { knownIcon = 0; knownTotal = 0f; knownEnd = 0L; running = false }
-
-    @Synchronized fun observe(reading: SlotReading, now: Long) {
-        if (!reading.usesBar) {
-            running = false
-            if (reading.seconds > 0f && reading.remaining > .02f) {
-                knownIcon = reading.icon
-                knownTotal = reading.seconds / reading.remaining
-                knownEnd = now + (reading.seconds * 1000).toLong()
-            } else if (reading.barMode and 8 != 0) knownEnd = 0L
-            return
-        }
-        val fill = if (reading.barMode and 4 != 0) 0f else reading.bar
-        if (fill <= .01f) { running = false; return }
-        if (!running || fill > lastFill + .04f || reading.icon != runIcon) {
-            running = true; runStart = now; runIcon = reading.icon; startFill = fill; shown = fill
-            // A readable cooldown that simply carried on into combat keeps its known duration.
-            continued = knownIcon == runIcon && knownTotal > 0f && knownEnd > now &&
-                abs((knownEnd - now) / (knownTotal * 1000f) - fill) < .06f
-        }
-        lastFill = fill; lastAt = now
-    }
-
-    /** Null when the readable numbers apply. Otherwise seconds (0 = unknown) and remaining fraction. */
-    @Synchronized fun estimate(reading: SlotReading, now: Long): Pair<Float, Float>? {
-        if (!reading.usesBar) return null
-        if (!running) return 0f to 0f
-        val observed = lastAt - runStart
-        val drop = startFill - lastFill
-        val measured = if (observed >= 120 && drop >= .015f) drop / observed else 0f
-        val knownRate = if (knownIcon == runIcon && knownTotal > 0f) 1f / (knownTotal * 1000f) else 0f
-        val trusted = knownRate > 0f && when {
-            continued -> true
-            measured > 0f -> abs(measured - knownRate) <= knownRate * .3f
-            else -> observed >= 300 && startFill >= .9f && drop <= knownRate * observed + .03f
-        }
-        val rate = if (trusted) knownRate else measured
-        val fill = if (rate > 0f) (lastFill - rate * (now - lastAt)).coerceAtLeast(0f) else lastFill
-        shown = minOf(shown, fill)
-        val seconds = if (rate > 0f && 1f / rate > GCD_MS) shown / rate / 1000f else 0f
-        return seconds to shown
-    }
-
-    private companion object { const val GCD_MS = 2200f }
 }
