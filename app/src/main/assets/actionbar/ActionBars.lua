@@ -758,8 +758,27 @@ end
 -- number: 0 unknown (secret or no answer), 1 not under the cursor, 2 under the cursor. The
 -- current target under the cursor is kept apart (true only when readable).
 local hoverOf, hoverTarget = {}, false
+-- How the game takes input right now (version 4, in the count word): 1 known, 2 gamepad mode
+-- (IsUsingGamepad: after stick input the game hides the cursor and plates take no mouse at all),
+-- 4 mouselook (camera mode, cursor hidden), 8 gamepad free look. The phone wakes the mouse and
+-- waits for a plain mouse state before it moves onto a plate.
+local inputMode = 0
+local function readInputMode()
+    local pad = readable(IsUsingGamepad)
+    if pad == nil then
+        local mouse = readable(IsUsingMouse)
+        if mouse ~= nil then pad = not mouse end
+    end
+    if pad == nil then return 0 end
+    local mode = 1 + (pad and 2 or 0)
+    if readable(IsMouselooking) == true then mode = mode + 4 end
+    if readable(IsGamePadFreelookEnabled) == true then mode = mode + 8 end
+    return mode
+end
 local function readHover()
     local changed = false
+    local mode = readInputMode()
+    if mode ~= inputMode then inputMode, changed = mode, true end
     local any = readable(UnitExists, "mouseover")
     for k=1,enemyCount do
         local v = 0
@@ -776,8 +795,9 @@ local function readHover()
     return changed
 end
 -- Enemy trailer: magic, version, flags (1 combat, 2 has target, 4*cycle key token, 2048 the
--- target is under the cursor), count, then per number its value, state bits (1 exists, 2 target,
--- 4 tap denied, 8 in combat, 16*classification) and its hover word (see readHover).
+-- target is under the cursor), count + 16*input mode (see readInputMode), then per number its
+-- value, state bits (1 exists, 2 target, 4 tap denied, 8 in combat, 16*classification) and its
+-- hover word (see readHover).
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
@@ -788,7 +808,8 @@ local function publishEnemies()
     flags=flags+4*(cycleToken or 0)
     -- Version 3: bit 11 says the current target is under the cursor.
     if hoverTarget then flags=flags+2048 end
-    emit(0xE4A); emit(3); emit(flags); emit(enemyCount)
+    -- Version 4: the count word also carries the input mode above bit 3.
+    emit(0xE4A); emit(4); emit(flags); emit(enemyCount + 16*inputMode)
     for k=1,enemyCount do
         local state, u = enemies[k], unitOf[k]
         local bits = 0

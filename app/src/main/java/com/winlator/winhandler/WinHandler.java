@@ -718,9 +718,9 @@ public class WinHandler {
                     if (enabled3) {
                         this.sendData.putInt(gamepadId);
                         if (useVirtualGamepad2) {
-                            inputControlsView.getProfile().getGamepadState().writeTo(this.sendData);
+                            writeGamepadState(inputControlsView.getProfile().getGamepadState(), this.sendData);
                         } else {
-                            this.currentController.state.writeTo(this.sendData);
+                            writeGamepadState(this.currentController.state, this.sendData);
                         }
                     }
                     sendPacket(port);
@@ -984,6 +984,55 @@ public class WinHandler {
         }
     }
 
+    // Nameplate clicks: while held, both thumbsticks are reported centred to the game. Any stick
+    // report puts WoW in gamepad mode, which hides the cursor and leaves enemy plates unclickable,
+    // so a stick (or gyro-as-right-stick) report during a click made it vanish and miss.
+    private static final long MAX_STICK_HOLD_MS = 1500L;
+    private static final float STICK_ACTIVE_THRESHOLD = 0.02f;
+    private volatile long sticksHeldUntil = 0L;
+    private volatile long lastStickActivityMs = Long.MIN_VALUE;
+
+    private boolean sticksHeld() {
+        long until = sticksHeldUntil;
+        return until != 0L && SystemClock.uptimeMillis() < until;
+    }
+
+    private short stickAxis(float value) {
+        return sticksHeld() ? 0 : (short) (value * 32767);
+    }
+
+    private void writeGamepadState(GamepadState state, java.nio.ByteBuffer buffer) {
+        noteSticks(state);
+        state.writeTo(buffer, sticksHeld());
+    }
+
+    private void noteSticks(GamepadState state) {
+        if (state != null && state.sticksDeflected(STICK_ACTIVE_THRESHOLD)) lastStickActivityMs = SystemClock.uptimeMillis();
+    }
+
+    /**
+     * Reports both thumbsticks centred to the game while [held] (at most {@link #MAX_STICK_HOLD_MS}),
+     * and pushes the change at once on every gamepad channel; releasing restores the real sticks.
+     */
+    public void setSticksHeld(boolean held) {
+        boolean was = sticksHeld();
+        sticksHeldUntil = held ? SystemClock.uptimeMillis() + MAX_STICK_HOLD_MS : 0L;
+        if (was == held) return;
+        sendGamepadState();
+        if (isVirtualGamepadActive()) sendVirtualGamepadState(inputControlsView.getProfile().getGamepadState());
+        if (currentController != null) sendMemoryFileState();
+    }
+
+    /** Milliseconds since a thumbstick (virtual, gyro or physical) was last off centre; 0 while one is. */
+    public long getStickIdleMs() {
+        ControlsProfile profile = inputControlsView != null ? inputControlsView.getProfile() : null;
+        if (profile != null && profile.getGamepadState().sticksDeflected(STICK_ACTIVE_THRESHOLD)) return 0L;
+        ExternalController controller = currentController;
+        if (controller != null && controller.state.sticksDeflected(STICK_ACTIVE_THRESHOLD)) return 0L;
+        long last = lastStickActivityMs;
+        return last == Long.MIN_VALUE ? Long.MAX_VALUE : Math.max(0L, SystemClock.uptimeMillis() - last);
+    }
+
     public void sendGamepadState() {
         if (!this.initReceived || this.gamepadClients.isEmpty()) {
             return;
@@ -1001,9 +1050,9 @@ public class WinHandler {
                 if (enabled) {
                     this.sendData.putInt(!useVirtualGamepad ? this.currentController.getDeviceId() : inputControlsView.getProfile().id);
                     if (useVirtualGamepad) {
-                        inputControlsView.getProfile().getGamepadState().writeTo(sendData);
+                        writeGamepadState(inputControlsView.getProfile().getGamepadState(), sendData);
                     } else {
-                        this.currentController.state.writeTo(this.sendData);
+                        writeGamepadState(this.currentController.state, this.sendData);
                     }
                 }
                 sendPacket(port);
@@ -1158,11 +1207,12 @@ public class WinHandler {
         }
         GamepadState state = controller.state;
         buffer.putInt(OFF_CONNECTED, 1);
+        noteSticks(state);
 
-        buffer.putShort(OFF_LX, (short)(state.thumbLX * 32767));
-        buffer.putShort(OFF_LY, (short)(state.thumbLY * 32767));
-        buffer.putShort(OFF_RX, (short)(state.thumbRX * 32767));
-        buffer.putShort(OFF_RY, (short)(state.thumbRY * 32767));
+        buffer.putShort(OFF_LX, stickAxis(state.thumbLX));
+        buffer.putShort(OFF_LY, stickAxis(state.thumbLY));
+        buffer.putShort(OFF_RX, stickAxis(state.thumbRX));
+        buffer.putShort(OFF_RY, stickAxis(state.thumbRY));
         // Clamp the raw value first – some firmwares report 1.00–1.02 at the top end
         float rawL = Math.max(0f, Math.min(1f, state.triggerL));
         float rawR = Math.max(0f, Math.min(1f, state.triggerR));
@@ -1202,12 +1252,13 @@ public class WinHandler {
             return;
         }
         buffer.putInt(OFF_CONNECTED, 1);
+        noteSticks(state);
 
         // Axes: write by fixed offsets, not sequential position
-        buffer.putShort(OFF_LX, (short) (state.thumbLX * 32767));
-        buffer.putShort(OFF_LY, (short) (state.thumbLY * 32767));
-        buffer.putShort(OFF_RX, (short) (state.thumbRX * 32767));
-        buffer.putShort(OFF_RY, (short) (state.thumbRY * 32767));
+        buffer.putShort(OFF_LX, stickAxis(state.thumbLX));
+        buffer.putShort(OFF_LY, stickAxis(state.thumbLY));
+        buffer.putShort(OFF_RX, stickAxis(state.thumbRX));
+        buffer.putShort(OFF_RY, stickAxis(state.thumbRY));
 
         // Triggers: curve and map to signed short range like your current code
         float rawL = Math.max(0f, Math.min(1f, state.triggerL));

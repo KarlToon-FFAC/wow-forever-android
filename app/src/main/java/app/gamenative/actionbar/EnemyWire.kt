@@ -23,7 +23,24 @@ internal data class EnemySlot(val index: Int, val exists: Boolean, val target: B
  */
 internal data class EnemyFrame(val inCombat: Boolean, val hasTarget: Boolean, val slots: List<EnemySlot>, val cycleKey: Int = 0,
                                 /** The current target is the game's mouseover (version 3; false also means unknown). */
-                                val targetHovered: Boolean = false) {
+                                val targetHovered: Boolean = false,
+                                /** How the game takes input (version 4); 0 when unknown. See [mouseReady]. */
+                                val inputMode: Int = 0) {
+    /**
+     * True when the game takes the mouse as a mouse: not in gamepad mode (entered on any stick input;
+     * the cursor is hidden and plates can be neither hovered nor clicked), not in mouselook or gamepad
+     * free look. Null when the relay cannot tell.
+     */
+    val mouseReady: Boolean? get() = if (inputMode and INPUT_KNOWN == 0) null
+        else inputMode and (INPUT_GAMEPAD or INPUT_MOUSELOOK or INPUT_FREELOOK) == 0
+
+    companion object {
+        const val INPUT_KNOWN = 1
+        const val INPUT_GAMEPAD = 2
+        const val INPUT_MOUSELOOK = 4
+        const val INPUT_FREELOOK = 8
+    }
+
     fun slot(index: Int): EnemySlot? = slots.getOrNull(index - 1)
     /** The number holding the current target, or 0 when it is none of the numbered units. */
     val targetIndex: Int get() = slots.firstOrNull { it.exists && it.target }?.index ?: 0
@@ -37,9 +54,10 @@ internal object EnemyWire {
     const val MAGIC = 0xE4A
     /**
      * Version 1 carried only flags 0..3; version 2 adds the cycle key token above bit 1; version 3
-     * adds bit 11 (the target is under the cursor) and puts each number's hover state in its third word.
+     * adds bit 11 (the target is under the cursor) and puts each number's hover state in its third word;
+     * version 4 carries the game's input mode above bit 3 of the count word.
      */
-    const val VERSION = 3
+    const val VERSION = 4
     private const val TARGET_HOVER_BIT = 2048
     const val MAX_SLOTS = 12
     /** Four header words, three words per slot and a checksum. */
@@ -53,7 +71,10 @@ internal object EnemyWire {
         val flags = word and 3
         val targetHovered = version >= 3 && word and TARGET_HOVER_BIT != 0
         val cycleKey = (if (version >= 3) word and (TARGET_HOVER_BIT - 1) else word) ushr 2
-        val count = grid.word(start + 3)
+        val countWord = grid.word(start + 3)
+        val count = if (version >= 4) countWord and 15 else countWord
+        val inputMode = if (version >= 4) countWord ushr 4 else 0
+        if (inputMode > 15) return null
         if (cycleKey > 511 || (version == 1 && cycleKey != 0) || count !in 1..MAX_SLOTS) return null
         val end = start + 4 + count * 3
         if (!grid.fits(end)) return null
@@ -71,6 +92,6 @@ internal object EnemyWire {
             slots += EnemySlot(k, bits and 1 != 0, bits and 2 != 0, bits and 4 != 0, bits and 8 != 0, bits ushr 4, key)
         }
         if (sum != grid.word(end)) return null
-        return EnemyFrame(flags and 1 != 0, flags and 2 != 0, slots, cycleKey, targetHovered)
+        return EnemyFrame(flags and 1 != 0, flags and 2 != 0, slots, cycleKey, targetHovered, inputMode)
     }
 }

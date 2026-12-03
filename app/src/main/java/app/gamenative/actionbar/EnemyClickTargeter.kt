@@ -17,6 +17,15 @@ internal interface VirtualPointer {
     fun release(button: NameplateClickButton)
     /** While locked, pointer motion from other sources (gyro, touchpad, sticks) is dropped; this pointer's own moves still apply. */
     fun lockMotion(locked: Boolean) {}
+    /**
+     * While held, every thumbstick (on-screen sticks, gyro as a stick, a controller) reads centred to
+     * the game: any stick report puts WoW in gamepad mode, hiding the cursor and making plates unclickable.
+     */
+    fun holdSticks(held: Boolean) {}
+    /** Milliseconds since any thumbstick was off centre (0 while one is), [Long.MAX_VALUE] if never. */
+    fun stickIdleMs(): Long = Long.MAX_VALUE
+    /** The cursor as last reported, or null while a relative move has not been reported back yet. */
+    fun reported(): ActionBarSync.ScreenPoint? = position()
 }
 
 /**
@@ -29,7 +38,17 @@ internal interface VirtualPointer {
 internal class XServerPointer(
     private val xServer: XServer,
     private val win32: () -> Win32Mouse? = { xServer.winHandler?.let(::WinHandlerMouse) },
+    private val sticks: () -> Sticks? = { xServer.winHandler?.let(::WinHandlerSticks) },
 ) : VirtualPointer {
+    /** Every thumbstick the game reads (the winhandler gamepad channels). */
+    interface Sticks {
+        fun hold(held: Boolean)
+        val idleMs: Long
+    }
+    private class WinHandlerSticks(private val handler: WinHandler) : Sticks {
+        override fun hold(held: Boolean) = handler.setSticksHeld(held)
+        override val idleMs get() = handler.stickIdleMs
+    }
     /** The Win32 side of [WinHandler]: button state this app has sent, and the event channel. */
     interface Win32Mouse {
         val connected: Boolean
@@ -41,6 +60,13 @@ internal class XServerPointer(
         override val connected get() = handler.isConnected
         override val heldButtons get() = handler.heldMouseButtons
         override fun send(flags: Int, dx: Int, dy: Int) = handler.mouseEvent(flags, dx, dy, 0, true)
+    }
+    override fun holdSticks(held: Boolean) { sticks()?.hold(held) }
+    override fun stickIdleMs(): Long = sticks()?.idleMs ?: Long.MAX_VALUE
+    override fun reported(): ActionBarSync.ScreenPoint? {
+        val at = position()
+        // Relative input: until winhandler reports the cursor back, the X pointer still shows the old spot.
+        return if (relative() != null && sentTo != null && at == sentFrom && at != sentTo) null else at
     }
 
     /** Last relative move: where the cursor was when it was sent and where it should end up. */
@@ -90,6 +116,9 @@ internal class XServerPointer(
  * shifted by more than 2 px, then retry after 300 ms. A walking mob shifts a few pixels every frame,
  * so the cursor visibly hopped after it two or three times before pressing. Now one click is
  * decisive:
+ *  0. from the start the thumbsticks read centred to the game ([VirtualPointer.holdSticks]); if the
+ *     game is in gamepad mode, mouselook or free look after stick/gyro input, a one-pixel mouse
+ *     move wakes its mouse first and the job waits until the relay shows it back ([Phase.WAKE]);
  *  1. two consecutive frames are scanned before the cursor moves (it covers nothing yet), giving the
  *     plate's position and its motion per frame;
  *  2. the cursor jumps once, straight to where the plate will be when the press is handled (the
@@ -122,7 +151,7 @@ internal class EnemyClickTargeter(
     private val urgentRelay: (Boolean) -> Unit = { EnemySync.urgent = it },
 ) {
     enum class Outcome { NONE, CLICKED, MISSED, CANCELLED }
-    private enum class Phase { IDLE, SCANNING, PROBE, SETTLE, HOLD, RELEASED, VERIFY }
+    private enum class Phase { IDLE, WAKE, SCANNING, PROBE, SETTLE, HOLD, RELEASED, VERIFY }
 
     private var phase = Phase.IDLE
     /** Enemy number to click, or [CURRENT_TARGET]. */
@@ -144,6 +173,13 @@ internal class EnemyClickTargeter(
     @Volatile private var markersFrame: Long? = null
     private var markersAt = 0L
     private var pendingResult: Outcome? = null
+    private var sticksHeld = false
+    private var wakeAt = 0L
+    private var nudgedAt = 0L
+    private var nudgeHome: ActionBarSync.ScreenPoint? = null
+    /** Times the job woke the game's mouse, for tests and diagnostics. */
+    var wakes = 0
+        private set
 
     val active: Boolean get() = phase != Phase.IDLE
     var outcome = Outcome.NONE
@@ -164,7 +200,7 @@ internal class EnemyClickTargeter(
         // Left-clicking the current target changes nothing; a right click still acts on it (auto-attack).
         if (button == NameplateClickButton.LEFT && targeted(now)) { finish(Outcome.CLICKED); return }
         if (!pointer().usable) { finish(Outcome.MISSED); return }
-        requestFrameScan(Phase.SCANNING, now)
+        prepareInput(now)
     }
 
     /**
@@ -177,12 +213,51 @@ internal class EnemyClickTargeter(
         val relayed = frame(now)
         if (relayed != null && !relayed.hasTarget) { finish(Outcome.MISSED); return }
         if (!pointer().usable) { finish(Outcome.MISSED); return }
+        prepareInput(now)
+    }
+
+    /**
+     * Before anything moves: the sticks read centred to the game for the whole click, and when the
+     * game is not taking the mouse as a mouse (gamepad mode, mouselook or free look after stick or
+     * gyro input; or, without a relay answer, a stick moved within [STICK_RECENT_MS]) the mouse is
+     * woken first. Leaving gamepad mode the game shows its cursor again, and may put it back where
+     * it hid it: a plate aimed at before that is clicked at the wrong spot, the cursor "vanishing".
+     */
+    private fun prepareInput(now: Long) {
+        val device = pointer()
+        device.holdSticks(true); sticksHeld = true
+        urgentRelay(true)
+        val ready = frame(now)?.mouseReady
+        if (ready == false || (ready == null && device.stickIdleMs() < STICK_RECENT_MS)) {
+            restore = device.position(); device.lockMotion(true)
+            wakes++
+            wakeAt = now
+            nudge(now, restore!!)
+            phase = Phase.WAKE; phaseAt = now
+            return
+        }
         requestFrameScan(Phase.SCANNING, now)
+    }
+
+    /** A one-pixel mouse move around [home], alternating sides: plain mouse input for the game. */
+    private fun nudge(now: Long, home: ActionBarSync.ScreenPoint) {
+        val device = pointer()
+        val at = device.position()
+        if (nudgeHome != home || at == home) device.moveTo(home.x + 1, home.y) else device.moveTo(home.x, home.y)
+        nudgeHome = home
+        nudgedAt = now
+    }
+
+    /** The game takes the mouse again, or the wait for it is over. */
+    private fun awake(now: Long): Boolean = when (frame(now)?.mouseReady) {
+        true -> now - wakeAt >= MIN_WAKE_MS
+        false -> now - wakeAt >= WAKE_TIMEOUT_MS
+        null -> now - wakeAt >= WAKE_BLIND_MS
     }
 
     private fun begin(index: Int, button: NameplateClickButton) {
         cancel()
-        outcome = Outcome.NONE; clickedAt = null; attempts = 0; jumps = 0
+        outcome = Outcome.NONE; clickedAt = null; attempts = 0; jumps = 0; wakes = 0
         wanted = index; this.button = button
     }
 
@@ -190,6 +265,17 @@ internal class EnemyClickTargeter(
     fun step(now: Long): Long? {
         when (phase) {
             Phase.IDLE -> return null
+            Phase.WAKE -> {
+                if (!awake(now)) {
+                    restore?.let { if (now - nudgedAt >= NUDGE_MS) nudge(now, it) }
+                    return POLL_MS
+                }
+                // Read the plates afresh (they moved meanwhile); the jump starts from wherever the
+                // game's cursor is now, and the way back still goes to the spot from before the wake.
+                nudgeHome = null
+                requestFrameScan(Phase.SCANNING, now)
+                return POLL_MS
+            }
             Phase.SCANNING -> {
                 val found = takeMarkers(now, SCAN_TIMEOUT_MS) ?: return if (phase == Phase.IDLE) null else POLL_MS
                 val hit = pick(found, now) ?: return end(Outcome.MISSED)
@@ -208,16 +294,20 @@ internal class EnemyClickTargeter(
                 return strike(lead(seen, fresh), now)
             }
             Phase.SETTLE -> {
-                if (!settled(now)) return POLL_MS
                 val target = clickedAt ?: return end(Outcome.MISSED)
-                val at = pointer().position()
-                // A relative move reported back off the bar (clipping, pointer acceleration): aim again.
-                if (at != restore && !onBar(at, target)) {
+                // The cursor is not where it was sent: a relative move reported back off the bar, or
+                // the game itself put it back (leaving gamepad mode it may restore the spot it hid
+                // the cursor at). Aim again at once instead of pressing there.
+                val at = pointer().reported()
+                if (at != null && !onBar(at, target)) {
                     if (corrections >= MAX_CORRECTIONS) return end(Outcome.MISSED)
                     corrections++
                     aim(target, now)
                     return POLL_MS
                 }
+                // Still not taking the mouse (a stick report slipped in): keep feeding it mouse input.
+                if (frame(now)?.mouseReady == false && now - nudgedAt >= NUDGE_MS) nudge(now, target)
+                if (!settled(now)) return POLL_MS
                 return press(now)
             }
             Phase.HOLD -> {
@@ -318,6 +408,7 @@ internal class EnemyClickTargeter(
 
     private fun aim(target: ActionBarSync.ScreenPoint, now: Long) {
         urgentRelay(true)
+        nudgeHome = null; nudgedAt = now
         pointer().moveTo(target.x, target.y)
         clickedAt = target
         movedAt = now; presentsAtMove = presents()
@@ -400,6 +491,8 @@ internal class EnemyClickTargeter(
 
     private fun finish(result: Outcome) {
         urgentRelay(false)
+        if (sticksHeld) { sticksHeld = false; pointer().holdSticks(false) }
+        nudgeHome = null
         phase = Phase.IDLE; wanted = 0; scan = null; restore = null; markers = null; pendingResult = null; first = null
         outcome = result
     }
@@ -423,6 +516,16 @@ internal class EnemyClickTargeter(
         const val SETTLE_MS = 150L
         /** The game says the plate is not under the cursor (yet): wait this long for it, then press anyway. */
         const val HOVER_WAIT_MS = 220L
+        /** Without a relayed input mode, a stick off centre this recently means the game may be in gamepad mode. */
+        const val STICK_RECENT_MS = 2_500L
+        /** Waking the mouse: at least this long once the game reports it back (its cursor reappears). */
+        const val MIN_WAKE_MS = 20L
+        /** The game still reports gamepad mode or mouselook after this: go on anyway. */
+        const val WAKE_TIMEOUT_MS = 300L
+        /** No input mode in the relay: the wake simply waits this long. */
+        const val WAKE_BLIND_MS = 100L
+        /** Mouse input is repeated this often while the game has not taken it. */
+        const val NUDGE_MS = 50L
         /** Frames from the probe frame until the press is handled: the game's hover showing up, plus the press's own. */
         const val LEAD_FRAMES = 4f
         /** Frame time assumed when the present counter cannot tell (30 fps). */

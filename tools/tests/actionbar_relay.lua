@@ -543,9 +543,10 @@ if enemyMode then
     end
     local function enemyWords()
         local s=L.enemyStart
-        assert(cell(s)==0xE4A and cell(s+1)==3 and cell(s+3)==12)
+        assert(cell(s)==0xE4A and cell(s+1)==4 and cell(s+3)%16==12)
         assert(cell(s+4+36)==checksum(s, s+3+36), "enemy checksum")
-        local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048}
+        local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048,
+            mode=math.floor(cell(s+3)/16)}
         for k=1,12 do
             local base=s+4+(k-1)*3
             local hover=cell(base+2)
@@ -727,6 +728,26 @@ if enemyMode then
     wire=enemyWords(); assert(wire[1].hover==0 and wire[2].hover==0 and not wire.targetHover)
     secretHover=false; mouseover=nil; hooks.OnUpdate(nil,.001)
     wire=enemyWords(); assert(wire[1].hover==1 and wire[2].hover==1 and not wire.targetHover)
+    -- Input mode: unknown without the gamepad API, then gamepad mode, mouselook and free look,
+    -- each relayed on the very frame it changes.
+    assert(wire.mode==0, "no input API: mode unknown")
+    local pad, look, free = true, false, false
+    IsUsingGamepad=function() return pad end
+    IsMouselooking=function() return look end
+    IsGamePadFreelookEnabled=function() return free end
+    hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1+2, wire.mode)
+    assert(wire[1].hover==1 and wire.flags==3, "mode leaves the rest of the trailer intact")
+    pad=false; hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1)
+    look=true; hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1+4)
+    look=false; free=true; hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1+8)
+    free=false; hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1)
+    -- Only IsUsingMouse: its opposite stands in; a secret answer is unknown.
+    IsUsingGamepad=nil; IsUsingMouse=function() return false end
+    hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==1+2)
+    IsUsingMouse=function() return secret end
+    hooks.OnUpdate(nil,.001); wire=enemyWords(); assert(wire.mode==0)
+    IsUsingMouse, IsMouselooking, IsGamePadFreelookEnabled = nil, nil, nil
+    hooks.OnUpdate(nil,.001)
     -- No change: the 33 ms throttle still holds.
     local before=cell(20); hooks.OnUpdate(nil,.001); assert(cell(20)==before, "no publish without a change")
     -- Numbers are sticky: the ticker never renumbers live units.
@@ -857,7 +878,7 @@ if enemyFull then
     end
     assert(cycle, "cycle key bound")
     local s=L.enemyStart
-    assert(cell(s)==0xE4A and cell(s+1)==3 and math.floor((cell(s+2)%2048)/4)>0)
+    assert(cell(s)==0xE4A and cell(s+1)==4 and math.floor((cell(s+2)%2048)/4)>0)
     -- Stances beyond the two known forms report no key by design.
     for index=1,98 do assert(cell(23+(index-1)*7+1)>0, index) end
     print("Full layout binds all 106 actions plus the target-nearest-enemy key without collisions.")
