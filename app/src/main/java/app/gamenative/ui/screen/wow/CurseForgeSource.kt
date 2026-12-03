@@ -149,6 +149,18 @@ internal object CurseForgeSource {
         (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.toString()?.let(::decodeCached) }
     }
 
+    /** Bundled-index matches; spacing, case and punctuation are ignored so "gamepadcursorfix" finds "Gamepad Cursor Fix". */
+    internal fun matchIndex(entries: List<IndexEntry>, term: String): List<IndexEntry> {
+        val text = term.trim()
+        val q = text.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+        if (text.isEmpty()) return emptyList()
+        fun squash(s: String) = s.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+        return entries.filter {
+            it.title.contains(text, true) || it.slug.contains(text, true) || it.summary.contains(text, true) ||
+                (q.isNotEmpty() && (q in squash(it.title) || q in squash(it.slug)))
+        }
+    }
+
     fun index(context: Context): List<IndexEntry> {
         val local = context.assets.open(INDEX_ASSET).bufferedReader().use { parseIndex(it.readText()) }
         val snapshots = featured(context).map { p -> IndexEntry(p.id, p.slug, p.title, p.summary, p.author,
