@@ -8,6 +8,7 @@ import android.util.SparseArray;
 import android.view.ViewConfiguration;
 
 import app.gamenative.data.QuadrantDrag;
+import app.gamenative.data.QuadrantTapTrigger;
 import app.gamenative.data.ShooterQuadrant;
 import com.winlator.inputcontrols.Binding;
 import com.winlator.math.TouchMotionHysteresis;
@@ -28,6 +29,7 @@ final class ShooterQuadrantInput {
     private final SparseArray<Contact> contacts = new SparseArray<>();
     private final EnumMap<Binding, Integer> held = new EnumMap<>(Binding.class);
     private int mousePointer = -1;
+    private final QuadrantDoubleTap doubleTaps;
 
     private static final class Contact {
         final ShooterQuadrant config;
@@ -53,6 +55,8 @@ final class ShooterQuadrantInput {
         float density = view.getResources().getDisplayMetrics().density;
         pointerMotion = new TouchMotionHysteresis(density);
         stickTapSlop = Math.max(slop * 2f, density * 16f);
+        // Keep the second tap near the first one; Android's double-tap slop (~100dp) is generous.
+        doubleTaps = new QuadrantDoubleTap(ViewConfiguration.get(view.getContext()).getScaledDoubleTapSlop());
         grid.setColor(0xa6a9c4c7);
         grid.setStrokeWidth(Math.max(1f, density));
         grid.setPathEffect(new DashPathEffect(new float[]{6f * density, 5f * density}, 0));
@@ -108,6 +112,7 @@ final class ShooterQuadrantInput {
     }
 
     void suppressPendingTaps() {
+        doubleTaps.clear();
         for (int i = 0; i < contacts.size(); i++) {
             Contact c = contacts.valueAt(i);
             c.allowTap = false;
@@ -194,10 +199,12 @@ final class ShooterQuadrantInput {
                 pointerMotion.update(x, y);
                 float deltaX = pointerMotion.getX() - previousX, deltaY = pointerMotion.getY() - previousY;
                 if (deltaX != 0 || deltaY != 0) {
-                    view.getTouchpadView().movePointerFromTouchpad(deltaX, deltaY, pointerRemainder);
+                    float scale = sensitivity(c);
+                    view.getTouchpadView().movePointerFromTouchpad(deltaX * scale, deltaY * scale, pointerRemainder);
                 }
             } else if (x != c.lastX || y != c.lastY) {
-                view.getTouchpadView().movePointerFromLookThrough(x - c.lastX, y - c.lastY);
+                float scale = sensitivity(c);
+                view.getTouchpadView().movePointerFromLookThrough((x - c.lastX) * scale, (y - c.lastY) * scale);
             }
         }
         c.lastX = x;
@@ -219,7 +226,18 @@ final class ShooterQuadrantInput {
         }
         if (c.pressed != Binding.NONE) release(c.pressed);
         if (c.mouseHold != null) c.mouseHold.clear();
-        if (!canceled && c.allowTap && !c.dragged && time >= c.time && time - c.time <= TAP_TIMEOUT_MS) {
+        boolean validTap = !canceled && c.allowTap && !c.dragged && time >= c.time && time - c.time <= TAP_TIMEOUT_MS;
+        boolean doubleTap = c.config.getTapTrigger() == QuadrantTapTrigger.DOUBLE;
+        if (doubleTap) {
+            // A double-tap quadrant fires only on the second valid tap; a lone tap does nothing.
+            if (!validTap || "NONE".equals(c.config.getTap())) {
+                doubleTaps.reset(c.index);
+                validTap = false;
+            } else {
+                validTap = doubleTaps.onTap(c.index, c.startX, c.startY, c.time, time);
+            }
+        }
+        if (validTap) {
             Binding tap = Binding.fromString(c.config.getTap());
             if (tap != Binding.NONE && !held.containsKey(tap)) {
                 if (mouseButton(tap) != null) {
@@ -232,7 +250,16 @@ final class ShooterQuadrantInput {
 
     void cancel() {
         while (contacts.size() > 0) finish(contacts.keyAt(0), 0, 0, 0, true);
+        doubleTaps.clear();
     }
+
+    /** Per-quadrant touchpad speed for pointer drags (Ⅰ/Ⅱ by default); 1.0 keeps legacy motion. */
+    static float sensitivity(ShooterQuadrant config) {
+        if (!config.getUsesTouchpadSensitivity()) return 1f;
+        return ShooterQuadrant.Companion.normalizeSensitivity(config.getSensitivity());
+    }
+
+    private static float sensitivity(Contact c) { return sensitivity(c.config); }
 
     private void press(Contact c, Binding binding) {
         if (binding == Binding.NONE) return;

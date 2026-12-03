@@ -5,6 +5,8 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Surface;
 import android.view.WindowManager;
 
@@ -18,6 +20,10 @@ import java.util.Set;
 
 /** Converts the device gyroscope into timestamp-independent mouse or stick output. */
 class GyroController implements SensorEventListener {
+    interface CalibrationListener {
+        void onGyroCalibrated(@NonNull GyroCalibrator.Result result);
+    }
+
     interface Listener {
         void onGyroMouseDelta(int x, int y);
         void onGyroStick(float x, float y, boolean rightStick);
@@ -31,6 +37,12 @@ class GyroController implements SensorEventListener {
     private static final float MAX_MOUSE_EVENT_DELTA_SECONDS = 0.25f;
     private static final float MAX_SMOOTHING_DELTA_SECONDS = 0.05f;
     private static final float RADIANS_TO_DEGREES = (float)(180.0 / Math.PI);
+    /** Gravity must lean at least ~11.5° off the measuring axis for a well-conditioned angle. */
+    static final float MIN_TILT_PROJECTION = 0.2f;
+    /** Per-sample low-pass weight when tilt has to come from the raw accelerometer. */
+    static final float ACCELEROMETER_UP_FILTER = 0.1f;
+    static final long CALIBRATION_SETTLE_MS = 250L;
+    static final long CALIBRATION_WINDOW_MS = 600L;
 
     private final SensorManager sensorManager;
     private final Sensor gyroscopeSensor;
@@ -39,11 +51,14 @@ class GyroController implements SensorEventListener {
     private final WindowManager windowManager;
     private final float[] neutralQuaternion = new float[4];
     private final float[] currentQuaternion = new float[4];
-    private final float[] rotationMatrix = new float[9];
-    private final float[] remappedRotationMatrix = new float[9];
-    private final float[] orientationAngles = new float[3];
-    private final float[] rotationVector3 = new float[3];
-    private final float[] rotationVector4 = new float[4];
+    private final float[] sessionNeutralUp = new float[3];
+    private final float[] calibratedNeutralUp = new float[3];
+    private final float[] deviceUp = new float[3];
+    private final float[] displayUp = new float[3];
+    private final float[] displayNeutralUp = new float[3];
+    private final UpExtractor upExtractor = new UpExtractor();
+    private SensorEventListener calibrationListener;
+    private Handler calibrationHandler;
     private final Set<Object> modifierSources = new HashSet<>();
     private final Object defaultModifierSource = new Object();
 
@@ -67,7 +82,6 @@ class GyroController implements SensorEventListener {
     private float smoothedRateX;
     private float smoothedRateY;
     private boolean tiltCentered;
-    private float tiltCenterRadians;
     private boolean hasDispatchedStick;
     private short lastDispatchedStickX;
     private short lastDispatchedStickY;
@@ -83,9 +97,13 @@ class GyroController implements SensorEventListener {
         Sensor gameRotationSensor = sensorManager != null
                 ? sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
                 : null;
-        orientationSensor = gameRotationSensor != null || sensorManager == null
-                ? gameRotationSensor
-                : sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        // Tilt only needs the gravity direction, so any of these sources works; the fused rotation
+        // vectors are smoothest, the raw accelerometer is filtered.
+        Sensor tilt = gameRotationSensor;
+        if (tilt == null && sensorManager != null) tilt = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        if (tilt == null && sensorManager != null) tilt = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        if (tilt == null && sensorManager != null) tilt = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        orientationSensor = tilt;
         windowManager = (WindowManager)context.getSystemService(Context.WINDOW_SERVICE);
     }
 
@@ -198,6 +216,7 @@ class GyroController implements SensorEventListener {
 
     synchronized void onDetachedFromWindow() {
         attached = false;
+        cancelCalibration();
         clearModifierSources();
         unregister();
         clearOutput();
@@ -222,7 +241,10 @@ class GyroController implements SensorEventListener {
 
         if (event.sensor.getType() != Sensor.TYPE_GYROSCOPE || event.values.length < 2
                 || !Float.isFinite(event.values[0]) || !Float.isFinite(event.values[1])) return;
-        float[] rates = mapAndFilterRates(-event.values[1], -event.values[0], rotation);
+        float[] rates = mapAndFilterRates(
+                -(event.values[1] - settings.getGyroBiasY()),
+                -(event.values[0] - settings.getGyroBiasX()),
+                rotation);
         if (settings.getMode() == GyroSettings.MODE_MOUSE) {
             if (settings.getSmoothingMilliseconds() > 0f) {
                 rates = smoothRates(rates[0], rates[1], event.timestamp);
@@ -255,28 +277,36 @@ class GyroController implements SensorEventListener {
 
     private void processTiltSteering(SensorEvent event, int rotation) {
         final boolean screenRoll = settings.getScreenRollSteering() && settings.getMode() == GyroSettings.MODE_RIGHT_STICK;
-        float steeringAngle;
-        if (screenRoll) {
-            if (event.values.length < 3) return;
-            for (int i = 0; i < Math.min(4, event.values.length); i++) {
-                if (!Float.isFinite(event.values[i])) return;
-            }
-            SensorManager.getQuaternionFromVector(currentQuaternion, event.values);
-            if (!tiltCentered) System.arraycopy(currentQuaternion, 0, neutralQuaternion, 0, 4);
+        int type = event.sensor.getType();
+        if (!upExtractor.extract(type, event.values, deviceUp)) return;
+        boolean rotationVector = isRotationVector(type);
+        if (rotationVector) quaternionFromVector(currentQuaternion, event.values);
+        if (!tiltCentered) {
+            // Uncalibrated: the first sample is the center, as before. Calibrated: the stored pose.
+            System.arraycopy(deviceUp, 0, sessionNeutralUp, 0, 3);
+            if (rotationVector) System.arraycopy(currentQuaternion, 0, neutralQuaternion, 0, 4);
+            tiltCentered = true;
+            if (!settings.getNeutralCalibrated()) return;
+        }
+        float[] neutral = sessionNeutralUp;
+        if (settings.getNeutralCalibrated()) {
+            calibratedNeutralUp[0] = settings.getNeutralUpX();
+            calibratedNeutralUp[1] = settings.getNeutralUpY();
+            calibratedNeutralUp[2] = settings.getNeutralUpZ();
+            neutral = calibratedNeutralUp;
+        }
+        toDisplayFrame(neutral, rotation, displayNeutralUp);
+        toDisplayFrame(deviceUp, rotation, displayUp);
+        float steeringAngle = tiltRadians(displayNeutralUp, displayUp, screenRoll);
+        if (Float.isNaN(steeringAngle) && screenRoll && rotationVector) {
+            // Nearly flat: gravity cannot express a twist about the screen normal.
             steeringAngle = screenRollRadians(neutralQuaternion, currentQuaternion);
-        } else {
-            steeringAngle = getSteeringAngle(event.values, rotation);
         }
         if (!Float.isFinite(steeringAngle)) return;
-        if (!tiltCentered) {
-            tiltCenterRadians = steeringAngle;
-            tiltCentered = true;
-            return;
-        }
 
         float x = tiltAngleToStick(
                 steeringAngle,
-                tiltCenterRadians,
+                0f,
                 settings.getTiltFullScaleDegrees(),
                 settings.getTiltDeadzoneDegrees(),
                 settings.getInvertX());
@@ -326,44 +356,187 @@ class GyroController implements SensorEventListener {
         return (float)Math.IEEEremainder(-2.0 * Math.atan2(z, w), 2.0 * Math.PI);
     }
 
-    private float getSteeringAngle(float[] rotationVector, int displayRotation) {
-        if (rotationVector.length < 3) return Float.NaN;
-        int componentCount = Math.min(rotationVector.length, 4);
-        for (int i = 0; i < componentCount; i++) {
-            if (!Float.isFinite(rotationVector[i])) return Float.NaN;
+    static boolean isRotationVector(int type) {
+        return type == Sensor.TYPE_GAME_ROTATION_VECTOR || type == Sensor.TYPE_ROTATION_VECTOR;
+    }
+
+    /** Android rotation vector (x, y, z[, w]) to quaternion [w, x, y, z]. */
+    static void quaternionFromVector(float[] q, float[] rv) {
+        float w = rv.length >= 4 ? rv[3]
+                : (float)Math.sqrt(Math.max(0.0, 1.0 - rv[0] * rv[0] - rv[1] * rv[1] - rv[2] * rv[2]));
+        q[0] = w;
+        q[1] = rv[0];
+        q[2] = rv[1];
+        q[3] = rv[2];
+    }
+
+    /**
+     * World "up" expressed in device coordinates: the third row of the rotation matrix for rotation
+     * vectors, or the normalized gravity/accelerometer reading (which points up at rest).
+     */
+    static boolean deviceUpFromRotationVector(float[] rv, float[] out) {
+        if (rv == null || rv.length < 3) return false;
+        for (int i = 0; i < Math.min(4, rv.length); i++) {
+            if (!Float.isFinite(rv[i])) return false;
         }
-        try {
-            float[] boundedRotationVector = componentCount == 3 ? rotationVector3 : rotationVector4;
-            System.arraycopy(rotationVector, 0, boundedRotationVector, 0, componentCount);
-            SensorManager.getRotationMatrixFromVector(rotationMatrix, boundedRotationVector);
-            int axisX = SensorManager.AXIS_X;
-            int axisY = SensorManager.AXIS_Y;
-            switch (displayRotation) {
-                case Surface.ROTATION_90:
-                    axisX = SensorManager.AXIS_Y;
-                    axisY = SensorManager.AXIS_MINUS_X;
-                    break;
-                case Surface.ROTATION_180:
-                    axisX = SensorManager.AXIS_MINUS_X;
-                    axisY = SensorManager.AXIS_MINUS_Y;
-                    break;
-                case Surface.ROTATION_270:
-                    axisX = SensorManager.AXIS_MINUS_Y;
-                    axisY = SensorManager.AXIS_X;
-                    break;
-                default:
-                    break;
+        float x = rv[0], y = rv[1], z = rv[2];
+        float w = rv.length >= 4 ? rv[3] : (float)Math.sqrt(Math.max(0.0, 1.0 - x * x - y * y - z * z));
+        out[0] = 2f * (x * z - y * w);
+        out[1] = 2f * (y * z + x * w);
+        out[2] = 1f - 2f * x * x - 2f * y * y;
+        return normalize(out);
+    }
+
+    static boolean normalize(float[] v) {
+        float length = (float)Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (!(length > 1e-6f) || !Float.isFinite(length)) return false;
+        v[0] /= length;
+        v[1] /= length;
+        v[2] /= length;
+        return true;
+    }
+
+    /** Same axes as remapCoordinateSystem for the display rotation: X right, Y up, Z out of the screen. */
+    static void toDisplayFrame(float[] device, int displayRotation, float[] out) {
+        float x = device[0], y = device[1], z = device[2];
+        switch (displayRotation) {
+            case Surface.ROTATION_90: out[0] = y; out[1] = -x; break;
+            case Surface.ROTATION_180: out[0] = -x; out[1] = -y; break;
+            case Surface.ROTATION_270: out[0] = -y; out[1] = x; break;
+            default: out[0] = x; out[1] = y; break;
+        }
+        out[2] = z;
+    }
+
+    /**
+     * Signed steering angle from the neutral pose, using only gravity so turning your body (yaw)
+     * never steers. Both vectors are display-frame "up".
+     *
+     * <p>The frame is first turned about the screen normal so the neutral pose has no sideways lean.
+     * A crooked grip then becomes the true center, which makes equal left and right tilts produce
+     * mirror-image angles; the old Euler roll minus a captured center did not.
+     *
+     * @param screenRoll true for a twist about the screen normal (steering wheel), false for the
+     *                   classic roll about the screen's vertical axis.
+     * @return radians, positive = right, or NaN when gravity is too close to the measuring axis.
+     */
+    static float tiltRadians(float[] neutralUp, float[] up, boolean screenRoll) {
+        float nx = neutralUp[0], ny = neutralUp[1], nz = neutralUp[2];
+        float neutralPlanar = (float)Math.hypot(nx, ny);
+        if (screenRoll) {
+            float planar = (float)Math.hypot(up[0], up[1]);
+            if (neutralPlanar < MIN_TILT_PROJECTION || planar < MIN_TILT_PROJECTION) return Float.NaN;
+            // Gravity seen from the device turns counter-clockwise when the phone turns clockwise.
+            return (float)Math.atan2(nx * up[1] - ny * up[0], nx * up[0] + ny * up[1]);
+        }
+        float c = 1f, s = 0f;
+        if (neutralPlanar >= MIN_TILT_PROJECTION) {
+            c = ny / neutralPlanar;
+            s = nx / neutralPlanar;
+        }
+        float ux = up[0] * c - up[1] * s;
+        float uz = up[2];
+        float neutralX = nx * c - ny * s;
+        if ((float)Math.hypot(neutralX, nz) < MIN_TILT_PROJECTION
+                || (float)Math.hypot(ux, uz) < MIN_TILT_PROJECTION) return Float.NaN;
+        // Same convention as getOrientation roll (atan2(-x, z)), measured relative to the neutral.
+        return (float)Math.atan2(neutralX * uz - nz * ux, neutralX * ux + nz * uz);
+    }
+
+    /** Captures the current pose and gyroscope drift while the phone is held still. */
+    synchronized boolean startCalibration(@NonNull CalibrationListener callback) {
+        cancelCalibration();
+        if (sensorManager == null || (orientationSensor == null && gyroscopeSensor == null)) {
+            callback.onGyroCalibrated(new GyroCalibrator.Result(GyroCalibrator.Status.NO_DATA, null, null));
+            return false;
+        }
+        final GyroCalibrator calibrator = new GyroCalibrator();
+        final UpExtractor extractor = new UpExtractor();
+        final float[] up = new float[3];
+        final boolean[] collecting = {false};
+        final SensorEventListener sensorListener = new SensorEventListener() {
+            @Override
+            public void onSensorChanged(SensorEvent event) {
+                if (event == null || event.sensor == null || event.values == null) return;
+                synchronized (GyroController.this) {
+                    if (calibrationListener != this) return;
+                    int type = event.sensor.getType();
+                    if (type == Sensor.TYPE_GYROSCOPE) {
+                        if (collecting[0] && event.values.length >= 3) {
+                            calibrator.addRate(event.values[0], event.values[1], event.values[2]);
+                        }
+                    } else if (extractor.extract(type, event.values, up) && collecting[0]) {
+                        calibrator.addUp(up[0], up[1], up[2]);
+                    }
+                }
             }
-            if (!SensorManager.remapCoordinateSystem(
-                    rotationMatrix,
-                    axisX,
-                    axisY,
-                    remappedRotationMatrix)) return Float.NaN;
-            SensorManager.getOrientation(remappedRotationMatrix, orientationAngles);
-            return orientationAngles[2];
-        } catch (RuntimeException ignored) {
-            return Float.NaN;
+
+            @Override
+            public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+        };
+        calibrationListener = sensorListener;
+        boolean any = false;
+        if (orientationSensor != null) any |= sensorManager.registerListener(sensorListener, orientationSensor, SENSOR_PERIOD_US);
+        if (gyroscopeSensor != null) any |= sensorManager.registerListener(sensorListener, gyroscopeSensor, SENSOR_PERIOD_US);
+        if (!any) {
+            cancelCalibration();
+            callback.onGyroCalibrated(new GyroCalibrator.Result(GyroCalibrator.Status.NO_DATA, null, null));
+            return false;
         }
+        if (calibrationHandler == null) calibrationHandler = new Handler(Looper.getMainLooper());
+        // Let the tap on the button settle before sampling.
+        calibrationHandler.postDelayed(() -> {
+            synchronized (GyroController.this) {
+                if (calibrationListener == sensorListener) collecting[0] = true;
+            }
+        }, CALIBRATION_SETTLE_MS);
+        calibrationHandler.postDelayed(() -> {
+            GyroCalibrator.Result result;
+            synchronized (GyroController.this) {
+                if (calibrationListener != sensorListener) return;
+                cancelCalibration();
+                result = calibrator.result();
+            }
+            callback.onGyroCalibrated(result);
+        }, CALIBRATION_SETTLE_MS + CALIBRATION_WINDOW_MS);
+        return true;
+    }
+
+    synchronized void cancelCalibration() {
+        if (calibrationListener != null && sensorManager != null) sensorManager.unregisterListener(calibrationListener);
+        calibrationListener = null;
+        if (calibrationHandler != null) calibrationHandler.removeCallbacksAndMessages(null);
+    }
+
+    /** Turns any supported tilt sensor event into a unit device-frame up vector. */
+    static final class UpExtractor {
+        private final float[] filtered = new float[3];
+        private boolean hasFiltered;
+
+        boolean extract(int type, float[] values, float[] out) {
+            if (values == null) return false;
+            if (isRotationVector(type)) return deviceUpFromRotationVector(values, out);
+            if (type != Sensor.TYPE_GRAVITY && type != Sensor.TYPE_ACCELEROMETER) return false;
+            if (values.length < 3 || !Float.isFinite(values[0]) || !Float.isFinite(values[1])
+                    || !Float.isFinite(values[2])) return false;
+            out[0] = values[0];
+            out[1] = values[1];
+            out[2] = values[2];
+            if (!normalize(out)) return false;
+            if (type == Sensor.TYPE_ACCELEROMETER) {
+                if (!hasFiltered) {
+                    System.arraycopy(out, 0, filtered, 0, 3);
+                    hasFiltered = true;
+                } else {
+                    for (int i = 0; i < 3; i++) filtered[i] += ACCELEROMETER_UP_FILTER * (out[i] - filtered[i]);
+                }
+                System.arraycopy(filtered, 0, out, 0, 3);
+                return normalize(out);
+            }
+            return true;
+        }
+
+        void reset() { hasFiltered = false; }
     }
 
     @Override
@@ -554,7 +727,7 @@ class GyroController implements SensorEventListener {
         smoothedRateX = 0f;
         smoothedRateY = 0f;
         tiltCentered = false;
-        tiltCenterRadians = 0f;
+        upExtractor.reset();
         hasDispatchedStick = false;
         lastDispatchedStickX = 0;
         lastDispatchedStickY = 0;

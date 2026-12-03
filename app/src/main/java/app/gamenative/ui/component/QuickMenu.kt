@@ -161,6 +161,16 @@ private class GyroQuickMenuState(private val container: Container) {
     fun applyToCurrentView() {
         PluviaApp.inputControlsView?.setGyroSettings(settings)
     }
+
+    fun calibrate(onResult: (Boolean, Boolean, FloatArray?, FloatArray?) -> Unit): Boolean {
+        val view = PluviaApp.inputControlsView ?: return false
+        return view.calibrateGyro { ok, moved, neutralUp, bias -> onResult(ok, moved, neutralUp, bias) }
+    }
+
+    /** Saves only the calibration part, keeping whatever else is currently persisted. */
+    fun persistCalibration(value: GyroSettings) {
+        persistSettings(value.copyCalibrationTo(settings))
+    }
 }
 
 data class QuickMenuItem(
@@ -904,6 +914,8 @@ fun QuickMenu(
                 showGyroSettingsDialog = false
                 if (onItemSelected(QuickMenuAction.EDIT_CONTROLS)) onDismiss()
             },
+            calibrate = if (gyroMenu.isAvailable || gyroMenu.isTiltAvailable) gyroMenu::calibrate else null,
+            onCalibrationChanged = gyroMenu::persistCalibration,
         )
     }
 
