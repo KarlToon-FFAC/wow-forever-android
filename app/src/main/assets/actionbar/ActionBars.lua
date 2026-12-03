@@ -437,6 +437,11 @@ local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local badges, plates, enemies, markers, bars = {}, {}, {}, {}, {}
 local numberOf, unitOf, freedAt = {}, {}, {}
 local REUSE_DELAY = .75
+-- A mob whose GUID is readable keeps its number for this long after its plate goes away (turning
+-- the camera, a tree trunk, distance): the same GUID on any plate token gets the same number back.
+-- Secret GUIDs (combat) are never compared nor used as keys; those mobs only get REUSE_DELAY.
+local GUID_GRACE = 12
+local guidOf, numberByGuid, reservedAt = {}, {}, {}
 local enemyElapsed, enemyDirty = 0, true
 local function readable(fn, ...)
     if not fn then return nil end
@@ -515,22 +520,50 @@ local function unmount(k)
     if m then m:Hide(); m:ClearAllPoints(); pcall(m.SetParent, m, UIParent) end
     plates[k], bars[k] = nil, nil
 end
-local function release(u)
+-- Drops a number's GUID link and any reservation.
+local function forget(k)
+    local guid = guidOf[k]
+    if guid and numberByGuid[guid] == k then numberByGuid[guid] = nil end
+    guidOf[k], reservedAt[k] = nil, nil
+end
+local function expireReserved(now)
+    for k=1,enemyCount do
+        if reservedAt[k] and now - reservedAt[k] >= GUID_GRACE then forget(k) end
+    end
+end
+-- Combat ended or the zone changed: reservations are void, visible plates keep their numbers.
+local function flushReserved()
+    for k=1,enemyCount do if reservedAt[k] then forget(k) end end
+end
+-- The plate is gone. With reserve, a readable GUID keeps the number for GUID_GRACE seconds.
+local function release(u, reserve)
     local k = numberOf[u]
     if not k then return end
     unmount(k)
     enemies[k], unitOf[k], numberOf[u] = nil, nil, nil
-    freedAt[k] = GetTime()
+    local now = GetTime()
+    freedAt[k] = now
+    if reserve ~= false and guidOf[k] then reservedAt[k] = now else forget(k) end
 end
-local function assign(u)
+-- Returns the number for a plate that has none, and whether it is a restored reservation.
+local function assign(guid)
     local now, resting = GetTime(), nil
+    expireReserved(now)
+    local back = guid and numberByGuid[guid]
+    if back and reservedAt[back] and not unitOf[back] then return back, true end
     for k=1,enemyCount do
-        if not unitOf[k] then
+        if not unitOf[k] and not reservedAt[k] then
             if not freedAt[k] or now - freedAt[k] >= REUSE_DELAY then return k end
             resting = resting or k
         end
     end
-    return resting
+    if resting then return resting end
+    -- Every number is on screen or reserved: the longest-reserved one makes room for the newcomer.
+    local oldest
+    for k=1,enemyCount do
+        if reservedAt[k] and not unitOf[k] and (not oldest or reservedAt[k] < reservedAt[oldest]) then oldest = k end
+    end
+    if oldest then forget(oldest); return oldest end
 end
 -- The health bar a badge and marker hang on. Plater keeps its own unit frame in plate.unitFrame
 -- (created lazily, possibly after NAME_PLATE_UNIT_ADDED); the default UI uses plate.UnitFrame.
@@ -632,14 +665,22 @@ local function attackable(unit)
 end
 local function updateUnit(u)
     local unit = "nameplate"..u
-    if not readable(UnitExists, unit) or not attackable(unit) or readable(UnitIsDead, unit) then
-        release(u); return
-    end
+    if not readable(UnitExists, unit) then release(u); return end
+    if not attackable(unit) or readable(UnitIsDead, unit) then release(u, false); return end
+    -- Only a readable GUID (a string) is ever compared or used as a key.
+    local guid = readable(UnitGUID, unit)
+    if type(guid) ~= "string" then guid = nil end
     local k = numberOf[u]
+    -- The token was recycled for another mob without a removal event.
+    if k and guid and guidOf[k] and guidOf[k] ~= guid then release(u); k = nil end
     if not k then
-        k = assign(u)
+        k = assign(guid)
         if not k then return end -- More than twelve: wait for a number to free up.
-        numberOf[u], unitOf[k], freedAt[k] = k, u, nil
+        numberOf[u], unitOf[k], freedAt[k], reservedAt[k] = k, u, nil, nil
+    end
+    if guid and guidOf[k] ~= guid then
+        forget(k)
+        guidOf[k], numberByGuid[guid] = guid, k
     end
     local state = enemies[k] or {}
     state.target = readable(UnitIsUnit, unit, "target") == true
@@ -713,11 +754,12 @@ end
 f:SetScript("OnEvent", function(_, event, unit)
     if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED" then
         local u=nameplateIndex(unit)
-        if u and event=="NAME_PLATE_UNIT_REMOVED" then release(u) elseif u then pcall(updateUnit,u) end
+        if u and event=="NAME_PLATE_UNIT_REMOVED" then release(u, true) elseif u then pcall(updateUnit,u) end
         dirty=true
         return
     end
     if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty=true,true; return end
+    if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then flushReserved() end
     if applying then return end
     if event=="PLAYER_ENTERING_WORLD" then inWorld=true; nextIdentity=0 end
     if event=="PLAYER_LEAVING_WORLD" then inWorld=false; nextIdentity=0; publishIdentity(GetTime()) end
@@ -730,7 +772,7 @@ f:SetScript("OnEvent", function(_, event, unit)
 end)
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
 if enemyCount > 0 then
-    for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_TARGET_CHANGED","PLAYER_REGEN_DISABLED"}) do pcall(f.RegisterEvent,f,event) end
+    for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_TARGET_CHANGED","PLAYER_REGEN_DISABLED","ZONE_CHANGED_NEW_AREA"}) do pcall(f.RegisterEvent,f,event) end
 end
 f:SetScript("OnUpdate",function(_,dt)
     elapsed=elapsed+dt

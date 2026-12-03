@@ -105,8 +105,9 @@ class RadialMenuCoordinator(
     private val wheelCenter = PointF()
     private val activeDispatchedBindings = mutableListOf<Binding>()
     private var bindingDispatchGeneration = 0
-    // nameplateN cannot be targeted directly. Click mode clicks the number's health-bar marker and
-    // falls back to cycling "target nearest enemy" (Tab) when the marker is hidden or the click missed.
+    // nameplateN cannot be targeted directly. The two enemy targeting modes are fully separate: Click
+    // mode only clicks the number's health-bar marker (a miss ends quietly, never pressing Tab), and Tab
+    // mode only cycles "target nearest enemy" without scanning or clicking.
     private val enemySeeker = app.gamenative.actionbar.EnemySeeker(press = { combo -> dispatchBinding(combo) })
     private val enemySeekStep = object : Runnable {
         override fun run() {
@@ -116,10 +117,7 @@ class RadialMenuCoordinator(
     }
     /** The pointer used for health-bar clicks; replaceable in tests. */
     internal var enemyPointer: app.gamenative.actionbar.VirtualPointer = app.gamenative.actionbar.XServerPointer(xServer)
-    internal val enemyClicker = app.gamenative.actionbar.EnemyClickTargeter(
-        pointer = { enemyPointer },
-        fallback = { index -> startTabSeek(index) },
-    )
+    internal val enemyClicker = app.gamenative.actionbar.EnemyClickTargeter(pointer = { enemyPointer })
     private val enemyClickStep = object : Runnable {
         override fun run() {
             val delay = enemyClicker.step(android.os.SystemClock.uptimeMillis()) ?: return

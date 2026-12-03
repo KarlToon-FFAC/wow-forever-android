@@ -1,5 +1,5 @@
 -- Run with Lua 5.1+ from the project root. Drive the real addon with WoW API fixtures.
--- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyfull, bars.
+-- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars.
 local hooks, cells, events, aliases = {}, {}, {}, {}
 local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
 local combat, now, cooldown, rate, charges, icon, guarded = false, 1000, 20, 1, 0, 135826, false
@@ -138,7 +138,8 @@ function IsUsableAction(slot) if slot==61 then return false,true end; return tru
 local mode = arg and arg[2]
 local stanceMode = mode=="stance"
 local enemyFull = mode=="enemyfull"
-local enemyMode = mode=="enemy"
+local guidMode = mode=="enemyguid"
+local enemyMode = mode=="enemy" or guidMode
 local barsMode = mode=="bars"
 local selected = {1,13,25,37,49,61,73,85,96}
 if stanceMode then selected={97,98,106} end
@@ -193,6 +194,7 @@ if enemyMode then
     function UnitIsDead(u) return unitField(u,"dead") or false end
     function UnitIsUnit(a,b) return b=="target" and a==target end
     function UnitClassification(u) return unitField(u,"class") or "normal" end
+    function UnitGUID(u) return units[u] and units[u].guid end
     function UnitIsTapDenied(u) return unitField(u,"tap") or false end
     function UnitAffectingCombat(u) if u=="player" then return combat end return unitField(u,"combat") or false end
     function UnitReaction(u) return unitField(u,"reaction") end
@@ -360,6 +362,99 @@ if enemyMode then
             out[k]={bits=cell(base+1)}
         end
         return out
+    end
+    if guidMode then
+        step()
+        assert(events.ZONE_CHANGED_NEW_AREA and events.PLAYER_REGEN_ENABLED and events.PLAYER_ENTERING_WORLD)
+        local function add(u, guid)
+            units["nameplate"..u]={exists=true, hostile=true, guid=guid}
+            platesByUnit["nameplate"..u]=plate(10+u)
+            event("NAME_PLATE_UNIT_ADDED", "nameplate"..u)
+        end
+        local function number(u)
+            local b=platesByUnit["nameplate"..u] and badgeOn(platesByUnit["nameplate"..u])
+            return b and tonumber(b.label.text)
+        end
+        local function gone(u)
+            event("NAME_PLATE_UNIT_REMOVED", "nameplate"..u)
+            units["nameplate"..u]=nil; platesByUnit["nameplate"..u]=nil
+        end
+        local function scan() hooks.OnUpdate(nil,.26) end
+        -- Everything off screen, reservations flushed, rest periods over.
+        local function reset()
+            for u=1,40 do if units["nameplate"..u] then gone(u) end end
+            event("ZONE_CHANGED_NEW_AREA"); now=now+5; scan()
+        end
+        -- 1. #1 turns away, #2 stays #2, a newcomer cannot take the reserved #1, #1 returns on another token.
+        add(1,"Creature-A"); add(2,"Creature-B")
+        assert(number(1)==1 and number(2)==2)
+        gone(1); scan()
+        assert(number(2)==2, "#2 never shifts to #1")
+        now=now+3
+        add(3,"Creature-C"); assert(number(3)==3, "newcomer skips the reserved number")
+        now=now+5
+        add(9,"Creature-A"); assert(number(9)==1, "same GUID, other token: number restored")
+        assert(number(2)==2 and number(3)==3)
+        step(); local wire=enemyWords(); assert(wire[1].bits%2==1 and wire[2].bits%2==1 and wire[3].bits%2==1)
+        -- 2. Grace period: back at 11.9 s the number returns, after 12 s it is gone.
+        reset()
+        add(1,"Creature-A"); add(2,"Creature-B")
+        gone(1); gone(2)
+        now=now+11.9; add(5,"Creature-B"); assert(number(5)==2, "restored inside the grace period")
+        gone(5); now=now+12.1; scan()
+        add(6,"Creature-A"); assert(number(6)==1, "expired reservation: smallest free number")
+        add(7,"Creature-B"); assert(number(7)==2)
+        reset()
+        add(1,"Creature-A"); add(2,"Creature-B"); gone(2); gone(1)
+        now=now+12.1
+        add(8,"Creature-B"); assert(number(8)==1, "expired reservation is not restored")
+        -- 3. A mob that died is not reserved: same GUID on a new plate takes the normal path (0.75 s rest).
+        reset()
+        add(1,"Creature-A"); add(2,"Creature-B")
+        units.nameplate1.dead=true; scan()
+        assert(not number(1) and number(2)==2)
+        gone(1)
+        add(5,"Creature-A"); assert(number(5)==3, "dead mob keeps no reservation; #1 still rests")
+        now=now+1; scan()
+        add(6,"Creature-D"); assert(number(6)==1)
+        -- 4. Combat end and zone changes flush reservations but keep visible plates.
+        for _,flush in ipairs({"PLAYER_REGEN_ENABLED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
+            reset()
+            add(1,"Creature-A"); add(2,"Creature-B"); add(3,"Creature-C")
+            gone(1); gone(2)
+            event(flush); now=now+1; scan()
+            assert(number(3)==3, "visible plate keeps its number on "..flush)
+            add(8,"Creature-B"); assert(number(8)==1, "reservation flushed on "..flush)
+        end
+        -- Without a flush the same sequence restores #2.
+        reset()
+        add(1,"Creature-A"); add(2,"Creature-B"); gone(1); gone(2); now=now+1
+        add(8,"Creature-B"); assert(number(8)==2)
+        -- 5. All twelve numbers on screen or reserved: the longest-reserved one is evicted for a newcomer.
+        reset()
+        for k=1,12 do add(k,"Creature-"..k) end
+        for k=1,12 do assert(number(k)==k) end
+        gone(1); now=now+1; gone(2); now=now+1
+        add(20,"Creature-New"); assert(number(20)==1, "oldest reservation evicted first")
+        add(21,"Creature-1"); assert(number(21)==2, "next oldest reservation makes room")
+        add(22,"Creature-2"); assert(not number(22), "nothing left to evict: waits for a free number")
+        -- 6. Secret GUIDs (combat): no error, no comparison, behaviour as before (token + 0.75 s rest).
+        reset()
+        units.nameplate1={exists=true, hostile=true, guid=secret}; platesByUnit.nameplate1=plate(11)
+        units.nameplate2={exists=true, hostile=true, guid=secret}; platesByUnit.nameplate2=plate(12)
+        event("NAME_PLATE_UNIT_ADDED","nameplate1"); event("NAME_PLATE_UNIT_ADDED","nameplate2")
+        assert(number(1)==1 and number(2)==2)
+        gone(1); scan()
+        assert(number(2)==2)
+        add(3,secret); assert(number(3)==3, "#1 still rests for 0.75 s")
+        now=now+1
+        units.nameplate9={exists=true, hostile=true, guid=secret}; platesByUnit.nameplate9=plate(19)
+        event("NAME_PLATE_UNIT_ADDED","nameplate9"); assert(number(9)==1, "after the rest the smallest number is free again")
+        -- A readable GUID is picked up once combat ends, and a mixed pull never errors.
+        units.nameplate2.guid="Creature-X"; scan(); gone(2)
+        now=now+1; add(11,"Creature-X"); assert(number(11)==2)
+        print("Enemy GUID cache passed for number restore within 12 s on another token, expiry, death, combat-end and zone flushes, oldest-reserved eviction and secret GUIDs.")
+        return
     end
     step(); assert(events.NAME_PLATE_UNIT_ADDED and events.NAME_PLATE_UNIT_REMOVED and events.PLAYER_TARGET_CHANGED)
     -- nameplateN cannot be targeted by addon code (/target nameplateN, [@nameplateN] and a secure

@@ -109,6 +109,7 @@ class RadialMenuCoordinatorTest {
 
     @Test
     fun enemySlotCyclesTargetNearestEnemyUntilItsNumberIsTargeted() {
+        app.gamenative.actionbar.EnemyTargeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
         val sync = app.gamenative.actionbar.EnemySync
         sync.reset()
         publish(0, setOf(1, 2))
@@ -126,6 +127,7 @@ class RadialMenuCoordinatorTest {
 
     @Test
     fun enemySlotDoesNothingForAMissingStaleOrAlreadyTargetedEnemy() {
+        app.gamenative.actionbar.EnemyTargeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
         val sync = app.gamenative.actionbar.EnemySync
         sync.reset()
         publish(0, setOf(1))                   // #2 is not around
@@ -144,6 +146,7 @@ class RadialMenuCoordinatorTest {
 
     @Test
     fun nearbyEnemiesGridHasOneCellPerLiveUnitAndSeeksTheChosenOne() {
+        app.gamenative.actionbar.EnemyTargeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
         val sync = app.gamenative.actionbar.EnemySync
         sync.reset()
         // Nobody around: the menu still opens with an inert cell and sends nothing.
@@ -165,6 +168,7 @@ class RadialMenuCoordinatorTest {
 
     @Test
     fun openingAnotherMenuCancelsAPendingEnemySeek() {
+        app.gamenative.actionbar.EnemyTargeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.TAB)
         val sync = app.gamenative.actionbar.EnemySync
         sync.reset()
         publish(0, setOf(1, 2))
@@ -218,24 +222,52 @@ class RadialMenuCoordinatorTest {
     }
 
     @Test
-    fun clickModeFallsBackToTabWhenTheMarkerIsHiddenOrTheClickMisses() {
+    fun clickModeNeverPressesTabWhenTheMarkerIsHiddenOrTheClickMisses() {
         val enemies = app.gamenative.actionbar.EnemySync
         enemies.reset()
         val pointer = RecordingPointer().also { menu.enemyPointer = it }
+        targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
         publish(0, setOf(1, 2))
         flick("enemies", 500f, 60f)
-        requireNotNull(sync.takeMarkerScan()).onMarkers(emptyMap())   // #2's bar is covered
-        idle(20)
+        requireNotNull(sync.takeMarkerScan()).onMarkers(emptyMap())   // #2's bar is behind a tree trunk
+        idle(1500)
         assertTrue(pointer.log.isEmpty())
-        verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
-        menu.onRadialMenuInputCancelled()
-        // A click that lands but does not select #2 is followed by Tab cycling as well.
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        verify(controls, never()).handleInputEvent(Binding.KEY_CTRL_L, true, 0f)
+        // A click that lands but does not select #2 is not followed by Tab either, even over seconds
+        // while other frames keep arriving (turning the camera must never reach another mob).
         publish(0, setOf(1, 2)); idle(500)
         flick("enemies", 500f, 60f)
         requireNotNull(sync.takeMarkerScan()).onMarkers(mapOf(2 to app.gamenative.actionbar.ActionBarSync.ScreenPoint(50, 40)))
-        for (i in 0 until 20) { publish(0, setOf(1, 2)); idle(20) }
+        for (i in 0 until 200) { publish(if (i > 100) 1 else 0, setOf(1, 2)); idle(20) }
         assertEquals(listOf("move 50,40", "press", "release", "move 700,500"), pointer.log)
-        verify(controls, org.mockito.kotlin.atLeast(2)).handleInputEvent(Binding.KEY_K, true, 0f)
+        assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.MISSED, menu.enemyClicker.outcome)
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        // No frame ever arrives: the scan times out and the job ends with no key.
+        flick("enemies", 500f, 60f)
+        idle(1500)
+        assertEquals(app.gamenative.actionbar.EnemyClickTargeter.Outcome.MISSED, menu.enemyClicker.outcome)
+        assertEquals(null, sync.takeMarkerScan())
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
+        enemies.reset()
+    }
+
+    @Test
+    fun clickModeStopsWhenThePointerCannotBeWarped() {
+        val enemies = app.gamenative.actionbar.EnemySync
+        enemies.reset()
+        menu.enemyPointer = object : app.gamenative.actionbar.VirtualPointer {
+            override val usable = false   // relative mouse input, or a button held for camera drag
+            override fun position() = app.gamenative.actionbar.ActionBarSync.ScreenPoint(0, 0)
+            override fun moveTo(x: Int, y: Int) = throw AssertionError("must not move")
+            override fun pressLeft() = throw AssertionError("must not press")
+            override fun releaseLeft() = throw AssertionError("must not release")
+        }
+        publish(0, setOf(1, 2))
+        flick("enemies", 500f, 60f)
+        idle(1000)
+        assertEquals(null, sync.takeMarkerScan())
+        verify(controls, never()).handleInputEvent(Binding.KEY_K, true, 0f)
         enemies.reset()
     }
 
@@ -250,6 +282,7 @@ class RadialMenuCoordinatorTest {
         assertEquals(null, sync.takeMarkerScan())
         verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
         publish(2, setOf(1, 2)); idle(500)
+        assertTrue(pointer.log.isEmpty())
         // Switching back to click mode takes effect on the very next release.
         targeting.setMode(context, app.gamenative.actionbar.EnemyTargetingMode.CLICK)
         publish(0, setOf(1, 2))

@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
@@ -58,6 +59,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -2006,38 +2009,137 @@ private fun SwipeWheelDirectionToggle(container: Container) {
     )
 }
 
-/** "公共机制": switches for gameplay mechanics shared by every layout. */
+/** "公共机制": settings for gameplay mechanics shared by every layout. */
 @Composable
 private fun SharedMechanicsQuickMenuTab(modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var mode by remember { mutableStateOf(app.gamenative.actionbar.EnemyTargeting.mode(context)) }
+    val modes = app.gamenative.actionbar.EnemyTargetingMode.entries
+    val labels = listOf(
+        stringResource(R.string.enemy_targeting_click),
+        stringResource(R.string.enemy_targeting_tab),
+    )
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = stringResource(R.string.enemy_targeting_mode_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        QuickMenuDropdownRow(
+            title = stringResource(R.string.enemy_targeting_mode_title),
+            subtitle = stringResource(
+                if (mode == app.gamenative.actionbar.EnemyTargetingMode.CLICK) R.string.enemy_targeting_click_description
+                else R.string.enemy_targeting_tab_description,
+            ),
+            options = labels,
+            selectedIndex = modes.indexOf(mode),
+            accentColor = PluviaTheme.colors.accentPurple,
+            onSelected = { index ->
+                mode = modes[index]
+                // Saved at once and read on every release, so the radial menu follows immediately.
+                app.gamenative.actionbar.EnemyTargeting.setMode(context, modes[index])
+            },
         )
-        for ((option, title, subtitle) in listOf(
-            Triple(app.gamenative.actionbar.EnemyTargetingMode.CLICK, R.string.enemy_targeting_click, R.string.enemy_targeting_click_description),
-            Triple(app.gamenative.actionbar.EnemyTargetingMode.TAB, R.string.enemy_targeting_tab, R.string.enemy_targeting_tab_description),
-        )) {
-            QuickMenuToggleRow(
-                title = stringResource(title),
-                subtitle = stringResource(subtitle),
-                enabled = mode == option,
-                accentColor = PluviaTheme.colors.accentPurple,
-                onToggle = {
-                    mode = option
-                    // Saved at once and read on every release, so the radial menu follows immediately.
-                    app.gamenative.actionbar.EnemyTargeting.setMode(context, option)
-                },
+    }
+}
+
+/** A settings row with a drop-down choice, styled like [QuickMenuToggleRow]. */
+@Composable
+internal fun QuickMenuDropdownRow(
+    title: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelected: (Int) -> Unit,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    focusRequester: FocusRequester? = null,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = if (isFocused) listOf(accentColor.copy(alpha = 0.16f), accentColor.copy(alpha = 0.08f))
+                    else listOf(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f),
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.10f),
+                    ),
+                ),
             )
+            .then(
+                if (isFocused) Modifier.border(2.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                else Modifier,
+            )
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .selectable(
+                selected = isFocused,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = { expanded = true },
+            )
+            .focusable(interactionSource = interactionSource)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Box {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, accentColor.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = options.getOrElse(selectedIndex) { "" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium,
+                )
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = null,
+                    tint = accentColor,
+                )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEachIndexed { index, label ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (index == selectedIndex) "✓  $label" else label,
+                                fontWeight = if (index == selectedIndex) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            if (index != selectedIndex) onSelected(index)
+                        },
+                    )
+                }
+            }
         }
     }
 }
