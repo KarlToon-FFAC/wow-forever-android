@@ -171,4 +171,72 @@ class ShooterQuadrantInputTest {
         verify(pad, times(1)).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
         assertFalse(router.active())
     }
+
+    private fun fixture(): Triple<ShooterQuadrantInput, TouchpadView, InputControlsView> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val view = mock<InputControlsView>()
+        val pad = mock<TouchpadView>()
+        whenever(view.context).thenReturn(context)
+        whenever(view.resources).thenReturn(context.resources)
+        whenever(view.touchpadView).thenReturn(pad)
+        whenever(view.startShooterJoystickPointer(any(), any(), any())).thenReturn(true)
+        return Triple(ShooterQuadrantInput(view), pad, view)
+    }
+
+    /** The right thumb turns the camera (hold right button + drag) while the left thumb already walks. */
+    @Test fun rightDragStillHoldsTheMouseButtonWhileTheMovementThumbIsDown() {
+        val (router, pad, view) = fixture()
+        val hold = maxOf(700L, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        // Left thumb: movement stick in the lower-left quadrant.
+        router.down(1, 100f, 600f, 0, 2, ShooterQuadrant.defaults[2], true)
+        router.move(1, 100f, 540f, 20)
+        verify(view).startShooterJoystickPointer(1, 100f, 600f)
+        // Right thumb: upper-right pointer drag whose default hold is the right button.
+        router.down(2, 500f, 100f, 100, 0, ShooterQuadrant.defaults[0], true)
+        router.move(2, 580f, 100f, 100 + hold)
+        router.move(2, 600f, 110f, 100 + hold + 20)
+        router.finish(2, 600f, 110f, 100 + hold + 40, false)
+        inOrder(pad) {
+            verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
+            verify(pad).movePointerFromLookThrough(80f, 0f)
+            verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, false)
+        }
+        router.cancel()
+    }
+
+    /** A second finger landing after the camera drag began must not take its button hold away either. */
+    @Test fun laterMovementThumbDoesNotCancelThePendingMouseHold() {
+        val (router, pad, _) = fixture()
+        val hold = maxOf(700L, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        router.down(2, 500f, 100f, 0, 0, ShooterQuadrant.defaults[0], true)
+        router.down(1, 100f, 600f, 50, 2, ShooterQuadrant.defaults[2], true)
+        router.move(2, 580f, 100f, hold)
+        router.cancel()
+        inOrder(pad) {
+            verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, true)
+            verify(pad).sendMouseButton(Pointer.Button.BUTTON_RIGHT, false)
+        }
+    }
+
+    /** Multi-touch still withdraws taps, and an opened radial menu still withdraws the hold. */
+    @Test fun secondFingerStillDisablesTapsAndRadialMenuStillDisablesHold() {
+        val (router, pad, view) = fixture()
+        val config = ShooterQuadrant.defaults[0].copy(tap = "MOUSE_LEFT_BUTTON", mouseHold = QuadrantMouseHold.NONE)
+        router.down(1, 100f, 600f, 0, 2, ShooterQuadrant.defaults[2], true)
+        router.down(2, 500f, 100f, 10, 0, config, true)
+        router.finish(2, 500f, 100f, 60, false)
+        verify(pad, never()).sendMouseButton(any(), any())
+        verify(view, never()).pulseZoneTap(any())
+        router.cancel()
+
+        val hold = maxOf(700L, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        router.down(3, 500f, 100f, 0, 0, ShooterQuadrant.defaults[0], true)
+        router.suppressPendingTaps()
+        router.move(3, 580f, 100f, hold)
+        router.finish(3, 580f, 100f, hold + 20, false)
+        router.down(4, 500f, 100f, 0, 0, ShooterQuadrant.defaults[0], false)
+        router.move(4, 580f, 100f, hold)
+        router.finish(4, 580f, 100f, hold + 20, false)
+        verify(pad, never()).sendMouseButton(any(), any())
+    }
 }
