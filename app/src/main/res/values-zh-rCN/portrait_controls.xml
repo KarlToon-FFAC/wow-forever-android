@@ -61,7 +61,7 @@
     <string name="canvas_menu_height">画布高度</string>
     <string name="canvas_opener_size">入口大小</string>
     <string name="quadrant_tap_trigger">点击触发方式</string>
-    <string name="quadrant_tap_trigger_help">每个象限只能绑定一个点击动作：单击抬指立即触发；双击需在 300 毫秒内连点两下，单点一下不触发。</string>
+    <string name="quadrant_tap_trigger_help">每个象限只能绑定一个点击动作：单击抬指立即触发；双击需在同一位置约 200 毫秒内连点两下，单点一下不触发。</string>
     <string name="quadrant_tap_single">单击（立即触发）</string>
     <string name="quadrant_tap_double">双击</string>
     <string name="quadrant_double_tap">双击绑定</string>
