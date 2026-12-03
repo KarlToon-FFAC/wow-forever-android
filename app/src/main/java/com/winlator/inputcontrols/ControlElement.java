@@ -185,6 +185,239 @@ public class ControlElement {
     public boolean supportsTriggerTiming() { return type == Type.BUTTON && !isRadialMenuButton(); }
     public boolean hasReleaseGesture() { return releaseArmed || gamepadPulse; }
 
+    // ---- Long-press slide-to-lock auto repeat (连发) ----
+    public static final int AUTO_REPEAT_MIN_MS = 1000;
+    public static final int AUTO_REPEAT_MAX_MS = 3000;
+    public static final int AUTO_REPEAT_STEP_MS = 100;
+    public static final int DEFAULT_AUTO_REPEAT_INTERVAL_MS = 1500;
+    public static final long AUTO_REPEAT_LOCK_DELAY_MS = 380;
+    public static final long AUTO_REPEAT_TAP_HOLD_MS = 60;
+    private static final int AUTO_REPEAT_GOLD = 0xFFD54F;
+    private boolean autoRepeatEnabled;
+    private int autoRepeatIntervalMs = DEFAULT_AUTO_REPEAT_INTERVAL_MS;
+    private boolean lockGesturePending, lockBadgeShown, lockBadgeHot;
+    private boolean autoRepeatLocked, autoRepeatTapDown, autoRepeatSwallowTouch;
+    private float lockDownX, lockDownY, lockLastX, lockLastY;
+    private final PointF lockCenter = new PointF();
+    private final Runnable showLockBadgeRunnable = () -> showAutoRepeatLockBadge();
+    private final Runnable autoRepeatTick = () -> fireAutoRepeatTap();
+    private final Runnable autoRepeatRelease = () -> releaseAutoRepeatTap();
+
+    public static int clampAutoRepeatInterval(int ms) {
+        int stepped = Math.round(ms / (float)AUTO_REPEAT_STEP_MS) * AUTO_REPEAT_STEP_MS;
+        return Math.max(AUTO_REPEAT_MIN_MS, Math.min(AUTO_REPEAT_MAX_MS, stepped));
+    }
+    public boolean isAutoRepeatEnabled() { return autoRepeatEnabled; }
+    public void setAutoRepeatEnabled(boolean enabled) {
+        autoRepeatEnabled = enabled;
+        if (!enabled) { endLockGesture(); stopAutoRepeat(); }
+    }
+    public int getAutoRepeatIntervalMs() { return autoRepeatIntervalMs; }
+    public void setAutoRepeatIntervalMs(int ms) { autoRepeatIntervalMs = clampAutoRepeatInterval(ms); }
+    /** Ordinary press buttons only: toggles, radial menus, L3/R3 latches, gyro modifiers and menus keep their own gestures. */
+    public boolean supportsAutoRepeat() {
+        return type == Type.BUTTON && !isLayoutMenu() && !isRadialMenuButton() && !usesToggleSwitch()
+                && !isKeepButtonPressedAfterMinTime() && !isGyroModifierControl();
+    }
+    private boolean autoRepeatGestureAvailable() {
+        return autoRepeatEnabled && supportsAutoRepeat() && !inputControlsView.isEditMode();
+    }
+    public boolean isAutoRepeatLocked() { return autoRepeatLocked; }
+    public boolean isAutoRepeatLockBadgeShown() { return lockBadgeShown; }
+    public boolean isAutoRepeatLockBadgeHot() { return lockBadgeHot; }
+    public PointF getAutoRepeatLockCenter() { return new PointF(lockCenter.x, lockCenter.y); }
+    public float getAutoRepeatLockRadius() { return autoRepeatDp(22); }
+    public float getAutoRepeatLockHitRadius() { return getAutoRepeatLockRadius() + autoRepeatDp(16); }
+
+    private static float autoRepeatDp(float dp) {
+        float density = android.content.res.Resources.getSystem().getDisplayMetrics().density;
+        return dp * (density > 0f ? density : 1f);
+    }
+
+    private void beginLockGesture(float x, float y) {
+        endLockGesture();
+        lockDownX = lockLastX = x;
+        lockDownY = lockLastY = y;
+        lockGesturePending = true;
+        inputControlsView.postDelayed(showLockBadgeRunnable, AUTO_REPEAT_LOCK_DELAY_MS);
+    }
+
+    private void showAutoRepeatLockBadge() {
+        if (!lockGesturePending || currentPointerId == -1 || !autoRepeatGestureAvailable()) return;
+        lockGesturePending = false;
+        Rect box = getBoundingBox();
+        float radius = getAutoRepeatLockRadius();
+        float gap = autoRepeatDp(12);
+        float cx = box.centerX();
+        float cy = box.top - gap - radius;
+        if (cy - radius < 0) cy = box.bottom + gap + radius; // no room above: flip below the button
+        int width = inputControlsView.getWidth();
+        if (width > radius * 2) cx = Math.max(radius, Math.min(width - radius, cx));
+        lockCenter.set(cx, cy);
+        lockBadgeShown = true;
+        lockBadgeHot = isOnLockBadge(lockLastX, lockLastY);
+        inputControlsView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        inputControlsView.invalidate();
+    }
+
+    private boolean isOnLockBadge(float x, float y) {
+        float dx = x - lockCenter.x, dy = y - lockCenter.y, r = getAutoRepeatLockHitRadius();
+        return dx * dx + dy * dy <= r * r;
+    }
+
+    /** Feeds pointer motion into the lock gesture. Returns true while the lock badge owns this pointer. */
+    public boolean trackAutoRepeatPointer(int pointerId, float x, float y) {
+        if (pointerId != currentPointerId || type != Type.BUTTON) return false;
+        lockLastX = x;
+        lockLastY = y;
+        if (lockGesturePending) {
+            float dx = x - lockDownX, dy = y - lockDownY, slop = autoRepeatDp(12);
+            if (dx * dx + dy * dy > slop * slop) {
+                lockGesturePending = false; // dragging (e.g. look-through) is not a long-press
+                inputControlsView.removeCallbacks(showLockBadgeRunnable);
+            }
+            return false;
+        }
+        if (!lockBadgeShown) return false;
+        boolean hot = isOnLockBadge(x, y);
+        if (hot != lockBadgeHot) {
+            lockBadgeHot = hot;
+            if (hot) inputControlsView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            inputControlsView.invalidate();
+        }
+        return true;
+    }
+
+    private void endLockGesture() {
+        if (lockGesturePending) inputControlsView.removeCallbacks(showLockBadgeRunnable);
+        lockGesturePending = false;
+        if (lockBadgeShown) {
+            lockBadgeShown = false;
+            lockBadgeHot = false;
+            inputControlsView.invalidate();
+        }
+    }
+
+    private void startAutoRepeat(boolean fireNow) {
+        autoRepeatLocked = true;
+        inputControlsView.removeCallbacks(autoRepeatTick);
+        if (fireNow) fireAutoRepeatTap();
+        else inputControlsView.postDelayed(autoRepeatTick, autoRepeatIntervalMs);
+        inputControlsView.invalidate();
+    }
+
+    private void fireAutoRepeatTap() {
+        if (!autoRepeatLocked) return;
+        if (autoRepeatTapDown) releaseAutoRepeatTap();
+        autoRepeatTapDown = true;
+        handleBindingInputEvent(0, true);
+        handleBindingInputEvent(1, true);
+        inputControlsView.flushPendingGamepad();
+        inputControlsView.postDelayed(autoRepeatRelease, AUTO_REPEAT_TAP_HOLD_MS);
+        inputControlsView.postDelayed(autoRepeatTick, autoRepeatIntervalMs);
+        inputControlsView.invalidate();
+    }
+
+    private void releaseAutoRepeatTap() {
+        if (!autoRepeatTapDown) return;
+        autoRepeatTapDown = false;
+        inputControlsView.removeCallbacks(autoRepeatRelease);
+        handleBindingInputEvent(0, false);
+        handleBindingInputEvent(1, false);
+        inputControlsView.flushPendingGamepad();
+        inputControlsView.invalidate();
+    }
+
+    /** Stops a locked auto repeat, releasing any in-flight tap. Returns true when one was running. */
+    public boolean stopAutoRepeat() {
+        if (!autoRepeatLocked && !autoRepeatTapDown) return false;
+        autoRepeatLocked = false;
+        inputControlsView.removeCallbacks(autoRepeatTick);
+        releaseAutoRepeatTap();
+        inputControlsView.invalidate();
+        return true;
+    }
+
+    private void drawAutoRepeatOutline(Canvas canvas, Paint paint, Rect box, float outset) {
+        float cx = box.centerX(), cy = box.centerY();
+        switch (shape) {
+            case CIRCLE:
+                canvas.drawCircle(cx, cy, box.width() * 0.5f + outset, paint);
+                break;
+            case RECT:
+                canvas.drawRect(box.left - outset, box.top - outset, box.right + outset, box.bottom + outset, paint);
+                break;
+            case ROUND_RECT: {
+                float radius = box.height() * 0.5f + outset;
+                canvas.drawRoundRect(box.left - outset, box.top - outset, box.right + outset, box.bottom + outset, radius, radius, paint);
+                break;
+            }
+            case SQUARE: {
+                float radius = inputControlsView.getSnappingSize() * 0.75f * scale + outset;
+                canvas.drawRoundRect(box.left - outset, box.top - outset, box.right + outset, box.bottom + outset, radius, radius, paint);
+                break;
+            }
+        }
+    }
+
+    /** Golden edge glow shown while the button is locked into auto repeat; brightens on each fired tap. */
+    private void drawAutoRepeatGlow(Canvas canvas, Paint paint, Rect box, float strokeWidth) {
+        Paint.Style style = paint.getStyle();
+        int color = paint.getColor();
+        float width = paint.getStrokeWidth();
+        boolean flash = autoRepeatTapDown;
+        float unit = Math.max(1.5f, inputControlsView.getSnappingSize() * 0.32f);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(unit * 1.6f);
+        int layers = 4;
+        for (int i = layers; i >= 1; i--) {
+            int alpha = Math.round((flash ? 170 : 110) * (layers - i + 1) / (float)layers);
+            paint.setColor((alpha << 24) | AUTO_REPEAT_GOLD);
+            drawAutoRepeatOutline(canvas, paint, box, unit * i);
+        }
+        paint.setStrokeWidth(Math.max(strokeWidth, unit) * (flash ? 1.5f : 1.15f));
+        paint.setColor(flash ? 0xFFFFF3B0 : 0xFF000000 | AUTO_REPEAT_GOLD);
+        drawAutoRepeatOutline(canvas, paint, box, 0f);
+        paint.setStyle(style);
+        paint.setColor(color);
+        paint.setStrokeWidth(width);
+    }
+
+    /** Floating lock badge above the held button; turns solid gold while the finger is over it. */
+    public void drawAutoRepeatLockBadge(Canvas canvas, Paint paint) {
+        if (!lockBadgeShown) return;
+        Paint.Style style = paint.getStyle();
+        int color = paint.getColor();
+        float width = paint.getStrokeWidth();
+        float r = getAutoRepeatLockRadius() * (lockBadgeHot ? 1.18f : 1f);
+        float cx = lockCenter.x, cy = lockCenter.y;
+        paint.setStyle(Paint.Style.FILL);
+        if (lockBadgeHot) {
+            paint.setColor(0x66000000 | AUTO_REPEAT_GOLD);
+            canvas.drawCircle(cx, cy, r * 1.32f, paint);
+        }
+        paint.setColor(lockBadgeHot ? 0xFFFFC83D : 0xD8202024);
+        canvas.drawCircle(cx, cy, r, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(r * 0.1f);
+        paint.setColor(lockBadgeHot ? 0xFFFFF3B0 : 0xFF000000 | AUTO_REPEAT_GOLD);
+        canvas.drawCircle(cx, cy, r, paint);
+        int glyph = lockBadgeHot ? 0xFF2A1E00 : 0xFF000000 | AUTO_REPEAT_GOLD;
+        paint.setColor(glyph);
+        paint.setStrokeWidth(r * 0.13f);
+        float bodyTop = cy - r * 0.12f;
+        canvas.drawArc(cx - r * 0.28f, cy - r * 0.6f, cx + r * 0.28f, cy + r * 0.0f, 180f, 180f, false, paint);
+        canvas.drawLine(cx - r * 0.28f, cy - r * 0.3f, cx - r * 0.28f, bodyTop, paint);
+        canvas.drawLine(cx + r * 0.28f, cy - r * 0.3f, cx + r * 0.28f, bodyTop, paint);
+        paint.setStyle(Paint.Style.FILL);
+        canvas.drawRoundRect(cx - r * 0.45f, bodyTop, cx + r * 0.45f, cy + r * 0.5f, r * 0.12f, r * 0.12f, paint);
+        paint.setColor(lockBadgeHot ? 0xFFFFC83D : 0xD8202024);
+        canvas.drawCircle(cx, cy + r * 0.16f, r * 0.1f, paint);
+        paint.setStyle(style);
+        paint.setColor(color);
+        paint.setStrokeWidth(width);
+    }
+
     private void showReleasePreview() {
         if (releaseArmed) inputControlsView.showButtonPreview(this);
     }
@@ -206,7 +439,7 @@ public class ControlElement {
     }
 
     public void cancelReleaseOutside(int pointer, float x, float y) {
-        if (releaseArmed && currentPointerId == pointer && !containsPoint(x, y)) cancelTouch();
+        if (releaseArmed && currentPointerId == pointer && !lockBadgeShown && !containsPoint(x, y)) cancelTouch();
     }
 
     private boolean needsGamepadPulse() {
@@ -624,6 +857,8 @@ public class ControlElement {
         copy.setWowIconKey(wowIconKey);
         copy.setActionBarSlot(actionBarSlot);
         copy.setActivateOnRelease(activateOnRelease);
+        copy.setAutoRepeatEnabled(autoRepeatEnabled);
+        copy.setAutoRepeatIntervalMs(autoRepeatIntervalMs);
         copy.setShowIconLabel(showIconLabel);
         copy.setTouchpadSensitivity(touchpadSensitivity);
         copy.setStickDeadzones(stickDeadzoneX, stickDeadzoneY);
@@ -1106,6 +1341,10 @@ public class ControlElement {
                     }
                 }
 
+                if (type == Type.BUTTON && autoRepeatLocked && !inputControlsView.isEditMode()) {
+                    drawAutoRepeatGlow(canvas, paint, boundingBox, strokeWidth);
+                }
+
                 if (usesActionBar()) {
                     float side = Math.min(boundingBox.width(), boundingBox.height()) * .96f;
                     float iconX = cx;
@@ -1454,6 +1693,8 @@ public class ControlElement {
             elementJSONObject.put("text", text);
             elementJSONObject.put("iconId", iconId);
             if (activateOnRelease) elementJSONObject.put("activateOnRelease", true);
+            if (autoRepeatEnabled) elementJSONObject.put("autoRepeat", true);
+            if (autoRepeatIntervalMs != DEFAULT_AUTO_REPEAT_INTERVAL_MS) elementJSONObject.put("autoRepeatIntervalMs", autoRepeatIntervalMs);
             if (usesActionBar()) elementJSONObject.put("actionBarSlot", actionBarSlot);
             if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
             if (showIconLabel) elementJSONObject.put("showIconLabel", true);
@@ -1588,6 +1829,13 @@ public class ControlElement {
                     inputControlsView.invalidate();
                     return true;
                 }
+                if (autoRepeatLocked) {
+                    // Tapping a locked button only unlocks it; it never sends an extra press.
+                    stopAutoRepeat();
+                    autoRepeatSwallowTouch = true;
+                    return true;
+                }
+                if (autoRepeatGestureAvailable()) beginLockGesture(x, y);
                 if (activateOnRelease) {
                     finishGamepadPulse();
                     releaseArmed = true;
@@ -1630,6 +1878,7 @@ public class ControlElement {
         }
 
         if (pointerId == currentPointerId && (type == Type.BUTTON || type == Type.SHOOTER_MODE)) {
+            trackAutoRepeatPointer(pointerId, x, y);
             cancelReleaseOutside(pointerId, x, y);
             return true;
         }
@@ -1844,6 +2093,33 @@ public class ControlElement {
                     inputControlsView.invalidate();
                     return true;
                 }
+                if (autoRepeatSwallowTouch) {
+                    autoRepeatSwallowTouch = false;
+                    currentPointerId = -1;
+                    inputControlsView.invalidate();
+                    return true;
+                }
+                boolean lockNow = lockBadgeShown && lockBadgeHot && autoRepeatGestureAvailable();
+                boolean releasedOutside = releaseArmed && lockBadgeShown && !lockNow && !containsPoint(lockLastX, lockLastY);
+                endLockGesture();
+                if (lockNow) {
+                    boolean neverFired = releaseArmed;
+                    clearReleasePreview();
+                    if (currentPointerActivatedButtonBindings) {
+                        handleBindingInputEvent(0, false);
+                        handleBindingInputEvent(1, false);
+                        inputControlsView.flushPendingGamepad();
+                    }
+                    currentPointerActivatedButtonBindings = false;
+                    touchTime = null;
+                    currentPointerId = -1;
+                    startAutoRepeat(neverFired);
+                    return true;
+                }
+                if (releasedOutside) {
+                    cancelTouch();
+                    return true;
+                }
                 if (releaseArmed) {
                     clearReleasePreview();
                     if (!usesToggleSwitch() || !selected) {
@@ -1907,6 +2183,7 @@ public class ControlElement {
     public void cancelForLayerChange() {
         boolean latched = type == Type.BUTTON && selected && (usesToggleSwitch() || isKeepButtonPressedAfterMinTime());
         boolean willReleaseOnCancel = currentPointerActivatedButtonBindings;
+        stopAutoRepeat();
         cancelTouch();
         if (latched) {
             selected = false;
@@ -1923,6 +2200,8 @@ public class ControlElement {
     public boolean cancelTouch() {
         finishGamepadPulse();
         clearReleasePreview();
+        endLockGesture();
+        autoRepeatSwallowTouch = false;
         if (type == Type.STICK) inputControlsView.movementStickReleased(currentPointerId);
         if (usesTouchpadSurface()) return notebook != null && notebook.cancel();
         if (currentPointerId == -1) return false;
