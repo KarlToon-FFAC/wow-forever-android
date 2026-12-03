@@ -140,4 +140,48 @@ class EnemyMarkerTest {
 
     private fun assertEquals(expected: Int, actual: Int, tolerance: Int) =
         assertTrue("$actual not within $tolerance of $expected", kotlin.math.abs(expected - actual) <= tolerance)
+
+    /**
+     * The in-game layout on a 1152x1152 portrait desktop: thin black-bordered Plater bars, the marker
+     * anchored BOTTOM with a 1-pixel inset, the badge to the left, health text in the bar, and the whole
+     * plate landing on half-pixel positions so every edge is blended with its neighbour.
+     */
+    @Test fun platerPlatesAtHalfPixelPositionsOnA1152Desktop() {
+        val w = 1152; val h = 1152; val pitch = 1152
+        val random = Random(11)
+        val base = IntArray(pitch * h) { (0xff shl 24) or ((50 + random.nextInt(40)) shl 16) or ((70 + random.nextInt(40)) shl 8) or (40 + random.nextInt(30)) }
+        fun box(x: Int, y: Int, bw: Int, bh: Int, rgb: Int) {
+            for (py in y until y + bh) for (px in x until x + bw) base[py * pitch + px] = rgb or (0xff shl 24)
+        }
+        val plates = mapOf(1 to (820 to 140), 2 to (90 to 210), 7 to (500 to 600), 12 to (300 to 900))
+        for ((k, at) in plates) {
+            val (left, top) = at
+            box(left - 1, top - 1, 122, 14, 0x000000)              // Plater border
+            box(left, top, 120, 12, 0xB41E1E)                       // 12 px health bar
+            box(left + 30, top + 2, 5, 7, 0xFFFFFF); box(left + 37, top + 2, 4, 7, 0xFFFFFF) // "85%" text
+            box(left - 26, top - 3, 18, 18, 0x000000); box(left - 22, top + 1, 9, 10, 0xFFFFFF) // badge
+            // BOTTOM to BOTTOM, 1 pixel up, horizontally centred: 22x7 marker.
+            EnemyMarker.draw(base, pitch, left + 60 - 11, top + 12 - 1 - 7, k)
+        }
+        // Half-pixel placement: every pixel is the mean of itself and its left and upper neighbours.
+        val blended = IntArray(base.size)
+        for (y in 0 until h) for (x in 0 until w) {
+            var r = 0; var g = 0; var b = 0
+            for ((dx, dy) in listOf(0 to 0, -1 to 0, 0 to -1, -1 to -1)) {
+                val c = base[(y + dy).coerceAtLeast(0) * pitch + (x + dx).coerceAtLeast(0)]
+                r += c ushr 16 and 255; g += c ushr 8 and 255; b += c and 255
+            }
+            blended[y * pitch + x] = (0xff shl 24) or (r / 4 shl 16) or (g / 4 shl 8) or (b / 4)
+        }
+        for ((name, pixels) in listOf("aligned" to base, "half-pixel" to blended)) {
+            val hits = EnemyMarker.scan(IntBuffer.wrap(pixels), w, h, pitch)
+            assertEquals(name, plates.keys, hits.keys)
+            for ((k, at) in plates) {
+                val hit = hits.getValue(k)
+                // The click point is on the bar, clear of its border.
+                assertTrue("$name #$k x", hit.x >= at.first + 2 && hit.x <= at.first + 118)
+                assertTrue("$name #$k y ${hit.y}", hit.y >= at.second + 1 && hit.y <= at.second + 12)
+            }
+        }
+    }
 }

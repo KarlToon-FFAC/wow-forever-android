@@ -61,6 +61,8 @@ local function frame(kind, name, parent, template)
     function f:SetIgnoreParentAlpha(v) f.ignoreAlpha=v end
     function f:SetFrameLevel(v) f.level=v end
     function f:GetFrameLevel() return f.level or 5 end
+    function f:SetFrameStrata(v) f.strata=v end
+    function f:GetFrameStrata() return f.strata or "MEDIUM" end
     function f:SetAlpha(v) f.alpha=v end
     function f:SetAttribute(k,v) f.attrs[k]=v end
     function f:SetPoint(p,rel,relP,x,y) f.x,f.y=x,y; f.anchor={p,rel,relP,x,y} end
@@ -313,7 +315,9 @@ if enemyMode then
         for kid in pairs(p.kids) do if kid.label and kid.shown then return kid end end
     end
     local function markerOn(p)
-        for kid in pairs(p.kids) do if kid.cells and kid.shown then return kid end end
+        for _, holder in ipairs({p, addonNs.findHealthBar(p)}) do
+            if holder.kids then for kid in pairs(holder.kids) do if kid.cells and kid.shown then return kid end end end
+        end
     end
     -- Independent copy of the marker code shared with EnemyMarker.kt.
     local function expectedMarker(k)
@@ -564,6 +568,7 @@ if enemyMode then
     event("NAME_PLATE_UNIT_ADDED", "nameplate7")
     local bb=badgeOn(bp); assert(bb and bb.label.text=="1", bb and bb.label.text)
     checkBadge(bb, blizzBar); checkMarker(markerOn(bp), 1, blizzBar)
+    assert(markerOn(bp).parent==blizzBar and bb.parent==bp, "marker lives on the bar, badge on the plate")
     assert(bb.level==44+20 and markerOn(bp).level==44+10 and bb.mouse==false)
     -- Plater creates plate.unitFrame.healthBar after NAME_PLATE_UNIT_ADDED: start on the plate,
     -- then follow the bar on the next scan tick.
@@ -572,11 +577,13 @@ if enemyMode then
     event("NAME_PLATE_UNIT_ADDED", "nameplate8")
     local pb=badgeOn(pp); assert(pb and pb.label.text=="2")
     checkBadge(pb, pp); checkMarker(markerOn(pp), 2, pp)
-    local platerBar=frame("Frame"); platerBar.level=60
+    local platerBar=frame("Frame"); platerBar.level=60; platerBar.strata="HIGH"
     pp.unitFrame={healthBar=platerBar}; pp.UnitFrame={healthBar=frame("Frame")}
     hooks.OnUpdate(nil,.26)
     assert(badgeOn(pp)==pb); checkBadge(pb, platerBar); checkMarker(markerOn(pp), 2, platerBar)
     assert(pb.level==80 and markerOn(pp).level==70)
+    -- Plater's bar sits in another strata than the plate: the marker follows the bar, never under it.
+    assert(markerOn(pp).parent==platerBar and markerOn(pp).strata=="HIGH" and pb.parent==pp)
     -- Removing the plate hides its marker with the badge.
     event("NAME_PLATE_UNIT_REMOVED", "nameplate8")
     assert(not badgeOn(pp) and not markerOn(pp))
