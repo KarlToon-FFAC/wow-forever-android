@@ -183,6 +183,9 @@ internal const val THREAT_TITLE = "敌方格显示仇恨信息"
 internal const val THREAT_HINT =
     "按你对该单位的仇恨状态给敌方格着色（不在仇恨表保持原背景），你正在攻击的目标天蓝色发光，并在徽标下方小字显示它正在攻击谁（我 / 队友名 / 宠物 / 其他单位名）"
 internal const val THREAT_RESET = "恢复默认配色"
+internal const val NAMEPLATE_PREVIEW_TITLE = "滑动时在姓名板标注"
+internal const val NAMEPLATE_PREVIEW_HINT =
+    "手指停在敌方格上时，在屏幕上该敌人姓名板的编号标记处叠加品红色脉动光环；松手、取消或移出敌方格即消失。敌人在屏幕外、被遮挡或姓名板未显示时不标注"
 /** Settings rows top to bottom: status 3 (most urgent) first. Index = UnitThreatSituation status. */
 internal val THREAT_STATE_LABELS = listOf(
     "未持有仇恨，仇恨较低（状态 0）",
@@ -264,6 +267,7 @@ private fun RadialMenuEditor(
     var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies) }
     var tapBinding by remember(menu) { mutableStateOf(menu.tapBindingCombo) }
     var threatDisplay by remember(menu) { mutableStateOf(menu.isThreatDisplay) }
+    var nameplatePreview by remember(menu) { mutableStateOf(menu.isNameplatePreview) }
     val threatColorDrafts = remember(menu) { mutableStateListOf<Int>().apply { addAll(menu.threatColors.toList()) } }
     var editingTapBinding by remember { mutableStateOf(false) }
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
@@ -306,6 +310,7 @@ private fun RadialMenuEditor(
             isNearbyParty = nearbyParty && !nearbyEnemies
             tapBindingCombo = tapBinding
             isThreatDisplay = threatDisplay
+            isNameplatePreview = nameplatePreview
             threatColorDrafts.forEachIndexed { status, color -> setThreatColor(status, color) }
         }
         for (index in 0 until slotCount) {
@@ -413,6 +418,12 @@ private fun RadialMenuEditor(
                         modifier = Modifier.padding(horizontal = 8.dp),
                     ) { Text(THREAT_RESET) }
                 }
+                com.alorma.compose.settings.ui.SettingsSwitch(
+                    colors = settingsTileColors(),
+                    title = { Text(NAMEPLATE_PREVIEW_TITLE) },
+                    subtitle = { Text(NAMEPLATE_PREVIEW_HINT) },
+                    state = nameplatePreview, onCheckedChange = { nameplatePreview = it },
+                )
             }
             SettingsMenuLink(
                 colors = settingsTileColors(),

@@ -93,14 +93,41 @@ object ActionBarSync {
      * (originX + px * sx, originY + py * sy), sx and sy being window size over pixmap size (normally 1).
      */
     internal fun locateMarkers(bytes: java.nio.IntBuffer, bufferWidth: Int, bufferHeight: Int, stride: Int,
-                               sx: Float, sy: Float, originX: Int, originY: Int): Map<Int, ScreenPoint> {
+                               sx: Float, sy: Float, originX: Int, originY: Int, region: ScanRegion? = null): Map<Int, ScreenPoint> {
         val swapped = WireGrid.locate(bytes, bufferWidth, bufferHeight, stride)?.isSwapped ?: false
-        val hits = runCatching { EnemyMarker.scan(bytes, bufferWidth, bufferHeight, stride, swapped) }.getOrDefault(emptyMap())
+        val hits = runCatching {
+            if (region == null) EnemyMarker.scan(bytes, bufferWidth, bufferHeight, stride, swapped)
+            else EnemyMarker.scan(bytes, bufferWidth, bufferHeight, stride, swapped,
+                kotlin.math.floor((region.left - originX) / sx).toInt(), kotlin.math.floor((region.top - originY) / sy).toInt(),
+                kotlin.math.ceil((region.right - originX) / sx).toInt(), kotlin.math.ceil((region.bottom - originY) / sy).toInt())
+        }.getOrDefault(emptyMap())
         return hits.mapValues { (_, hit) -> ScreenPoint(originX + (hit.x * sx).toInt(), originY + (hit.y * sy).toInt()) }
     }
 
     /** Test hook: the pending one-shot scan, removed as the present thread would. */
     internal fun takeMarkerScan(): MarkerScanCallback? = markerScan.getAndSet(null)
+
+    /** A rectangle in X root-window (pointer) coordinates, end exclusive. */
+    data class ScanRegion(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        fun contains(p: ScreenPoint) = p.x in left until right && p.y in top until bottom
+    }
+    /** Answer to a preview scan; [region] is null when the whole frame was searched. */
+    fun interface PreviewScanCallback { fun onMarkers(markers: Map<Int, ScreenPoint>, region: ScanRegion?) }
+    internal class PreviewScan(val callback: PreviewScanCallback, val region: ScanRegion?)
+    /**
+     * The nameplate preview's own one-shot scan, kept apart from [requestMarkerScan] so the click
+     * targeter's request is never replaced. When both wait on the same frame it is searched once, fully.
+     */
+    private val previewScan = java.util.concurrent.atomic.AtomicReference<PreviewScan?>()
+    @JvmStatic fun requestPreviewScan(callback: PreviewScanCallback, region: ScanRegion?) { previewScan.set(PreviewScan(callback, region)) }
+    @JvmStatic fun cancelPreviewScan(callback: PreviewScanCallback? = null) {
+        if (callback == null) previewScan.set(null) else previewScan.updateAndGet { if (it?.callback === callback) null else it }
+    }
+    /** Test hook: the pending preview scan, removed as the present thread would. */
+    internal fun takePreviewScan(): PreviewScan? = previewScan.getAndSet(null)
+    /** Duration of the last preview scan (ns) and whether it was regional, for diagnostics. */
+    @Volatile var lastPreviewScanNanos = 0L
+        private set
 
     @JvmStatic @JvmOverloads @Synchronized fun onPresent(pixmap: Drawable, width: Int, height: Int, screenWidth: Int, screenHeight: Int,
                                                           sharedMemory: Boolean, originX: Int = 0, originY: Int = 0) {
@@ -109,7 +136,10 @@ object ActionBarSync {
         val large = width >= screenWidth * .6 && height >= screenHeight * .6
         if (large) presents.incrementAndGet()
         val scan = if (large) markerScan.getAndSet(null) else null
-        if (scan != null) {
+        val preview = if (large) previewScan.getAndSet(null) else null
+        // A click scan needs the whole frame; a preview alone may look only near its last marker.
+        val region = if (scan == null) preview?.region else null
+        if (scan != null || preview != null) {
             var delivered = false
             synchronized(pixmap.renderLock) {
                 val native = pixmap.texture as? NativeTexture
@@ -122,12 +152,15 @@ object ActionBarSync {
                     // Present pixmaps match the window size; a differently sized buffer is scaled onto it.
                     val pw = pixmap.width.toInt().coerceAtLeast(1)
                     val ph = pixmap.height.toInt().coerceAtLeast(1)
-                    val found = locateMarkers(ints, w, h, stride, width.toFloat() / pw, height.toFloat() / ph, originX, originY)
+                    val started = System.nanoTime()
+                    val found = locateMarkers(ints, w, h, stride, width.toFloat() / pw, height.toFloat() / ph, originX, originY, region)
+                    if (preview != null) lastPreviewScanNanos = System.nanoTime() - started
                     delivered = true
-                    scan.onMarkers(found)
+                    scan?.onMarkers(found)
+                    preview?.callback?.onMarkers(found, region)
                 }
             }
-            if (!delivered) scan.onMarkers(emptyMap())
+            if (!delivered) { scan?.onMarkers(emptyMap()); preview?.callback?.onMarkers(emptyMap(), region) }
         }
         if (!enabled || (now < nextRead[path] && !EnemySync.fast) || width < screenWidth * .6 || height < screenHeight * .6) return
         val readIdentity = now >= nextIdentityRead

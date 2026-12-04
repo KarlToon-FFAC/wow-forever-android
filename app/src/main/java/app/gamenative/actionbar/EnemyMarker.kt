@@ -51,14 +51,21 @@ internal object EnemyMarker {
      * Finds every marker in one frame. Reads the mapped buffer in place (no copy) on every second row,
      * so a marker at least 2 pixels tall is always crossed. A number seen at two distant places is
      * ambiguous and left out, so the caller falls back to cycling instead of clicking a guess.
+     *
+     * [left], [top], [right] and [bottom] (buffer pixels, end exclusive) limit where a marker may start, so
+     * a tracker can look only around a marker's last place; a marker reaching past the edge still reads.
      */
-    fun scan(pixels: IntBuffer, width: Int, height: Int, stride: Int, swapped: Boolean = false): Map<Int, Hit> {
+    fun scan(pixels: IntBuffer, width: Int, height: Int, stride: Int, swapped: Boolean = false,
+             left: Int = 0, top: Int = 0, right: Int = width, bottom: Int = height): Map<Int, Hit> {
         val reader = Reader(pixels, width, height, stride, swapped)
         val found = HashMap<Int, MutableList<Hit>>()
-        var y = 0
-        while (y < height) {
-            var x = 1
-            while (x < width - 10) {
+        val x0 = left.coerceAtLeast(1)
+        val x1 = minOf(right, width - 10)
+        var y = top.coerceAtLeast(0)
+        val y1 = minOf(bottom, height)
+        while (y < y1) {
+            var x = x0
+            while (x < x1) {
                 if (!reader.white(x, y) || !(reader.dark(x - 1, y) || reader.dark(x - 2, y))) { x++; continue }
                 val hit = reader.read(x, y)
                 if (hit == null) { x++; continue }

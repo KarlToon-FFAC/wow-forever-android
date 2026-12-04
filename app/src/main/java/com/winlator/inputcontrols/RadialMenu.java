@@ -74,6 +74,13 @@ public class RadialMenu {
         if (status >= 0 && status < threatColors.length) threatColors[status] = color | 0xFF000000;
     }
     public int[] getThreatColors() { return threatColors.clone(); }
+    /**
+     * While the finger rests on an enemy cell, the phone draws a highlight over that unit's nameplate
+     * (found by its health-bar marker). On by default.
+     */
+    private boolean nameplatePreview = true;
+    public boolean isNameplatePreview() { return nameplatePreview; }
+    public void setNameplatePreview(boolean preview) { nameplatePreview = preview; }
     /** True when some cell of this menu targets an enemy number and shows threat on it. */
     public boolean usesThreat() {
         if (!threatDisplay) return false;
@@ -274,6 +281,7 @@ public class RadialMenu {
             if (nearbyParty) object.put("nearbyParty", true);
             if (!tapBindingCombo.isEmpty()) object.put("tapBinding", tapBindingCombo.toJsonValue());
             if (!threatDisplay) object.put("threatDisplay", false);
+            if (!nameplatePreview) object.put("nameplatePreview", false);
             if (!java.util.Arrays.equals(threatColors, DEFAULT_THREAT_COLORS)) {
                 JSONArray colors = new JSONArray();
                 for (int color : threatColors) colors.put(String.format(java.util.Locale.ROOT, "#%08X", color));
@@ -329,6 +337,7 @@ public class RadialMenu {
         }
         menu.setStyle(styleFromName(object.optString("style", "")));
         menu.setThreatDisplay(object.optBoolean("threatDisplay", true));
+        menu.setNameplatePreview(object.optBoolean("nameplatePreview", true));
         JSONArray colors = object.optJSONArray("threatColors");
         if (colors != null) {
             for (int i = 0; i < colors.length() && i < DEFAULT_THREAT_COLORS.length; i++) {

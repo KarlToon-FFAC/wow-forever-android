@@ -131,6 +131,17 @@ class RadialMenuCoordinator(
         }
     }
 
+    // Nameplate preview: while the finger rests on an enemy cell, the plate of that number is found by its
+    // health-bar marker (its own scan slot, never the click targeter's) and marked above the menu.
+    private val nameplateHighlight = NameplateHighlightView(context)
+    internal val previewTracker = app.gamenative.actionbar.NameplatePreviewTracker()
+    /** Maps an X screen point to [host] coordinates; null when the game view cannot be placed. Replaceable in tests. */
+    internal var screenToHost: (app.gamenative.actionbar.ActionBarSync.ScreenPoint) -> PointF? = { gameToHost(it) }
+    internal val highlightView: NameplateHighlightView get() = nameplateHighlight
+    private var previewGeneration = 0
+    private var previewCallback: app.gamenative.actionbar.ActionBarSync.PreviewScanCallback? = null
+    private val previewStep = Runnable { stepNameplatePreview() }
+
     private fun startEnemySeek(index: Int) {
         cancelEnemySeek()
         if (app.gamenative.actionbar.EnemyTargeting.mode(context) == app.gamenative.actionbar.EnemyTargetingMode.CLICK) {
@@ -177,6 +188,14 @@ class RadialMenuCoordinator(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        // Above the menu, so a plate under the wheel or grid is still marked; it never takes touches.
+        host.addView(
+            nameplateHighlight,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
     }
 
     fun detach() {
@@ -192,6 +211,7 @@ class RadialMenuCoordinator(
         if (overlayView.parent === host) {
             host.removeView(overlayView)
         }
+        if (nameplateHighlight.parent === host) host.removeView(nameplateHighlight)
     }
 
     fun bindInputControlsView(view: InputControlsView?) {
@@ -497,6 +517,7 @@ class RadialMenuCoordinator(
         val slot = overlayView.slots.getOrNull(overlayView.selectedIndex())
         val fireDefaultTap = commit && slot == null && !browsedSelection && !menu.tapBindingCombo.isEmpty
         selectSlot(-1)
+        stopNameplatePreview(forget = true)
         overlayView.hide()
         inputControlsView?.setRadialMenuOpen(false)
         openMenu = null
@@ -547,9 +568,84 @@ class RadialMenuCoordinator(
         previewHandler.removeCallbacks(previewSelectedSlot)
         overlayView.slots.getOrNull(previous)?.let { inputControlsView?.hideActionPreview(it) }
         overlayView.setSelectedIndex(index)
+        updateNameplatePreview()
         // A faint detent each time the finger or stick lands on another sector or cell, not when it leaves them all.
         if (index >= 0) inputControlsView?.performSelectionHaptic()
         if (index >= 0) previewHandler.postDelayed(previewSelectedSlot, ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
+    /** Starts, moves or stops the nameplate highlight for the selected cell. */
+    private fun updateNameplatePreview() {
+        val menu = openMenu
+        val number = overlayView.slots.getOrNull(overlayView.selectedIndex())?.takeIf { it.isEnabled }?.enemyIndex ?: 0
+        if (menu == null || !menu.isNameplatePreview || number <= 0) {
+            // Positions stay known while the menu is open, so stepping back onto an enemy is marked at once.
+            stopNameplatePreview(forget = menu == null)
+            return
+        }
+        if (previewTracker.index == number && previewCallback != null) return
+        stopNameplatePreview(forget = false)
+        previewTracker.select(number)
+        drawNameplatePreview()
+        stepNameplatePreview()
+    }
+
+    /** Asks for the next scan (about 30 per second at most) and redraws; a highlight not seen lately fades out. */
+    private fun stepNameplatePreview() {
+        previewHandler.removeCallbacks(previewStep)
+        if (openMenu == null || !previewTracker.active) return
+        val generation = previewGeneration
+        val callback = app.gamenative.actionbar.ActionBarSync.PreviewScanCallback { markers, region ->
+            // Answered on the present thread; applied on the main thread unless the selection moved on.
+            previewHandler.post { if (generation == previewGeneration) onNameplateMarkers(markers, region) }
+        }
+        previewCallback = callback
+        app.gamenative.actionbar.ActionBarSync.requestPreviewScan(callback, previewTracker.nextRegion(android.os.SystemClock.uptimeMillis()))
+        drawNameplatePreview()
+        previewHandler.postDelayed(previewStep, app.gamenative.actionbar.NameplatePreviewTracker.SCAN_INTERVAL_MS)
+    }
+
+    private fun onNameplateMarkers(markers: Map<Int, app.gamenative.actionbar.ActionBarSync.ScreenPoint>,
+                                   region: app.gamenative.actionbar.ActionBarSync.ScanRegion?) {
+        if (openMenu == null || !previewTracker.active) return
+        previewTracker.onMarkers(markers, region, android.os.SystemClock.uptimeMillis())
+        drawNameplatePreview()
+    }
+
+    private fun drawNameplatePreview() {
+        val at = previewTracker.highlight(android.os.SystemClock.uptimeMillis())?.let { screenToHost(it) }
+        nameplateHighlight.show(at, previewTracker.index)
+    }
+
+    /** Stops scanning and hides the highlight; [forget] also drops every known plate position (menu closed). */
+    private fun stopNameplatePreview(forget: Boolean) {
+        previewGeneration++
+        previewHandler.removeCallbacks(previewStep)
+        previewCallback?.let { app.gamenative.actionbar.ActionBarSync.cancelPreviewScan(it) }
+        previewCallback = null
+        if (forget) previewTracker.clear() else previewTracker.select(0)
+        nameplateHighlight.hide()
+    }
+
+    /** Where X screen point [p] is drawn, in [host] coordinates (renderer scaling, view offset and portrait zoom). */
+    private fun gameToHost(p: app.gamenative.actionbar.ActionBarSync.ScreenPoint): PointF? {
+        val renderer = xServer.renderer ?: return null
+        val view = renderer.rendererView as? View ?: return null
+        if (!view.isShown || view.width <= 0 || view.height <= 0) return null
+        val screen = xServer.screenInfo ?: return null
+        val vulkan = renderer as? com.winlator.renderer.VulkanRenderer
+        // The cursor-following pan shifts the picture with the pointer; no fixed mapping exists then.
+        if (vulkan?.isScreenOffsetYRelativeToCursor == true) return null
+        val surfaceW = vulkan?.surfaceWidth?.takeIf { it > 0 } ?: view.width
+        val surfaceH = vulkan?.surfaceHeight?.takeIf { it > 0 } ?: view.height
+        val mapping = SurfaceMapping.of(vulkan?.outputScalingMode ?: com.winlator.renderer.VulkanRenderer.SCALE_FIT,
+            renderer.isFullscreen, surfaceW, surfaceH, screen.width.toInt(), screen.height.toInt()) ?: return null
+        val localX = mapping.mapX(p.x.toFloat()) * view.width / surfaceW
+        val localY = mapping.mapY(p.y.toFloat()) * view.height / surfaceH
+        mapToAncestor(view, host, localX, localY)?.let { return it }
+        val a = IntArray(2); val b = IntArray(2)
+        view.getLocationOnScreen(a); host.getLocationOnScreen(b)
+        return PointF(a[0] - b[0] + localX, a[1] - b[1] + localY)
     }
 
     private fun pointFromView(sourceView: View, x: Float, y: Float): PointF {

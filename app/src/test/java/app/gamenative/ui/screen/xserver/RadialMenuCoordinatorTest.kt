@@ -424,11 +424,11 @@ class RadialMenuCoordinatorTest {
         menu.onRadialMenuTouchMove(3, 1f, 1f)
         menu.onRadialMenuTouchEnd(3, true)
         menu.onRadialMenuButtonStateChanged(true)
-        assertEquals(View.VISIBLE, host.getChildAt(0).visibility)
+        assertEquals(View.VISIBLE, overlayIn(host).visibility)
         menu.onRadialMenuVectorChanged(1f, 0f)
         menu.onRadialMenuInputCancelled()
         menu.onRadialMenuButtonStateChanged(false)
-        assertEquals(View.GONE, host.getChildAt(0).visibility)
+        assertEquals(View.GONE, overlayIn(host).visibility)
         verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
     }
 
@@ -443,7 +443,7 @@ class RadialMenuCoordinatorTest {
         val downX = host.width - 54f * density // The right icon of the clamped wheel.
         val y = host.height / 2f
         val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-        val overlay = host.getChildAt(0) as RadialMenuOverlayView
+        val overlay = overlayIn(host)
         fun open() = assertTrue(menu.onRadialMenuTouchStart(3, downX, y, RadialMenu.DEFAULT_ID))
         fun move(x: Float) = menu.onRadialMenuTouchMove(3, x, y)
 
@@ -476,7 +476,7 @@ class RadialMenuCoordinatorTest {
         val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f * density, true)
         fun start() {
             assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid"))
-            assertEquals(View.VISIBLE, host.getChildAt(0).visibility)
+            assertEquals(View.VISIBLE, overlayIn(host).visibility)
         }
         fun moveTo(i: Int) {
             menu.onRadialMenuTouchMove(3, cx + grid.left(i) + grid.cellWidth / 2f,
@@ -510,7 +510,7 @@ class RadialMenuCoordinatorTest {
             val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f * density, true)
             for (target in listOf(0, count - 1, 5)) {
                 assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, id))
-                val overlay = host.getChildAt(0) as RadialMenuOverlayView
+                val overlay = overlayIn(host)
                 assertEquals(count, overlay.slots.size)
                 menu.onRadialMenuTouchMove(3, cx + grid.left(target) + grid.cellWidth / 2f, cy + grid.top(target) + grid.cellHeight / 2f)
                 assertEquals(target, overlay.selectedIndex())
@@ -530,7 +530,7 @@ class RadialMenuCoordinatorTest {
     fun eightCellsOrFewerKeepTheWheelHitTesting() {
         val density = context.resources.displayMetrics.density
         assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8"))
-        val overlay = host.getChildAt(0) as RadialMenuOverlayView
+        val overlay = overlayIn(host)
         assertEquals(8, overlay.slots.size)
         menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)   // straight up: sector 0
         assertEquals(0, overlay.selectedIndex())
@@ -560,11 +560,11 @@ class RadialMenuCoordinatorTest {
         val farRight = 700f + 150f * density
         // One-slot wheel: sliding well past the drawn rim still highlights and fires the sector.
         assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
-        assertEquals(View.VISIBLE, host.getChildAt(0).visibility)
+        assertEquals(View.VISIBLE, overlayIn(host).visibility)
         menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
-        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        assertEquals(0, overlayIn(host).selectedIndex())
         menu.onRadialMenuTouchMove(3, 700f, farUp)
-        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        assertEquals(0, overlayIn(host).selectedIndex())
         menu.onRadialMenuTouchEnd(3, true)
         verify(controls).handleInputEvent(Binding.KEY_1, true, 0f)
         menu.onRadialMenuInputCancelled()
@@ -573,7 +573,7 @@ class RadialMenuCoordinatorTest {
         // Eight-slot wheel: a far-right release past the rim fires the right-hand sector, not the top.
         assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8"))
         menu.onRadialMenuTouchMove(3, farRight, 500f)
-        assertEquals(2, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        assertEquals(2, overlayIn(host).selectedIndex())
         menu.onRadialMenuTouchEnd(3, true)
         verify(controls).handleInputEvent(Binding.KEY_C, true, 0f)
         verify(controls, never()).handleInputEvent(Binding.KEY_A, true, 0f)
@@ -583,9 +583,9 @@ class RadialMenuCoordinatorTest {
         // Sliding back into the centre dead zone clears the highlight and does not fire.
         assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
         menu.onRadialMenuTouchMove(3, 700f, farUp)
-        assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        assertEquals(0, overlayIn(host).selectedIndex())
         menu.onRadialMenuTouchMove(3, 700f, 500f)
-        assertEquals(-1, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+        assertEquals(-1, overlayIn(host).selectedIndex())
         menu.onRadialMenuTouchEnd(3, true)
         verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
         menu.onRadialMenuInputCancelled()
@@ -756,7 +756,7 @@ class RadialMenuCoordinatorTest {
         withTapBinding(RadialMenu.DEFAULT_ID) {
             assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
             menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
-            assertEquals(0, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+            assertEquals(0, overlayIn(host).selectedIndex())
             menu.onRadialMenuTouchEnd(3, true)
             verify(controls).handleInputEvent(Binding.KEY_1, true, 0f)
             verify(controls, never()).handleInputEvent(Binding.KEY_TAB, true, 0f)
@@ -769,7 +769,7 @@ class RadialMenuCoordinatorTest {
         withTapBinding(RadialMenu.DEFAULT_ID) {
             assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
             menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
-            val overlay = host.getChildAt(0) as RadialMenuOverlayView
+            val overlay = overlayIn(host)
             assertEquals(0, overlay.selectedIndex())
             menu.onRadialMenuTouchMove(3, 700f, 500f)
             assertEquals(-1, overlay.selectedIndex())
@@ -803,7 +803,7 @@ class RadialMenuCoordinatorTest {
         withTapBinding(RadialMenu.DEFAULT_ID) {
             assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
             menu.onRadialMenuTouchMove(3, 700f + slop / 2f, 500f)
-            assertEquals(-1, (host.getChildAt(0) as RadialMenuOverlayView).selectedIndex())
+            assertEquals(-1, overlayIn(host).selectedIndex())
             menu.onRadialMenuTouchEnd(3, true)
             verify(controls).handleInputEvent(Binding.KEY_TAB, true, 0f)
             verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
@@ -832,3 +832,7 @@ class RadialMenuCoordinatorTest {
         }
     }
 }
+
+/** The menu overlay among the coordinator's views (the nameplate highlight sits beside it). */
+private fun overlayIn(host: android.view.ViewGroup): RadialMenuOverlayView =
+    (0 until host.childCount).map { host.getChildAt(it) }.filterIsInstance<RadialMenuOverlayView>().single()
