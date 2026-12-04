@@ -755,11 +755,12 @@ local function mount(k, unit)
         -- Numbers sit left of the bar, so overlapping plates still show them in a column.
         b:ClearAllPoints(); b:SetPoint("RIGHT", bar, "LEFT", -4, 0)
         if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
-        -- Pixel-exact marker at the badge centre so Android can place an invisible tap target
-        -- on the number itself (encode 13+k, distinct from the bar marker).
+        -- Color-code just under the 34-unit disc so the number stays readable (encode 13+k,
+        -- distinct from the bar marker). Android adds BADGE_MARK_TO_NUMBER_Y to the scanned
+        -- centre to recover the glyph. Offsets are badge-frame units (Y up in WoW).
         local bm = marker(k, badgeMarks, 13 + k)
         if not pcall(bm.SetParent, bm, b) then pcall(bm.SetParent, bm, plate) end
-        bm:ClearAllPoints(); bm:SetPoint("CENTER", b, "CENTER", 0, 0)
+        bm:ClearAllPoints(); bm:SetPoint("CENTER", b, "CENTER", 0, -22)
         if bm.SetIgnoreParentScale then bm:SetIgnoreParentScale(true) end
         if bm.SetIgnoreParentAlpha then bm:SetIgnoreParentAlpha(true) end
         markerScale(bm)

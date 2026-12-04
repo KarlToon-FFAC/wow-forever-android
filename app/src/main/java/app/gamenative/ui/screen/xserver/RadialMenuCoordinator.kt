@@ -678,19 +678,23 @@ class RadialMenuCoordinator(
         nameplateHits.hitsEnabled = !edit && !menuOpen
         val now = android.os.SystemClock.uptimeMillis()
         val living = app.gamenative.actionbar.EnemySync.nearby(now)
-        if (living.isEmpty() && !numberTracker.hasTargets) {
-            nameplateHits.targets = emptyList()
-            previewHandler.postDelayed(hitStep, app.gamenative.actionbar.NameplateNumberTracker.SCAN_INTERVAL_MS)
-            return
-        }
         val generation = hitGeneration
         val callback = app.gamenative.actionbar.ActionBarSync.PreviewScanCallback { markers, region ->
             previewHandler.post { if (generation == hitGeneration) onNameplateHitMarkers(markers, region) }
         }
         hitCallback = callback
-        app.gamenative.actionbar.ActionBarSync.requestHitScan(callback, numberTracker.nextRegion(now))
+        // Always search: plates can show numbers before the enemy wire is decoded. An empty
+        // nearby() list used to skip the scan, so taps on visible numbers did nothing.
+        val discovery = living.isEmpty() && !numberTracker.hasTargets
+        app.gamenative.actionbar.ActionBarSync.requestHitScan(
+            callback,
+            if (discovery) null else numberTracker.nextRegion(now),
+        )
         drawNameplateHits()
-        previewHandler.postDelayed(hitStep, app.gamenative.actionbar.NameplateNumberTracker.SCAN_INTERVAL_MS)
+        previewHandler.postDelayed(
+            hitStep,
+            app.gamenative.actionbar.NameplateNumberTracker.scanInterval(living.isNotEmpty(), numberTracker.hasTargets),
+        )
     }
 
     private fun onNameplateHitMarkers(markers: Map<Int, app.gamenative.actionbar.ActionBarSync.ScreenPoint>,

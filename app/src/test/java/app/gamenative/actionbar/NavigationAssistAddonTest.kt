@@ -57,7 +57,7 @@ class NavigationAssistAddonTest {
     @Test fun tocLoadsOnWowForeverAndDoesNotBundleAzerothGps() {
         val toc = String(asset("WFP_NavigationAssist.toc"))
         assertTrue(toc.contains("16001"))
-        assertTrue(toc.contains("0.2.0"))
+        assertTrue(toc.contains("0.2.1"))
         val listed = toc.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         assertEquals(listOf("Geometry.lua", "Navigation.lua"), listed)
         listed.forEach { assertTrue(it, it in NavigationAssistAddon.FILES) }
@@ -68,6 +68,8 @@ class NavigationAssistAddonTest {
         assertTrue(navigation.contains("state = \"ADVISORY\""))
         assertTrue(navigation.contains(NavigationAutoRun.CHORD))
         assertTrue(navigation.contains("ToggleAutoRun"))
+        assertTrue(navigation.contains("inHardwareToggle and type(ToggleAutoRun)"))
+        assertFalse(navigation.contains("if type(ToggleAutoRun) == \"function\" and pcall(ToggleAutoRun)"))
         assertFalse(navigation.contains("beginProbe"))
         assertFalse(navigation.contains("PROBE"))
         assertFalse(navigation.contains("SetBinding("))
@@ -76,6 +78,6 @@ class NavigationAssistAddonTest {
         val dir = NavigationAssistAddon.install(context, addons)
         val parsed = AddonManager.readToc(AddonManager.findToc(dir)!!)!!
         assertEquals("16001", parsed.interfaceVersion)
-        assertEquals("0.2.0", parsed.version)
+        assertEquals("0.2.1", parsed.version)
     }
 }
