@@ -4,6 +4,8 @@
 -- runs from a hardware event. WoW's sandbox has no io.open, so a request is painted as
 -- a short color strip just to the right of the action-bar pixel block (physical x=256).
 -- Kind 1 asks the launcher to inject the override chord; kind 2 asks it to tap Num Lock.
+-- Kind 3 asks the launcher to inject ALT-CTRL-SHIFT-F11 so FlipCameraYaw runs from a
+-- hardware click on WFP_NavAssistSteer (it must not run from OnUpdate).
 -- nav-request.txt is only a fallback if a client ever exposes io.
 local G = WFP_NavGeometry
 local period = 0.25
@@ -15,15 +17,18 @@ local lastX, lastY, lastProgress, previousFacing = nil, nil, nil, nil
 local coupling, pending = nil, nil
 local KEY = "ALT-CTRL-SHIFT-F12"
 local CLICK = "CLICK WFP_NavAssistToggle:LeftButton"
+local STEER_KEY = "ALT-CTRL-SHIFT-F11"
+local STEER_CLICK = "CLICK WFP_NavAssistSteer:LeftButton"
 local REQUEST = "Interface/AddOns/WFP_NavigationAssist/nav-request.txt"
-local KIND_CLICK, KIND_NUMLOCK = 1, 2
+local KIND_CLICK, KIND_NUMLOCK, KIND_STEER = 1, 2, 3
+local pendingSteer, lastSteerAt = nil, nil
 local navSeq = 0
 -- 4x2 physical-pixel cells, same 768/h scale as the action-bar wire, flush with its right edge
 -- (64*4 = 256) so Android can find them from that block's origin without a full-frame search.
 local NAV_CELL, NAV_OFFSET_X = 4, 64 * 4
 local navPalette = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
 local navSig = {{0,1,1},{1,0,0},{1,1,1},{1,0,1}} -- cyan, red, white, magenta
-local navKindRgb = {{0,0,0},{0,1,0},{0,0,1}}
+local navKindRgb = {{0,0,0},{0,1,0},{0,0,1},{1,1,0}} -- idle, click, numlock, steer
 local navStrip = CreateFrame("Frame", "WFP_NavAssistRequest", UIParent)
 navStrip:SetFrameStrata("TOOLTIP")
 navStrip:SetFrameLevel(255)
@@ -199,7 +204,7 @@ local function safeCollect()
 end
 
 local function clearMotion()
-    pending, coupling = nil, nil
+    pending, pendingSteer, coupling, lastSteerAt = nil, nil, nil, nil
     previousFacing, lastProgress, lastX, lastY, startedAt = nil, nil, nil, nil, nil
 end
 
@@ -273,9 +278,17 @@ local function steer(s, now)
     if math.abs(s.error) <= 5 then return end
     local cmd = (coupling or 1) * math.max(-15, math.min(15, s.error))
     pending = {before = s.facing, command = cmd, at = now}
-    if type(FlipCameraYaw) ~= "function" or not pcall(FlipCameraYaw, cmd) then
-        stopFollow("镜头 API 调用失败")
+    pendingSteer, lastSteerAt = cmd, now
+    -- FlipCameraYaw is protected: OnUpdate must only ask the launcher to click
+    -- WFP_NavAssistSteer, where the call is legal as a hardware event.
+    if not requestLauncher(KIND_STEER) then
+        stopFollow("镜头转向请求失败")
     end
+end
+
+local function ourSteerActive(now)
+    if pending then return true end
+    return lastSteerAt and (now - lastSteerAt) < 1
 end
 
 local function update()
@@ -294,7 +307,11 @@ local function update()
         if s then
             abort.mapChanged = lastMap ~= nil and (s.level ~= lastLevel or s.cont ~= lastContinent or s.map ~= lastMap)
             abort.modeChanged = lastMode ~= nil and s.mode ~= lastMode
+            -- Our own hardware camera yaw often looks like mouselook; ignore it
+            -- while a steer is in flight and for the first two seconds of a follow.
+            local sinceStart = startedAt and (now - startedAt) or 0
             abort.mouselook = type(IsMouselooking) == "function" and IsMouselooking()
+                and not ourSteerActive(now) and sinceStart >= 2
             abort.speedLow = s.speed < 1
             abort.turnTooLarge = math.abs(s.error) > 55
             -- Ignore facing changes until the first camera response is learned. Auto-run
@@ -366,11 +383,28 @@ toggle:SetScript("OnClick", function()
     inHardwareToggle = false
     if not ok then error(err) end
 end)
+local steerBtn = CreateFrame("Button", "WFP_NavAssistSteer", UIParent)
+steerBtn:SetSize(1, 1)
+steerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -8, 8)
+steerBtn:RegisterForClicks("AnyDown")
+steerBtn:SetScript("OnClick", function()
+    local cmd = pendingSteer
+    pendingSteer = nil
+    if type(cmd) ~= "number" or type(FlipCameraYaw) ~= "function" then return end
+    lastSteerAt = GetTime()
+    if not pcall(FlipCameraYaw, cmd) then
+        if state == "FOLLOW" then stopFollow("镜头 API 调用失败") end
+    end
+end)
+local function bindOne(key, click, name, owner)
+    if GetBindingAction and GetBindingAction(key, true) == click then return end
+    SetOverrideBindingClick(owner, false, key, name, "LeftButton")
+end
 local function bindKey()
     if InCombatLockdown and InCombatLockdown() then return end
     if type(SetOverrideBindingClick) ~= "function" then return end
-    if GetBindingAction and GetBindingAction(KEY, true) == CLICK then return end
-    SetOverrideBindingClick(toggle, false, KEY, "WFP_NavAssistToggle", "LeftButton")
+    bindOne(KEY, CLICK, "WFP_NavAssistToggle", toggle)
+    bindOne(STEER_KEY, STEER_CLICK, "WFP_NavAssistSteer", steerBtn)
 end
 
 hud:SetScript("OnUpdate", function(_, dt)

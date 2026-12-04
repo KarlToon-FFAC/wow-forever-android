@@ -23,6 +23,17 @@ assert(nav:find("SetScript(\"OnClick\", function()", 1, true))
 assert(nav:find("inHardwareToggle = true", 1, true))
 assert(nav:find("inHardwareToggle = false", 1, true))
 assert(nav:find("ALT-CTRL-SHIFT-F12", 1, true))
+assert(nav:find("ALT-CTRL-SHIFT-F11", 1, true))
+assert(nav:find("KIND_STEER", 1, true))
+assert(nav:find("WFP_NavAssistSteer", 1, true))
+assert(nav:find("requestLauncher(KIND_STEER)", 1, true))
+local steerBtn = nav:find('CreateFrame("Button", "WFP_NavAssistSteer"', 1, true)
+local yaw = nav:find("pcall(FlipCameraYaw, cmd)", 1, true)
+assert(steerBtn and yaw and yaw > steerBtn, "FlipCameraYaw may only run on WFP_NavAssistSteer OnClick")
+local steerFn = nav:find("local function steer(", 1, true)
+local updateFn = nav:find("local function update(", 1, true)
+assert(steerFn and updateFn and (not yaw or yaw < steerFn or yaw > updateFn),
+    "FlipCameraYaw must not be called from steer()/OnUpdate")
 
 local bars = read("app/src/main/assets/actionbar/ActionBars.lua")
 assert(bars:find('bm:SetPoint("CENTER", b, "CENTER", 0, -22)', 1, true),
