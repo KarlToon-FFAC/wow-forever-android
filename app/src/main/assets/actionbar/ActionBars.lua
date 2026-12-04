@@ -13,6 +13,9 @@ local enemyEnabled = showBadges or enemyConfig.target == true
 local enemyCount = enemyEnabled and 12 or 0
 local enemyUnits = enemyEnabled and 40 or 0
 local enemyDirs = type(enemyConfig.dirs)=="table" and enemyConfig.dirs or {}
+-- ns.enemy.threat = true (a radial menu shows threat on its enemy cells) relays, per number, the
+-- player's threat state, whether the player is attacking it and who it is attacking (see "Threat").
+local threatEnabled = enemyEnabled and enemyConfig.threat == true
 -- ns.party = true turns on the party roster: the player and party1..4 with name, class colour
 -- and the key token of the player's own TARGETSELF / TARGETPARTYMEMBERn binding (see "Party roster").
 local partyEnabled = ns.party == true
@@ -191,6 +194,13 @@ local partyStart = partyRow * cols
 -- widgets that accept the secret health values of combat. Android measures them in pixels.
 local partyBarRow = partyRow + math.ceil(PARTY_CELLS/cols)
 if partyEnabled then rows = partyBarRow + math.ceil(PARTY_ENTRIES/4) end
+-- The threat region sits below the party strips (whether or not the roster is on), so neither the
+-- party nor any older offset moves: three rows of holder-name trailer, three rows of threat strips
+-- (four 64x2 strips per row) and two rows of holder cells (six per number).
+-- Everything about threat lives in one table: the main chunk is close to Lua's 200-local limit.
+local TH = {row = partyBarRow + math.ceil(PARTY_ENTRIES/4)}
+TH.start, TH.stripRow, TH.holderRow = TH.row * cols, TH.row + 3, TH.row + 6
+if threatEnabled then rows = math.max(rows, TH.row + 8) end
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
 local function scale()
@@ -458,6 +468,7 @@ local enemyColors = {0xFFD60A, 0x22D3EE, 0xFB923C, 0x4ADE80, 0xF472B6, 0x3B82F6,
 local classCodes = {normal=0, elite=1, rare=2, rareelite=3, worldboss=4, trivial=5, minus=5}
 local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local badges, plates, enemies, markers, bars = {}, {}, {}, {}, {}
+local threatOf = {} -- Per number, see "Threat"; dropped with the number so a newcomer never inherits it.
 local numberOf, unitOf, freedAt = {}, {}, {}
 local REUSE_DELAY = .75
 -- A mob whose GUID is readable keeps its number for this long after its plate goes away (turning
@@ -563,7 +574,7 @@ local function release(u, reserve)
     local k = numberOf[u]
     if not k then return end
     unmount(k)
-    enemies[k], unitOf[k], numberOf[u] = nil, nil, nil
+    enemies[k], unitOf[k], numberOf[u], threatOf[k] = nil, nil, nil, nil
     local now = GetTime()
     freedAt[k] = now
     if reserve ~= false and guidOf[k] then reservedAt[k] = now else forget(k) end
@@ -859,6 +870,8 @@ end
 -- The first number's hover word also carries 4*input mode (see readInputMode): the count word has
 -- no room left once it holds the sequence.
 local targetSeq, targetUrgent = 0, false
+-- Version 5: each number's value word also carries its threat (see "Threat") above its low four
+-- bits: 16*threat code (0..6) + 128*attacked by the player + 256*holder code (0..13).
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
@@ -871,7 +884,7 @@ local function publishEnemies()
     if hoverTarget then flags=flags+2048 end
     -- Version 4: the count word also carries the target sequence above its low four bits, and the
     -- first number's hover word the input mode above its low two bits.
-    emit(0xE4A); emit(4); emit(flags); emit(enemyCount + 16*targetSeq)
+    emit(0xE4A); emit(5); emit(flags); emit(enemyCount + 16*targetSeq)
     for k=1,enemyCount do
         local state, u = enemies[k], unitOf[k]
         local bits = 0
@@ -881,7 +894,10 @@ local function publishEnemies()
         -- The third word was a key token before version 2; it now carries the hover state.
         local hover = u and hoverOf[k] or 0
         if k == 1 then hover = hover + 4*inputMode end
-        emit(k); emit(bits); emit(hover)
+        local value = k
+        local t = u and threatOf[k]
+        if t then value = k + 16*t.code + (t.attack and 128 or 0) + 256*t.holder end
+        emit(value); emit(bits); emit(hover)
     end
     put(pos,sum)
 end
@@ -1000,6 +1016,154 @@ local function publishParty()
     end
     put(pos,sum)
 end
+-- Threat. Per number: the player's threat state on it, whether the player is attacking it, and who
+-- it is attacking (its target, the holder of its aggro). Forever runs the modern client, where
+-- UnitThreatSituation / UnitIsUnit can come back as secret values in combat (and the combat log is
+-- forbidden to addons). A readable answer goes into the enemy trailer; a secret one is handed to a
+-- widget instead, like party health: a StatusBar per number takes the secret threat status, and one
+-- texture per (number, candidate) takes a secret UnitIsUnit through SetAlphaFromBoolean.
+-- Threat codes: 0 unknown, 1 not on the threat table, 2..5 status 0..3, 6 secret (read the strip).
+-- Holder codes: 0 unknown, 1 player, 2..5 party1..4, 6 the player's pet, 7 someone else (no name),
+-- 8..11 someone else named in the holder trailer, 12 nobody, 13 secret (read the holder cells).
+TH.UNKNOWN, TH.NONE, TH.SECRET = 0, 1, 6
+TH.H_UNKNOWN, TH.H_OTHER, TH.H_NAMED, TH.H_NOBODY, TH.H_SECRET = 0, 7, 8, 12, 13
+TH.MAGIC, TH.NAMES, TH.NAME_BYTES = 0xE7B, 4, 36
+TH.units = {"player", "party1", "party2", "party3", "party4", "pet"}
+-- A spell the player finished on the current target counts as attacking it this long (about two GCDs).
+TH.ATTACK_WINDOW = 3
+TH.autoAttack, TH.autoRepeat, TH.castAt, TH.castSeq = false, false, -100, -1
+TH.dirty, TH.due = true, 0
+TH.bars, TH.cells, TH.names = {}, {}, {}
+function TH.threatBar(k)
+    if TH.bars[k] then return TH.bars[k] end
+    local x, y = ((k-1)%4)*64, -(TH.stripRow + math.floor((k-1)/4))*2
+    local back = f:CreateTexture(nil, "OVERLAY")
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(64, 2); back:SetColorTexture(0, 0, 0, 1)
+    local bar = CreateFrame("StatusBar", nil, f)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+2, y); bar:SetSize(60, 2)
+    bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
+    bar:SetMinMaxValues(-1, 3); bar:SetValue(-1); bar:EnableMouse(false)
+    TH.bars[k] = bar
+    return bar
+end
+function TH.holderCell(k, j)
+    local key = (k-1)*6 + j
+    if TH.cells[key] then return TH.cells[key] end
+    local i = TH.holderRow*cols + key - 1
+    local x, y = (i%cols)*4, -math.floor(i/cols)*2
+    local back = f:CreateTexture(nil, "OVERLAY")
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(4, 2); back:SetColorTexture(0, 0, 0, 1)
+    local lit = f:CreateTexture(nil, "OVERLAY", nil, 1)
+    lit:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); lit:SetSize(4, 2); lit:SetColorTexture(1, 1, 1, 1)
+    lit:SetAlpha(0)
+    TH.cells[key] = lit
+    return lit
+end
+function TH.clearHolderCells(k)
+    for j=1,#TH.units do
+        local c = TH.cells[(k-1)*6 + j]
+        if c then c:SetAlpha(0) end
+    end
+end
+-- The threat code for a numbered unit; drives its strip only when the answer is secret.
+function TH.threatCode(k, unit)
+    if not UnitThreatSituation then return TH.UNKNOWN end
+    local ok, status = pcall(UnitThreatSituation, "player", unit)
+    if ok and public(status) then
+        if TH.bars[k] then TH.bars[k]:SetValue(-1) end
+        if status == nil then return TH.NONE end
+        if type(status) == "number" and status >= 0 and status <= 3 then return 2 + math.floor(status) end
+        return TH.UNKNOWN
+    end
+    local bar = TH.threatBar(k)
+    if ok and pcall(function() bar:SetMinMaxValues(-1, 3); bar:SetValue(status) end) then return TH.SECRET end
+    bar:SetMinMaxValues(-1, 3); bar:SetValue(-1)
+    return TH.UNKNOWN
+end
+-- Up to four other holders (an NPC, a stranger) are named in the holder trailer, deduplicated.
+function TH.namedHolder(name)
+    for i, known in ipairs(TH.names) do if known == name then return TH.H_NAMED + i - 1 end end
+    if #TH.names >= TH.NAMES then return TH.H_OTHER end
+    TH.names[#TH.names+1] = name
+    return TH.H_NAMED + #TH.names - 1
+end
+function TH.holderCode(k, unit)
+    local tu = unit.."target"
+    local exists = readable(UnitExists, tu)
+    if exists == false or exists == 0 then TH.clearHolderCells(k); return TH.H_NOBODY end
+    if not UnitIsUnit then return TH.H_UNKNOWN end
+    local answers, hidden = {}, false
+    for j, who in ipairs(TH.units) do
+        local ok, same = pcall(UnitIsUnit, tu, who)
+        if ok and public(same) then
+            if same == true then TH.clearHolderCells(k); return j end
+        elseif ok then answers[j], hidden = same, true end
+    end
+    if hidden then
+        local drawn = true
+        for j=1,#TH.units do
+            local c = TH.holderCell(k, j)
+            if answers[j] ~= nil then
+                if not (c.SetAlphaFromBoolean and pcall(c.SetAlphaFromBoolean, c, answers[j], 1, 0)) then drawn = false; c:SetAlpha(0) end
+            else c:SetAlpha(0) end
+        end
+        if drawn then return TH.H_SECRET end
+        TH.clearHolderCells(k)
+        return TH.H_UNKNOWN
+    end
+    TH.clearHolderCells(k)
+    if exists ~= true then return TH.H_UNKNOWN end
+    local ok, name = pcall(unitDisplayName, tu)
+    if ok and type(name) == "string" and name ~= "" then return TH.namedHolder(utf8Clip(name, TH.NAME_BYTES)) end
+    return TH.H_OTHER
+end
+-- "The player is attacking it": it is the current target and the player is auto-attacking, auto
+-- shooting, casting or channelling, or finished a spell on this same target within TH.ATTACK_WINDOW.
+function TH.attackingTarget(now)
+    if TH.autoAttack or TH.autoRepeat then return true end
+    if readable(IsCurrentSpell, 6603) == true then return true end
+    if UnitCastingInfo and readable(UnitCastingInfo, "player") ~= nil then return true end
+    if UnitChannelInfo and readable(UnitChannelInfo, "player") ~= nil then return true end
+    return TH.castSeq == targetSeq and now - TH.castAt < TH.ATTACK_WINDOW
+end
+function TH.updateThreats(now)
+    TH.names = {}
+    local attacking = TH.attackingTarget(now)
+    for k=1,enemyCount do
+        local u = unitOf[k]
+        if u then
+            local unit = "nameplate"..u
+            local t = threatOf[k] or {}
+            local ok, code = pcall(TH.threatCode, k, unit)
+            t.code = ok and code or TH.UNKNOWN
+            local hok, holder = pcall(TH.holderCode, k, unit)
+            t.holder = hok and holder or TH.H_UNKNOWN
+            t.attack = attacking and enemies[k] ~= nil and enemies[k].target == true
+            threatOf[k] = t
+        else
+            threatOf[k] = nil
+            if TH.bars[k] then TH.bars[k]:SetValue(-1) end
+            TH.clearHolderCells(k)
+        end
+    end
+end
+-- Holder trailer: magic, version, name count, reserved, then four entries of length + a fixed
+-- 36-byte zero-padded UTF-8 name, then a checksum over the header, lengths and used bytes.
+function TH.publishThreat()
+    local pos, sum = TH.start, 0
+    local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
+    emit(TH.MAGIC); emit(1); emit(#TH.names); emit(0)
+    for i=1,TH.NAMES do
+        local name = TH.names[i] or ""
+        emit(#name)
+        for b=1,TH.NAME_BYTES do
+            local v = name:byte(b) or 0
+            put(pos,v); pos=pos+1
+            if b <= #name then sum=(sum*31+v)%4093 end
+        end
+    end
+    put(pos,sum)
+end
 -- Cooldown-bar header: magic, the action frame's beat, slot count, one mode word
 -- per slot in action-frame order, checksum. The strips themselves follow below it.
 local function publishBars(beat)
@@ -1048,13 +1212,32 @@ local function publish()
     put(pos,sum); put(pos+1,0x0FF)
     barsDirty=false
     if #slots>0 then publishBars(beat) end
+    if threatEnabled then TH.publishThreat() end
     if enemyCount>0 then publishEnemies() end
     if partyEnabled then
         if now >= partyDue then partyDue = now + .25; pcall(updateParty) end
         publishParty()
     end
 end
+TH.events = {UNIT_THREAT_LIST_UPDATE=true, UNIT_THREAT_SITUATION_UPDATE=true, UNIT_TARGET=true,
+    PLAYER_ENTER_COMBAT=true, PLAYER_LEAVE_COMBAT=true, START_AUTOREPEAT_SPELL=true, STOP_AUTOREPEAT_SPELL=true,
+    UNIT_SPELLCAST_SUCCEEDED=true, UNIT_SPELLCAST_START=true, UNIT_SPELLCAST_STOP=true,
+    UNIT_SPELLCAST_CHANNEL_START=true, UNIT_SPELLCAST_CHANNEL_STOP=true}
 f:SetScript("OnEvent", function(_, event, unit)
+    -- Threat changes refresh the threat fields only (at most every 0.1 s); nothing else is rescanned.
+    if TH.events[event] then
+        if event=="PLAYER_ENTER_COMBAT" then TH.autoAttack=true
+        elseif event=="PLAYER_LEAVE_COMBAT" then TH.autoAttack=false
+        elseif event=="START_AUTOREPEAT_SPELL" then TH.autoRepeat=true
+        elseif event=="STOP_AUTOREPEAT_SPELL" then TH.autoRepeat=false
+        elseif event=="UNIT_SPELLCAST_SUCCEEDED" then
+            if public(unit) and unit=="player" and readable(UnitExists, "target") and readable(UnitCanAttack, "player", "target") == true then
+                TH.castAt, TH.castSeq = GetTime(), targetSeq
+            end
+        end
+        TH.dirty=true
+        return
+    end
     if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED" then
         local u=nameplateIndex(unit)
         if u and event=="NAME_PLATE_UNIT_REMOVED" then release(u, true) elseif u then pcall(updateUnit,u) end
@@ -1066,7 +1249,7 @@ f:SetScript("OnEvent", function(_, event, unit)
     end
     -- A changed target is published on the very next frame (no 33 ms throttle): Tab seeking waits on it.
     if event=="PLAYER_TARGET_CHANGED" then targetSeq, targetUrgent = (targetSeq+1)%256, true end
-    if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty=true,true; return end
+    if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty,TH.dirty=true,true,true; return end
     if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then partyDue,dirty=0,true; return end
     -- Health changes refresh the roster at once. Unit events are registered for the party only; a
     -- client without RegisterUnitEvent delivers every unit, so the token is filtered here.
@@ -1097,6 +1280,14 @@ end
 if enemyCount > 0 then
     for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_TARGET_CHANGED","PLAYER_REGEN_DISABLED","ZONE_CHANGED_NEW_AREA"}) do pcall(f.RegisterEvent,f,event) end
 end
+if threatEnabled then
+    for _,event in ipairs({"UNIT_THREAT_LIST_UPDATE","UNIT_THREAT_SITUATION_UPDATE","UNIT_TARGET","PLAYER_ENTER_COMBAT",
+            "PLAYER_LEAVE_COMBAT","START_AUTOREPEAT_SPELL","STOP_AUTOREPEAT_SPELL"}) do pcall(f.RegisterEvent,f,event) end
+    for _,event in ipairs({"UNIT_SPELLCAST_SUCCEEDED","UNIT_SPELLCAST_START","UNIT_SPELLCAST_STOP",
+            "UNIT_SPELLCAST_CHANNEL_START","UNIT_SPELLCAST_CHANNEL_STOP"}) do
+        if f.RegisterUnitEvent then pcall(f.RegisterUnitEvent,f,event,"player") else pcall(f.RegisterEvent,f,event) end
+    end
+end
 f:SetScript("OnUpdate",function(_,dt)
     elapsed=elapsed+dt
     -- Low-frequency fallback for recycled plates and deaths without events.
@@ -1107,6 +1298,17 @@ f:SetScript("OnUpdate",function(_,dt)
             for u=1,enemyUnits do pcall(updateUnit,u) end
             pcall(updateTargetMarker)
             dirty=true
+            TH.dirty=true
+        end
+        -- Threat follows the scan and its own events, never more than every 0.1 s, so it cannot slow
+        -- the per-frame Tab and hover publishing below.
+        if threatEnabled and TH.dirty then
+            local now = GetTime()
+            if now >= TH.due then
+                TH.dirty, TH.due = false, now + .1
+                pcall(TH.updateThreats, now)
+                dirty=true
+            end
         end
     end
     if #slots==0 and enemyCount==0 and not partyEnabled and elapsed<.75 then return end

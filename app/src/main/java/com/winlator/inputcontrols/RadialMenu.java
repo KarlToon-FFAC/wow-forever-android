@@ -53,6 +53,42 @@ public class RadialMenu {
     public boolean isNearbyParty() { return nearbyParty; }
     public void setNearbyParty(boolean nearby) { nearbyParty = nearby; }
     /**
+     * Default threat background per UnitThreatSituation status 0..3: green (low threat, not tanking),
+     * yellow (high threat, not tanking), orange (tanking insecurely), red (tanking securely). Units not
+     * on the player's threat table keep the menu's own background.
+     */
+    public static final int[] DEFAULT_THREAT_COLORS = {0xFF22C55E, 0xFFFACC15, 0xFFF97316, 0xFFEF4444};
+    /**
+     * Enemy cells show the player's threat as their background, glow while the player attacks the unit
+     * and name who the unit is attacking. On by default.
+     */
+    private boolean threatDisplay = true;
+    private final int[] threatColors = DEFAULT_THREAT_COLORS.clone();
+    public boolean isThreatDisplay() { return threatDisplay; }
+    public void setThreatDisplay(boolean show) { threatDisplay = show; }
+    /** Opaque ARGB background for threat status 0..3. */
+    public int getThreatColor(int status) {
+        return status >= 0 && status < threatColors.length ? threatColors[status] : DEFAULT_THREAT_COLORS[0];
+    }
+    public void setThreatColor(int status, int color) {
+        if (status >= 0 && status < threatColors.length) threatColors[status] = color | 0xFF000000;
+    }
+    public int[] getThreatColors() { return threatColors.clone(); }
+    /**
+     * While the finger rests on an enemy cell, the phone draws a highlight over that unit's nameplate
+     * (found by its health-bar marker). On by default.
+     */
+    private boolean nameplatePreview = true;
+    public boolean isNameplatePreview() { return nameplatePreview; }
+    public void setNameplatePreview(boolean preview) { nameplatePreview = preview; }
+    /** True when some cell of this menu targets an enemy number and shows threat on it. */
+    public boolean usesThreat() {
+        if (!threatDisplay) return false;
+        if (nearbyEnemies) return true;
+        for (Slot slot : slots) if (slot.getEnemyIndex() > 0) return true;
+        return false;
+    }
+    /**
      * Fired on a light tap of the menu button (finger never left the center / never highlighted
      * a sector). Empty means a tap does nothing, matching older menus.
      */
@@ -244,6 +280,13 @@ public class RadialMenu {
             if (nearbyEnemies) object.put("nearbyEnemies", true);
             if (nearbyParty) object.put("nearbyParty", true);
             if (!tapBindingCombo.isEmpty()) object.put("tapBinding", tapBindingCombo.toJsonValue());
+            if (!threatDisplay) object.put("threatDisplay", false);
+            if (!nameplatePreview) object.put("nameplatePreview", false);
+            if (!java.util.Arrays.equals(threatColors, DEFAULT_THREAT_COLORS)) {
+                JSONArray colors = new JSONArray();
+                for (int color : threatColors) colors.put(String.format(java.util.Locale.ROOT, "#%08X", color));
+                object.put("threatColors", colors);
+            }
 
             JSONArray slotsJson = new JSONArray();
             for (Slot slot : slots) slotsJson.put(slot.toJSONObject());
@@ -265,6 +308,21 @@ public class RadialMenu {
         return Style.WHEEL;
     }
 
+    /** "#RRGGBB" / "#AARRGGBB" or a number; null for anything else. */
+    static Integer parseColor(Object value) {
+        if (value instanceof Number) return ((Number) value).intValue();
+        if (!(value instanceof String)) return null;
+        String text = ((String) value).trim();
+        if (text.startsWith("#")) text = text.substring(1);
+        if (text.length() != 6 && text.length() != 8) return null;
+        try {
+            long parsed = Long.parseLong(text, 16);
+            return (int) (text.length() == 6 ? parsed | 0xFF000000L : parsed);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public static RadialMenu fromJSONObject(JSONObject object) {
         RadialMenu menu = new RadialMenu();
         if (object == null) return menu;
@@ -278,6 +336,15 @@ public class RadialMenu {
             menu.setTapBindingCombo(BindingCombo.fromJsonValue(object.opt("tapBinding")));
         }
         menu.setStyle(styleFromName(object.optString("style", "")));
+        menu.setThreatDisplay(object.optBoolean("threatDisplay", true));
+        menu.setNameplatePreview(object.optBoolean("nameplatePreview", true));
+        JSONArray colors = object.optJSONArray("threatColors");
+        if (colors != null) {
+            for (int i = 0; i < colors.length() && i < DEFAULT_THREAT_COLORS.length; i++) {
+                Integer color = parseColor(colors.opt(i));
+                if (color != null) menu.setThreatColor(i, color);
+            }
+        }
         menu.setName(object.optString("name", "Radial Menu"));
         JSONArray slotsJson = object.optJSONArray("slots");
         if (slotsJson != null) {

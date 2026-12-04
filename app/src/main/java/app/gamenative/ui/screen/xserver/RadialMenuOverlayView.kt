@@ -13,10 +13,13 @@ import app.gamenative.R
 import app.gamenative.actionbar.EnemyBadge
 import app.gamenative.actionbar.EnemyPalette
 import app.gamenative.actionbar.EnemySync
+import app.gamenative.actionbar.EnemyThreatLook
 import app.gamenative.actionbar.PartyLook
 import app.gamenative.actionbar.PartySync
 import app.gamenative.input.WowButtonIcons
 import com.winlator.inputcontrols.RadialMenu
+import android.os.SystemClock
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -124,7 +127,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         val currentMenu = menu ?: return
         if (visibility != VISIBLE || slots.isEmpty()) return
         // Enemy presence and the current target change while the menu is held open.
-        if (slots.any { it.enemyIndex > 0 || it.partyIndex > 0 }) postInvalidateDelayed(120)
+        // A glowing (attacked) enemy pulses, so threat menus redraw a little faster.
+        if (slots.any { it.enemyIndex > 0 || it.partyIndex > 0 })
+            postInvalidateDelayed(if (currentMenu.isThreatDisplay && slots.any { it.enemyIndex > 0 }) 60 else 120)
         gridLayout?.let { drawGrid(canvas, it); return }
         if (currentMenu.style == RadialMenu.Style.GRID) return
 
@@ -147,9 +152,11 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         for (index in slots.indices) {
             val active = index == selectedIndex
             val startAngle = -90f - (sweep / 2f) + index * sweep
-            drawSlice(canvas, startAngle, sweep, active, partyLook(slots[index], active))
+            val threat = threatLook(slots[index], active)
+            drawSlice(canvas, startAngle, sweep, active, partyLook(slots[index], active), threat)
+            if (threat?.glow == true) drawThreatGlow(canvas, slicePath)
             if (slots[index].enemyIndex > 0) drawEnemyRim(canvas, slots[index].enemyIndex, startAngle, sweep)
-            drawSlotLabel(canvas, slots[index], index, sweep, clampedCenterX, clampedCenterY, active)
+            drawSlotLabel(canvas, slots[index], index, sweep, clampedCenterX, clampedCenterY, active, threat)
         }
 
         fillPaint.color = Color.argb(244, 21, 26, 34)
@@ -174,6 +181,63 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         return PartyLook.of(member.classId, member.healthPercent, member.dead, member.offline, active)
     }
 
+    /**
+     * Threat look of an enemy cell (state background, attacked glow, holder caption), or null when the
+     * menu does not show threat or the enemy is absent, so the cell keeps its usual look.
+     */
+    private fun threatLook(slot: RadialMenu.Slot, active: Boolean): EnemyThreatLook? {
+        if (slot.enemyIndex <= 0) return null
+        val current = menu ?: return null
+        if (!current.isThreatDisplay) return null
+        return EnemyThreatLook.of(true, current.threatColors, EnemySync.slot(slot.enemyIndex), active) { PartySync.view(it).label }
+    }
+
+    /**
+     * Pulsing sky-blue glow inside [path] (plus a solid edge) for a unit the player is attacking, in
+     * the spirit of the hold-lock gold glow on buttons but in a colour no threat state uses.
+     */
+    private fun drawThreatGlow(canvas: Canvas, path: Path) {
+        val phase = (SystemClock.uptimeMillis() % 1200L) / 1200f
+        val pulse = .62f + .38f * abs(sin(phase * Math.PI.toFloat()))
+        val glow = EnemyThreatLook.GLOW
+        canvas.save()
+        canvas.clipPath(path)
+        val widths = floatArrayOf(16f, 11f, 7f, 3.5f)
+        val alphas = intArrayOf(40, 70, 115, 210)
+        for (i in widths.indices) {
+            strokePaint.color = Color.argb((alphas[i] * pulse).toInt(), Color.red(glow), Color.green(glow), Color.blue(glow))
+            strokePaint.strokeWidth = widths[i] * density
+            canvas.drawPath(path, strokePaint)
+        }
+        canvas.restore()
+        strokePaint.color = Color.argb((255 * pulse).toInt(), Color.red(glow), Color.green(glow), Color.blue(glow))
+        strokePaint.strokeWidth = 2f * density
+        canvas.drawPath(path, strokePaint)
+    }
+
+    /** Small caption (who the enemy is attacking) with a black outline, legible on any threat colour. */
+    private fun drawCaption(canvas: Canvas, text: String, x: Float, baseline: Float, maxWidth: Float, size: Float) {
+        val oldSize = textPaint.textSize
+        val oldBold = textPaint.isFakeBoldText
+        val oldColor = textPaint.color
+        textPaint.textSize = size
+        textPaint.isFakeBoldText = false
+        val fitted = fitLabel(text, maxWidth.coerceAtLeast(1f))
+        if (fitted.isNotEmpty()) {
+            textPaint.style = Paint.Style.STROKE
+            textPaint.strokeWidth = 2.4f * density
+            textPaint.strokeJoin = Paint.Join.ROUND
+            textPaint.color = Color.BLACK
+            canvas.drawText(fitted, x, baseline, textPaint)
+            textPaint.style = Paint.Style.FILL
+            textPaint.color = Color.WHITE
+            canvas.drawText(fitted, x, baseline, textPaint)
+        }
+        textPaint.textSize = oldSize
+        textPaint.isFakeBoldText = oldBold
+        textPaint.color = oldColor
+    }
+
     /** A party cell shows the teammate's name (or 自己 / 队友N while unknown); a typed label still wins. */
     private fun labelOf(slot: RadialMenu.Slot): String =
         if (slot.partyIndex > 0 && slot.label.isEmpty()) PartySync.view(slot.partyIndex).label else slot.displayLabel
@@ -196,9 +260,10 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.color = fillColor
     }
 
-    private fun drawSlice(canvas: Canvas, startAngle: Float, sweep: Float, active: Boolean, look: PartyLook? = null) {
+    private fun drawSlice(canvas: Canvas, startAngle: Float, sweep: Float, active: Boolean, look: PartyLook? = null,
+                          threat: EnemyThreatLook? = null) {
         if (sweep >= 359.9f) {
-            drawFullRing(canvas, active, look)
+            drawFullRing(canvas, active, look, threat)
             return
         }
 
@@ -208,15 +273,15 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         slicePath.arcTo(innerArcBounds, startAngle + sweep, -sweep)
         slicePath.close()
 
-        drawSlicePath(canvas, active, look)
+        drawSlicePath(canvas, active, look, threat)
     }
 
-    private fun drawFullRing(canvas: Canvas, active: Boolean, look: PartyLook? = null) {
+    private fun drawFullRing(canvas: Canvas, active: Boolean, look: PartyLook? = null, threat: EnemyThreatLook? = null) {
         slicePath.rewind()
         slicePath.fillType = Path.FillType.EVEN_ODD
         slicePath.addOval(arcBounds, Path.Direction.CW)
         slicePath.addOval(innerArcBounds, Path.Direction.CW)
-        drawSlicePath(canvas, active, look)
+        drawSlicePath(canvas, active, look, threat)
     }
 
     /**
@@ -245,7 +310,17 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         canvas.drawCircle(centerX, centerY, (edgeRadius - width / 2f).coerceAtLeast(0f), strokePaint)
     }
 
-    private fun drawSlicePath(canvas: Canvas, active: Boolean, look: PartyLook? = null) {
+    private fun drawSlicePath(canvas: Canvas, active: Boolean, look: PartyLook? = null, threat: EnemyThreatLook? = null) {
+        val threatFill = threat?.background
+        if (look == null && threat != null && threatFill != null) {
+            // The player's threat state colours the whole sector; the stroke keeps the selection readable.
+            fillPaint.color = threatFill
+            canvas.drawPath(slicePath, fillPaint)
+            strokePaint.color = threat.stroke
+            strokePaint.strokeWidth = (if (active) 2.4f else 1.2f) * density
+            canvas.drawPath(slicePath, strokePaint)
+            return
+        }
         if (look != null) {
             drawHealthRing(canvas, look)
             strokePaint.color = look.stroke
@@ -293,16 +368,28 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         centerX: Float,
         centerY: Float,
         active: Boolean,
+        threat: EnemyThreatLook? = null,
     ) {
         val angleRad = Math.toRadians((-90.0 + index * sweep).toDouble())
         val textX = centerX + cos(angleRad).toFloat() * textRadiusPx
         val textY = centerY + sin(angleRad).toFloat() * textRadiusPx
         val look = partyLook(slot, active)
-        textPaint.color = if (look == null && active && Color.luminance(secondaryColor) > 0.45f) Color.BLACK else Color.WHITE
+        textPaint.color = if (look == null && threat?.background == null && active && Color.luminance(secondaryColor) > 0.45f) Color.BLACK else Color.WHITE
         textPaint.textSize = textSizePx
         textPaint.isFakeBoldText = active || look != null
         val maxLabelWidth = wheelLabelMaxWidth(slots.size, radiusPx, textRadiusPx, 8f * density)
         val iconSize = min(36f * density, maxLabelWidth)
+        val caption = threat?.holder
+        if (caption != null) {
+            // Badge nudged up, the holder's name in small type below it, both inside the label width.
+            val captionSize = textSizePx * .8f
+            val side = min(iconSize, 30f * density)
+            val iconY = textY - captionSize * .6f
+            if (drawIconAndLabel(canvas, index, textX, iconY, side, maxLabelWidth)) {
+                drawCaption(canvas, caption, textX, iconY + side / 2f + captionSize * 1.05f, maxLabelWidth, captionSize)
+                return
+            }
+        }
         if (drawIconAndLabel(canvas, index, textX, textY, iconSize, maxLabelWidth)) return
         val label = fitLabel(labelOf(slot).take(if (look != null) 24 else 14), maxLabelWidth)
         drawLabelText(canvas, label, textX, centeredTextBaseline(textY, textPaint), look)
@@ -361,7 +448,15 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 else -> Color.argb(120, 26, 32, 42)
             }
             val look = partyLook(slot, active)
-            if (look != null) {
+            val threat = threatLook(slot, active)
+            val threatFill = threat?.background
+            if (look == null && threat != null && threatFill != null) {
+                fillPaint.color = threatFill
+                canvas.drawRoundRect(cellBounds, corner, corner, fillPaint)
+                strokePaint.color = threat.stroke
+                strokePaint.strokeWidth = (if (active) 2.4f else 1.1f) * density
+                canvas.drawRoundRect(cellBounds, corner, corner, strokePaint)
+            } else if (look != null) {
                 // Class colour from the bottom of the tile up to the teammate's health share.
                 fillPaint.color = look.empty
                 canvas.drawRoundRect(cellBounds, corner, corner, fillPaint)
@@ -389,6 +484,11 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 strokePaint.strokeWidth = (if (active) 2.4f else 1.1f) * density
                 canvas.drawRoundRect(cellBounds, corner, corner, strokePaint)
             }
+            if (threat?.glow == true) {
+                slicePath.rewind()
+                slicePath.addRoundRect(cellBounds, corner, corner, Path.Direction.CW)
+                drawThreatGlow(canvas, slicePath)
+            }
             if (slot.enemyIndex > 0) {
                 fillPaint.color = enemyColor(slot.enemyIndex)
                 val band = min(4f * density, grid.cellHeight * .1f)
@@ -399,6 +499,17 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             textPaint.textSize = min(textSizePx, grid.cellHeight * 0.27f)
             textPaint.isFakeBoldText = active || look != null
             val iconSize = min(36f * density, min(grid.cellWidth, grid.cellHeight) * .75f)
+            val caption = threat?.holder
+            if (caption != null) {
+                val captionSize = min(textSizePx * .8f, grid.cellHeight * .2f)
+                val side = min(iconSize, (grid.cellHeight - captionSize * 2.4f).coerceAtLeast(grid.cellHeight * .35f))
+                val iconY = cellBounds.centerY() - captionSize * .6f
+                if (drawIconAndLabel(canvas, index, cellBounds.centerX(), iconY, side, grid.cellWidth * .9f)) {
+                    drawCaption(canvas, caption, cellBounds.centerX(), iconY + side / 2f + captionSize * 1.05f,
+                        grid.cellWidth - 6f * density, captionSize)
+                    continue
+                }
+            }
             if (drawIconAndLabel(canvas, index, cellBounds.centerX(), cellBounds.centerY(), iconSize, grid.cellWidth * .9f)) continue
             val label = if (slot.isEnabled || slot.label.isNotEmpty()) labelOf(slot) else "—"
             drawLabelText(
