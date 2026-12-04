@@ -154,7 +154,11 @@ public class InputControlsView extends View {
     /** Called with a DOWN that missed every control, so overlays under this view (nameplate numbers) can take it. */
     public interface UnhandledTouchListener { boolean onUnhandledTouch(android.view.MotionEvent event); }
     private UnhandledTouchListener unhandledTouchListener;
-    public void setUnhandledTouchListener(UnhandledTouchListener listener) { unhandledTouchListener = listener; }
+    private int unhandledPointerId = -1;
+    public void setUnhandledTouchListener(UnhandledTouchListener listener) {
+        unhandledTouchListener = listener;
+        unhandledPointerId = -1;
+    }
 
     public void setStickHapticsEnabled(boolean value) { stickHaptics.setEnabled(value); }
     public void movementStickMoved(int pointer, float x, float y) { stickHaptics.move(pointer, x, y); }
@@ -2164,6 +2168,20 @@ public class InputControlsView extends View {
             int actionIndex = event.getActionIndex();
             int pointerId = event.getPointerId(actionIndex);
             int actionMasked = event.getActionMasked();
+            // A nameplate-number DOWN is accepted by the unhandled listener, but MOVE/UP must
+            // be forwarded too: otherwise the hit view consumes the tap and never fires onSelect.
+            if (unhandledPointerId >= 0 && unhandledTouchListener != null &&
+                    (actionMasked == MotionEvent.ACTION_MOVE || actionMasked == MotionEvent.ACTION_UP ||
+                            actionMasked == MotionEvent.ACTION_POINTER_UP || actionMasked == MotionEvent.ACTION_CANCEL)) {
+                boolean ours = actionMasked == MotionEvent.ACTION_MOVE || actionMasked == MotionEvent.ACTION_CANCEL
+                        || pointerId == unhandledPointerId;
+                if (ours) {
+                    unhandledTouchListener.onUnhandledTouch(event);
+                    if (actionMasked != MotionEvent.ACTION_MOVE) unhandledPointerId = -1;
+                    if (pendingTouchGamepadUpdate) commitGamepadState();
+                    return true;
+                }
+            }
             boolean handled = false;
             boolean consumedDown = false;
             boolean touchscreenMode = touchpadView.isTouchscreenMode();
@@ -2364,7 +2382,11 @@ public class InputControlsView extends View {
             if (!editMode &&
                     (actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN) &&
                     !consumedDown) {
-                if (unhandledTouchListener != null && unhandledTouchListener.onUnhandledTouch(event)) return true;
+                if (unhandledTouchListener != null && unhandledTouchListener.onUnhandledTouch(event)) {
+                    unhandledPointerId = pointerId;
+                    return true;
+                }
+                unhandledPointerId = -1;
                 if (separateGameSurface) return false;
             }
         }
