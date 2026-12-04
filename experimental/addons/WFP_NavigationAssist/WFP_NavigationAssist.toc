@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: 竖屏 GPS 导航实验
+## Notes: AzerothGPS 路线提示及需显式启用的镜头转向实验
+## Version: 0.1.0
+## OptionalDeps: AzerothGPS
+Geometry.lua
+Navigation.lua
