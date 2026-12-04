@@ -134,13 +134,20 @@ class RadialMenuCoordinator(
     // Nameplate preview: while the finger rests on an enemy cell, the plate of that number is found by its
     // health-bar marker (its own scan slot, never the click targeter's) and marked above the menu.
     private val nameplateHighlight = NameplateHighlightView(context)
+    private val nameplateHits = NameplateNumberHitView(context)
     internal val previewTracker = app.gamenative.actionbar.NameplatePreviewTracker()
+    internal val numberTracker = app.gamenative.actionbar.NameplateNumberTracker()
+    internal val hitView: NameplateNumberHitView get() = nameplateHits
     /** Maps an X screen point to [host] coordinates; null when the game view cannot be placed. Replaceable in tests. */
     internal var screenToHost: (app.gamenative.actionbar.ActionBarSync.ScreenPoint) -> PointF? = { gameToHost(it) }
     internal val highlightView: NameplateHighlightView get() = nameplateHighlight
     private var previewGeneration = 0
     private var previewCallback: app.gamenative.actionbar.ActionBarSync.PreviewScanCallback? = null
     private val previewStep = Runnable { stepNameplatePreview() }
+    private var hitGeneration = 0
+    private var hitCallback: app.gamenative.actionbar.ActionBarSync.PreviewScanCallback? = null
+    private val hitStep = Runnable { stepNameplateHits() }
+    private var hitsStarted = false
 
     private fun startEnemySeek(index: Int) {
         cancelEnemySeek()
@@ -181,6 +188,16 @@ class RadialMenuCoordinator(
 
     init {
         app.gamenative.actionbar.TargetNameplateClick.handler = targetPlateHandler
+        nameplateHits.onSelect = { startEnemySeek(it) }
+        // Behind the menu and the highlight, and (when present) under the on-screen buttons.
+        host.addView(
+            nameplateHits,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        startNameplateHits()
         host.addView(
             overlayView,
             FrameLayout.LayoutParams(
@@ -203,8 +220,10 @@ class RadialMenuCoordinator(
             app.gamenative.actionbar.TargetNameplateClick.handler = null
         }
         cancelEnemySeek()
+        stopNameplateHits()
         onRadialMenuInputCancelled()
         inputControlsView?.setRadialMenuListener(null)
+        inputControlsView?.setUnhandledTouchListener(null)
         touchpadView?.setOpenRadialMenuCallback(null)
         settingsDialog?.dismiss()
         settingsDialog = null
@@ -212,14 +231,19 @@ class RadialMenuCoordinator(
             host.removeView(overlayView)
         }
         if (nameplateHighlight.parent === host) host.removeView(nameplateHighlight)
+        if (nameplateHits.parent === host) host.removeView(nameplateHits)
     }
 
     fun bindInputControlsView(view: InputControlsView?) {
         onRadialMenuInputCancelled()
         inputControlsView?.setRadialMenuListener(null)
+        inputControlsView?.setUnhandledTouchListener(null)
         inputControlsView = view
         view?.let { overlayView.setControlsStyle(it.primaryColor, it.secondaryColor) }
         view?.setRadialMenuListener(this)
+        view?.setUnhandledTouchListener { event ->
+            nameplateHits.hitsEnabled && nameplateHits.onTouchEvent(event)
+        }
     }
 
     fun bindTouchpadView(view: TouchpadView?) {
@@ -625,6 +649,62 @@ class RadialMenuCoordinator(
         previewCallback = null
         if (forget) previewTracker.clear() else previewTracker.select(0)
         nameplateHighlight.hide()
+    }
+
+    private fun startNameplateHits() {
+        if (hitsStarted) return
+        hitsStarted = true
+        stepNameplateHits()
+    }
+
+    private fun stopNameplateHits() {
+        hitsStarted = false
+        hitGeneration++
+        previewHandler.removeCallbacks(hitStep)
+        hitCallback?.let { app.gamenative.actionbar.ActionBarSync.cancelHitScan(it) }
+        hitCallback = null
+        numberTracker.clear()
+        nameplateHits.targets = emptyList()
+        nameplateHits.hitsEnabled = false
+        nameplateHits.onSelect = null
+    }
+
+    /** Scans visible plates (about 30 per second at most) and refreshes invisible number targets. */
+    private fun stepNameplateHits() {
+        previewHandler.removeCallbacks(hitStep)
+        if (!hitsStarted) return
+        val edit = inputControlsView?.isEditMode == true
+        val menuOpen = openMenu != null
+        nameplateHits.hitsEnabled = !edit && !menuOpen
+        val now = android.os.SystemClock.uptimeMillis()
+        val living = app.gamenative.actionbar.EnemySync.nearby(now)
+        if (living.isEmpty() && !numberTracker.hasTargets) {
+            nameplateHits.targets = emptyList()
+            previewHandler.postDelayed(hitStep, app.gamenative.actionbar.NameplateNumberTracker.SCAN_INTERVAL_MS)
+            return
+        }
+        val generation = hitGeneration
+        val callback = app.gamenative.actionbar.ActionBarSync.PreviewScanCallback { markers, region ->
+            previewHandler.post { if (generation == hitGeneration) onNameplateHitMarkers(markers, region) }
+        }
+        hitCallback = callback
+        app.gamenative.actionbar.ActionBarSync.requestHitScan(callback, numberTracker.nextRegion(now))
+        drawNameplateHits()
+        previewHandler.postDelayed(hitStep, app.gamenative.actionbar.NameplateNumberTracker.SCAN_INTERVAL_MS)
+    }
+
+    private fun onNameplateHitMarkers(markers: Map<Int, app.gamenative.actionbar.ActionBarSync.ScreenPoint>,
+                                      region: app.gamenative.actionbar.ActionBarSync.ScanRegion?) {
+        if (!hitsStarted) return
+        numberTracker.onMarkers(markers, region, android.os.SystemClock.uptimeMillis())
+        drawNameplateHits()
+    }
+
+    private fun drawNameplateHits() {
+        val now = android.os.SystemClock.uptimeMillis()
+        nameplateHits.targets = numberTracker.targets(now).mapNotNull { (number, point) ->
+            screenToHost(point)?.let { NameplateNumberHitView.Target(number, it.x, it.y) }
+        }
     }
 
     /** Where X screen point [p] is drawn, in [host] coordinates (renderer scaling, view offset and portrait zoom). */

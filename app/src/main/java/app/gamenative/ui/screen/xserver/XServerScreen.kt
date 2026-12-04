@@ -2539,7 +2539,17 @@ fun XServerScreen(
                     setBackgroundColor(if (splitHud) Color.TRANSPARENT else Color.BLACK)
                 }
                 split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, PORTRAIT_CONTROLS_PERCENT.toFloat()))
-                controlsContainer.addView(icView)
+                // Overlay the whole phone so buttons can sit on the game (upper half). Saved Y stays
+                // relative to this dock so existing portrait layouts do not jump.
+                icView.setLayoutOriginFraction(PORTRAIT_GAME_PERCENT / 100f)
+                val overlayIndex = (0 until mainRoot.childCount).firstOrNull { child ->
+                    val v = mainRoot.getChildAt(child)
+                    v is RadialMenuOverlayView || v is NameplateHighlightView
+                } ?: mainRoot.childCount
+                mainRoot.addView(icView, overlayIndex, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ))
                 val density = context.resources.displayMetrics.density
                 val floatingControls = (gameHost as PortraitZoomHost).attachFloatingControls(controlsContainer)
                 if (splitHud) {

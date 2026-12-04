@@ -1719,7 +1719,7 @@ public class ControlElement {
             }
             if (!parentCanvasId.isEmpty()) elementJSONObject.put("parentCanvas", parentCanvasId);
             elementJSONObject.put("x", parentCanvasId.isEmpty() ? (float)x / inputControlsView.getMaxWidth() : canvasX);
-            elementJSONObject.put("y", parentCanvasId.isEmpty() ? (float)y / inputControlsView.getMaxHeight() : canvasY);
+            elementJSONObject.put("y", parentCanvasId.isEmpty() ? inputControlsView.toLayoutY(y) : canvasY);
             elementJSONObject.put("toggleSwitch", toggleSwitch);
             elementJSONObject.put("text", text);
             elementJSONObject.put("iconId", iconId);

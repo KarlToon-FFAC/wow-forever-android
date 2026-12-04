@@ -147,7 +147,14 @@ public class InputControlsView extends View {
     private boolean showTouchscreenControls = true;
     private boolean separateGameSurface;
     private boolean splitHudMode;
+    /** Portrait: fraction of the view height above the traditional control dock (the game pane). */
+    private float layoutOriginFraction;
     public void setSplitHudMode(boolean enabled) { splitHudMode = enabled; }
+
+    /** Called with a DOWN that missed every control, so overlays under this view (nameplate numbers) can take it. */
+    public interface UnhandledTouchListener { boolean onUnhandledTouch(android.view.MotionEvent event); }
+    private UnhandledTouchListener unhandledTouchListener;
+    public void setUnhandledTouchListener(UnhandledTouchListener listener) { unhandledTouchListener = listener; }
 
     public void setStickHapticsEnabled(boolean value) { stickHaptics.setEnabled(value); }
     public void movementStickMoved(int pointer, float x, float y) { stickHaptics.move(pointer, x, y); }
@@ -764,7 +771,9 @@ public class InputControlsView extends View {
         element.setParentCanvasId(layoutMenus.currentId());
         android.graphics.Rect content = layoutMenus.editingBounds();
         element.setX((int)Mathf.roundTo(content.centerX(), snappingSize));
-        element.setY((int)Mathf.roundTo(content.centerY(), snappingSize));
+        int spawnY = layoutMenus.current() == null && getLayoutOriginY() > 0
+                ? getLayoutOriginY() + getLayoutHeight() / 2 : content.centerY();
+        element.setY((int)Mathf.roundTo(spawnY, snappingSize));
         if (layoutMenus.current() != null) layoutMenus.placeNewControl(element);
         profile.addElement(element);
         profile.save();
@@ -1184,6 +1193,42 @@ public class InputControlsView extends View {
 
     public int getMaxHeight() {
         return (int)Mathf.roundTo(getHeight(), snappingSize);
+    }
+
+    /**
+     * In portrait the on-screen controls overlay the whole screen, but saved Y values stay relative
+     * to the lower dock so existing layouts do not jump. 0 in landscape (the full view is the dock).
+     */
+    public void setLayoutOriginFraction(float fraction) {
+        float value = Math.max(0f, Math.min(1f, fraction));
+        if (layoutOriginFraction == value) return;
+        layoutOriginFraction = value;
+        if (profile != null && profile.isElementsLoaded()) {
+            stopAllAutoRepeats();
+            cancelTouchRouting();
+            profile.loadElements(this);
+        }
+    }
+
+    public float getLayoutOriginFraction() {
+        return layoutOriginFraction;
+    }
+
+    public int getLayoutOriginY() {
+        return (int)Mathf.roundTo(getHeight() * layoutOriginFraction, snappingSize);
+    }
+
+    public int getLayoutHeight() {
+        return Math.max(getSnappingSize(), getMaxHeight() - getLayoutOriginY());
+    }
+
+    public int fromLayoutY(double y) {
+        return getLayoutOriginY() + (int)(y * getLayoutHeight());
+    }
+
+    public float toLayoutY(int y) {
+        int height = getLayoutHeight();
+        return height == 0 ? 0f : (float)(y - getLayoutOriginY()) / height;
     }
 
     private void createMouseMoveTimer() {
@@ -2114,6 +2159,7 @@ public class InputControlsView extends View {
             int pointerId = event.getPointerId(actionIndex);
             int actionMasked = event.getActionMasked();
             boolean handled = false;
+            boolean consumedDown = false;
             boolean touchscreenMode = touchpadView.isTouchscreenMode();
             if (touchscreenMode && lookThroughPointerState.isActive()) {
                 cancelTouchRouting();
@@ -2138,12 +2184,13 @@ public class InputControlsView extends View {
                     float x = event.getX(actionIndex);
                     float y = event.getY(actionIndex);
 
-                    if (showTouchscreenControls && layoutMenus.down(pointerId, x, y)) break;
-                    if (showTouchscreenControls && captureMenuOrMode(pointerId, x, y, profile.canvasElements(""))) break;
+                    if (showTouchscreenControls && layoutMenus.down(pointerId, x, y)) { consumedDown = true; break; }
+                    if (showTouchscreenControls && captureMenuOrMode(pointerId, x, y, profile.canvasElements(""))) { consumedDown = true; break; }
 
                     // Shooter mode intercept (use containerShooterMode so toggle button is always reachable)
                     if ((shooterModeActive || containerShooterMode)
                             && handleShooterTouchDown(pointerId, x, y, !touchscreenMode, event.getEventTime())) {
+                        consumedDown = true;
                         break;
                     }
 
@@ -2156,6 +2203,7 @@ public class InputControlsView extends View {
                         if (element.handleTouchDown(pointerId, x, y)) {
                             controlPressHaptic(element);
                             handled = true;
+                            consumedDown = true;
                             if (event.getToolType(actionIndex) == MotionEvent.TOOL_TYPE_FINGER
                                     && element.getType() == ControlElement.Type.BUTTON
                                     && !touchscreenMode
@@ -2307,6 +2355,12 @@ public class InputControlsView extends View {
             }
 
             if (pendingTouchGamepadUpdate) commitGamepadState();
+            if (!editMode &&
+                    (actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_POINTER_DOWN) &&
+                    !consumedDown) {
+                if (unhandledTouchListener != null && unhandledTouchListener.onUnhandledTouch(event)) return true;
+                if (separateGameSurface) return false;
+            }
         }
         return true;
     }
