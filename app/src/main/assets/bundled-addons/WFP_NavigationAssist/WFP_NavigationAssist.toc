@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: 竖屏 GPS 导航
+## Notes: 显示已选 AzerothGPS 步行路线，并用热键开始或停止自动奔跑
+## Version: 0.2.0
+## OptionalDeps: AzerothGPS
+Geometry.lua
+Navigation.lua

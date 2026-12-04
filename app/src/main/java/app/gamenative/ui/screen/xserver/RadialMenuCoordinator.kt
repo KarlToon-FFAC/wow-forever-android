@@ -764,6 +764,9 @@ class RadialMenuCoordinator(
     private fun applyBinding(binding: Binding, isActionDown: Boolean, offset: Float = 0f) {
         if (binding == Binding.NONE || binding == Binding.OPEN_RADIAL_MENU) return
         if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return
+        if (app.gamenative.actionbar.NavigationAssist.handle(binding, isActionDown) {
+                inputControlsView?.xServer?.let { app.gamenative.actionbar.NavigationAssist.tap(it) }
+            }) return
         if (binding == Binding.OPEN_NAVIGATION_MENU) {
             if (isActionDown) openQuickMenu()
             return

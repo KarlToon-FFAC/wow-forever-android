@@ -777,6 +777,9 @@ class PhysicalControllerHandler(
     ) {
         if (binding == Binding.NONE) return
         if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return
+        if (app.gamenative.actionbar.NavigationAssist.handle(binding, isActionDown) {
+                xServer?.let { app.gamenative.actionbar.NavigationAssist.tap(it) }
+            }) return
 
         if (binding == Binding.GYRO_MODIFIER) {
             setGyroModifierPressed(sourceDeviceId, sourceKeyCode, sourceController, isActionDown)
