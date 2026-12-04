@@ -213,8 +213,9 @@ class EnemyMarkerTest {
             if (other == code[cell]) continue
             assertEquals(0, EnemyMarker.decode(code.copyOf().also { it[cell] = other }))
         }
-        // Anything past 13 is not a marker.
-        assertEquals(0, EnemyMarker.decode(intArrayOf(7, 1, 2, 2, 7)))
+        // (7, 1, 2, 2, 7) is now badge index 14; well-formed codes past MAX_INDEX are not markers.
+        assertEquals(EnemyMarker.badgeIndex(1), EnemyMarker.decode(intArrayOf(7, 1, 2, 2, 7)))
+        assertEquals(0, EnemyMarker.decode(intArrayOf(7, 3, 2, 6, 7))) // would be 26
         val pixels = frame(3)
         EnemyMarker.draw(pixels, stride, 200, 100, 1)
         EnemyMarker.draw(pixels, stride, 600, 300, EnemyMarker.TARGET, 1.5f)
