@@ -57,7 +57,7 @@ class NavigationAssistAddonTest {
     @Test fun tocLoadsOnWowForeverAndDoesNotBundleAzerothGps() {
         val toc = String(asset("WFP_NavigationAssist.toc"))
         assertTrue(toc.contains("16001"))
-        assertTrue(toc.contains("0.2.2"))
+        assertTrue(toc.contains("0.2.3"))
         val listed = toc.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         assertEquals(listOf("Geometry.lua", "Navigation.lua"), listed)
         listed.forEach { assertTrue(it, it in NavigationAssistAddon.FILES) }
@@ -67,6 +67,10 @@ class NavigationAssistAddonTest {
         assertTrue(navigation.contains("hud:Show()"))
         assertTrue(navigation.contains("state = \"ADVISORY\""))
         assertTrue(navigation.contains(NavigationAutoRun.CHORD))
+        assertTrue(navigation.contains(NavigationAutoRun.CHORD_STEER))
+        assertTrue(navigation.contains("WFP_NavAssistSteer"))
+        assertTrue(navigation.contains("requestLauncher(KIND_STEER)"))
+        assertTrue(navigation.indexOf("WFP_NavAssistSteer") < navigation.indexOf("pcall(FlipCameraYaw, cmd)"))
         assertTrue(navigation.contains("ToggleAutoRun"))
         assertTrue(navigation.contains("inHardwareToggle and type(ToggleAutoRun)"))
         assertTrue(navigation.contains("requestLauncher(KIND_CLICK)"))
@@ -82,6 +86,6 @@ class NavigationAssistAddonTest {
         val dir = NavigationAssistAddon.install(context, addons)
         val parsed = AddonManager.readToc(AddonManager.findToc(dir)!!)!!
         assertEquals("16001", parsed.interfaceVersion)
-        assertEquals("0.2.2", parsed.version)
+        assertEquals("0.2.3", parsed.version)
     }
 }

@@ -7,7 +7,7 @@ import org.junit.Test
 
 class NavRequestWireTest {
     private val palette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF)
-    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF)
+    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00)
 
     private fun paint(seq: Int, kind: Int, ox: Int = NavRequestWire.OFFSET_X, oy: Int = 0, swap: Boolean = false): Pair<IntArray, Int> {
         val stride = ox + NavRequestWire.CELLS * NavRequestWire.CELL + 8
@@ -35,6 +35,11 @@ class NavRequestWireTest {
         val num = NavRequestWire.decode(IntBuffer.wrap(pixels2), stride2, 4, stride2)!!
         assertEquals(8, num.seq)
         assertEquals(NavRequestWire.KIND_NUMLOCK, num.kind)
+
+        val (pixels3, stride3) = paint(seq = 4, kind = NavRequestWire.KIND_STEER)
+        val steer = NavRequestWire.decode(IntBuffer.wrap(pixels3), stride3, 4, stride3)!!
+        assertEquals(4, steer.seq)
+        assertEquals(NavRequestWire.KIND_STEER, steer.kind)
     }
 
     @Test fun followsAHintedOriginAndRejectedABrokenChecksum() {

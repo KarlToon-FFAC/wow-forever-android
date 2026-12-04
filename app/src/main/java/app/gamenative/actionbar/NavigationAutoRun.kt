@@ -14,13 +14,16 @@ import java.nio.IntBuffer
  * one override chord the action-bar spare list does not use, so [ToggleAutoRun] can run as a hardware
  * event. When the addon needs a hardware injection and cannot call [ToggleAutoRun] itself, it paints
  * a color strip at the right edge of the action-bar pixel block ([NavRequestWire]); this object
- * injects the chord (kind 1) or Num Lock (kind 2). [REQUEST_NAME] is only a fallback if a client
+ * injects the start chord (kind 1), Num Lock (kind 2), or the steer chord (kind 3) so
+ * FlipCameraYaw can run from a hardware click. [REQUEST_NAME] is only a fallback if a client
  * ever exposes Lua io.
  */
 object NavigationAutoRun {
     const val REQUEST_NAME = "nav-request.txt"
     /** Must match `KEY` in Navigation.lua. Not shown in the game's keybinding UI. */
     const val CHORD = "ALT-CTRL-SHIFT-F12"
+    /** Must match `STEER_KEY` in Navigation.lua. Clicks WFP_NavAssistSteer so FlipCameraYaw is a hardware event. */
+    const val CHORD_STEER = "ALT-CTRL-SHIFT-F11"
 
     fun interface Handler { fun onPress() }
 
@@ -94,6 +97,7 @@ object NavigationAutoRun {
             when (request.kind) {
                 NavRequestWire.KIND_CLICK -> tapChord(xServer)
                 NavRequestWire.KIND_NUMLOCK -> tapNumLock(xServer)
+                NavRequestWire.KIND_STEER -> tapSteerChord(xServer)
             }
         }
     }
@@ -117,18 +121,22 @@ object NavigationAutoRun {
         repeat(toggleCount(text)) { tapNumLock(xServer) }
     }
 
-    internal fun tapChord(xServer: XServer) {
+    internal fun tapChord(xServer: XServer) = tapModifiersAndKey(xServer, XKeycode.KEY_F12)
+
+    internal fun tapSteerChord(xServer: XServer) = tapModifiersAndKey(xServer, XKeycode.KEY_F11)
+
+    private fun tapModifiersAndKey(xServer: XServer, key: XKeycode) {
         val mods = listOf(XKeycode.KEY_ALT_L, XKeycode.KEY_CTRL_L, XKeycode.KEY_SHIFT_L)
         val held = xServer.keyboard.pressedKeys
         val pressed = ArrayList<XKeycode>(mods.size)
-        for (key in mods) {
-            if (!held.contains(key.id)) {
-                xServer.injectKeyPress(key, 0, false)
-                pressed.add(key)
+        for (mod in mods) {
+            if (!held.contains(mod.id)) {
+                xServer.injectKeyPress(mod, 0, false)
+                pressed.add(mod)
             }
         }
-        xServer.injectKeyPress(XKeycode.KEY_F12, 0, false)
-        xServer.injectKeyRelease(XKeycode.KEY_F12)
+        xServer.injectKeyPress(key, 0, false)
+        xServer.injectKeyRelease(key)
         for (index in pressed.indices.reversed()) xServer.injectKeyRelease(pressed[index])
     }
 
