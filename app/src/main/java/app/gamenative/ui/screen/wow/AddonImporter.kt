@@ -6,6 +6,7 @@ import java.nio.file.Files
 import java.util.Locale
 import java.util.zip.CRC32
 import java.util.zip.CheckedInputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 internal object AddonImporter {
@@ -17,6 +18,56 @@ internal object AddonImporter {
         if (name.startsWith('/') || ':' in name || '\u0000' in name || ".." in parts) throw IOException("ZIP 路径无效：$raw")
         return parts.filter { it.isNotEmpty() && it != "." }.joinToString("/")
     }
+
+    /**
+     * Windows packagers (QuestEcho's is one) store names such as `bak专用` in GBK and put the UTF-8
+     * spelling in the Info-ZIP unicode-path field, without setting the ZIP UTF-8 flag. Opening the
+     * archive as UTF-8 makes the platform reject those bytes; Android reports that as
+     * "restricted zip entry name". ISO-8859-1 keeps every byte, and the unicode-path field restores
+     * the real name. `..`, absolute paths and NUL are still rejected by [normalized].
+     */
+    private fun resolvedName(entry: ZipEntry): String {
+        unicodePath(entry.extra, entry.name)?.let { return it }
+        val reported = entry.name
+        if (reported.any { it.code > 0xFF }) return reported
+        val raw = reported.toByteArray(Charsets.ISO_8859_1)
+        val utf8 = String(raw, Charsets.UTF_8)
+        return if (utf8.toByteArray(Charsets.UTF_8).contentEquals(raw)) utf8 else reported
+    }
+
+    /** Header 0x7075. Its CRC is of the filename bytes [ZipFile] decoded, not of the UTF-8 text. */
+    private fun unicodePath(extra: ByteArray?, reported: String): String? {
+        if (extra == null) return null
+        var index = 0
+        while (index + 4 <= extra.size) {
+            val id = extra.u16(index)
+            val length = extra.u16(index + 2)
+            val start = index + 4
+            if (start + length > extra.size) return null
+            if (id == 0x7075 && length >= 5 && extra[start].toInt() == 1 && crcMatches(extra.u32(start + 1), reported)) {
+                val encoded = extra.copyOfRange(start + 5, start + length)
+                val name = String(encoded, Charsets.UTF_8)
+                if (name.toByteArray(Charsets.UTF_8).contentEquals(encoded) && '\u0000' !in name) return name
+            }
+            index = start + length
+        }
+        return null
+    }
+
+    private fun crcMatches(expected: Long, reported: String): Boolean {
+        if (reported.all { it.code <= 0xFF }) {
+            val latin = CRC32().apply { update(reported.toByteArray(Charsets.ISO_8859_1)) }
+            if (latin.value == expected) return true
+        }
+        val utf = CRC32().apply { update(reported.toByteArray(Charsets.UTF_8)) }
+        return utf.value == expected
+    }
+
+    private fun ByteArray.u16(offset: Int) =
+        (this[offset].toInt() and 0xff) or ((this[offset + 1].toInt() and 0xff) shl 8)
+
+    private fun ByteArray.u32(offset: Int) =
+        (u16(offset).toLong() and 0xffff) or ((u16(offset + 2).toLong() and 0xffff) shl 16)
 
     internal fun moduleName(stem: String) = stem.replace(flavorSuffix, "")
 
@@ -31,8 +82,8 @@ internal object AddonImporter {
     }
 
     @Synchronized
-    fun install(zip: File, addonsDir: File): List<String> = ZipFile(zip).use { archive ->
-        val files = archive.entries().asSequence().filterNot { it.isDirectory }.map { normalized(it.name) to it }
+    fun install(zip: File, addonsDir: File): List<String> = ZipFile(zip, Charsets.ISO_8859_1).use { archive ->
+        val files = archive.entries().asSequence().filterNot { it.isDirectory }.map { normalized(resolvedName(it)) to it }
             .filter { (name, _) -> name.isNotEmpty() && "__MACOSX" !in name.split('/') && !name.substringAfterLast('/').startsWith("._") }
             .toList()
         val dirs = files.map { it.first }.filter { it.endsWith(".toc", true) }.groupBy { it.substringBeforeLast('/', "") }
@@ -52,10 +103,12 @@ internal object AddonImporter {
         try {
             for ((dir, name) in roots) {
                 val target = File(incoming, name)
+                val rootPath = target.canonicalFile.toPath()
                 val prefix = if (dir.isEmpty()) "" else "$dir/"
                 for ((path, entry) in files) {
                     if (!path.startsWith(prefix)) continue
                     val out = File(target, path.removePrefix(prefix))
+                    if (!out.canonicalFile.toPath().startsWith(rootPath)) throw IOException("ZIP 路径无效：$path")
                     out.parentFile?.mkdirs()
                     if (!out.createNewFile()) throw IOException("ZIP 有重复文件：$path")
                     val crc = CRC32()
