@@ -1,4 +1,4 @@
--- Pure geometry; no WoW dependencies. North = x, west = y.
+-- Pure geometry and start/stop decisions; no WoW dependencies. North = x, west = y.
 local G = {}
 function G.number(v)
     if type(issecretvalue) == "function" and issecretvalue(v) then return false end
@@ -64,5 +64,58 @@ function G.response(before, after, command)
     if math.abs(ratio) < 0.45 or math.abs(ratio) > 1.55 then return nil end
     return ratio > 0 and 1 or -1, delta
 end
+
+-- Why a sample cannot be used. Nil means the walking route is readable.
+-- Map changes are not in here: the new map can still be a valid route, and followAbort stops on the change itself.
+function G.routeBlock(flags)
+    if type(flags) ~= "table" then return "状态不可读" end
+    if flags.combat then return "战斗中" end
+    if flags.dead then return "死亡" end
+    if flags.nonground then return "非地面步行状态" end
+    if flags.noApi then return flags.apiWhy or "需要 AzerothGPS API >=24" end
+    if flags.journeyWhy then return flags.journeyWhy end
+    if flags.unreadable then return "位置/方向不可读" end
+    if flags.mapUnreadable then return "地图不可读" end
+    if flags.speedUnreadable then return "速度不可读" end
+    if flags.nearGoal then return "接近步行段终点，请手动停止" end
+    if flags.offRoute then return "偏离道路，请手动调整" end
+    if flags.noWaypoint then return "无可用同层级前方路点" end
+    if flags.badHeading then return "路点不可用" end
+    return nil
+end
+
+-- Auto-run may start only when the route is usable. A missing gamepad API is not a block;
+-- an API that reports the gamepad is off is, because camera yaw would not steer.
+function G.mayStart(flags)
+    local why = G.routeBlock(flags)
+    if why then return false, why end
+    if flags.gamepadOff then return false, "需要开启原生手柄支持" end
+    return true
+end
+
+-- Extra reasons that end an active follow. speedLow is ignored for the first two seconds
+-- so native auto-run has time to start moving.
+function G.followAbort(flags, sinceStart)
+    local why = G.routeBlock(flags)
+    if why then return why end
+    if type(flags) ~= "table" then return "状态不可读" end
+    if flags.gamepadOff then return "需要开启原生手柄支持" end
+    if flags.mapChanged then return "地图或层级变化" end
+    if flags.modeChanged then return "手柄设置变化" end
+    if flags.mouselook then return "检测到鼠标视角接管" end
+    if flags.externalTurn then return "检测到外部方向变化，请手动接管" end
+    if flags.noProgress then return "移动进度不足" end
+    if flags.turnTooLarge then return "转弯过大，请手动调整" end
+    if flags.speedLow and (not G.number(sinceStart) or sinceStart >= 2) then return "停止移动" end
+    return nil
+end
+
+-- knownOn nil means the client has no readable auto-run flag, so a desired edge must toggle.
+function G.shouldToggleAutorun(knownOn, wantOn)
+    if type(wantOn) ~= "boolean" then return false end
+    if knownOn == nil then return true end
+    return knownOn ~= wantOn
+end
+
 WFP_NavGeometry = G
 return G

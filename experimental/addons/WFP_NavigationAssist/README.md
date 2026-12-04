@@ -1,18 +1,17 @@
-# WFP Navigation Assist 0.1.0（实验）
+# 竖屏 GPS 导航
 
-仅限独立实验分支。未进行无限服真机验证；自动改变角色行进方向存在协议和账号风险，不因使用公开镜头 API 而自动获得授权。
+插件源码在 `app/src/main/assets/bundled-addons/WFP_NavigationAssist/`，由竖屏 APK 安装。这里不再放第二份 Lua。
 
-## 安装
-将整个 WFP_NavigationAssist 目录复制到游戏 _forever_/Interface/AddOns/，或压缩成顶层为 WFP_NavigationAssist 的 ZIP 后通过启动器插件管理器手动导入。AzerothGPS 需另行安装，API >=24。重载后默认隐藏且不控制镜头。
+V0.1 的「不打包、不自动开始、插件不开关自动奔跑」已作废。需求见 `docs/GPS_CAMERA_REQUIREMENTS.md`，实现见 `docs/GPS_CAMERA_DESIGN.md`。
 
-## 操作
-1. /wfpnav on 显示 HUD；选择 AzerothGPS 路线。默认只读提示。
-2. 手动启用原生手柄设置并手动开启自动奔跑；只有在获准的测试环境、无障碍开阔空地才点击诊断（单次 15 度相对镜头旋转），不操作摇杆，观察角色朝向。
-3. 诊断通过后，HUD 仍处于提示模式；显式点击实验（或 /wfpnav arm）进入实验。若失败保持提示模式，不能据此声称角色跟随镜头。
-4. /wfpnav stop 或停止按钮解除实验；/wfpnav off 隐藏 HUD。**请自行停止自动奔跑**。镜头实验停止不等于角色停止。
-5. 地图、战斗、路点或朝向异常将解除实验，必须重新诊断并手动启用。
+## 玩家怎么用
+启动器每次进入游戏都会把插件写到 `_forever_/Interface/AddOns/WFP_NavigationAssist` 并保持启用。AzerothGPS 需另外安装，API >= 24。
 
-V0.1 不自动检测原生 autorun 开关，不处理交通、动态避障、自动停止或所有手动接管方式；未集成 APK。建议仅在获得授权的测试环境验证，不用于正式服未经授权的自动角色控制。
+登录或 `/reload` 后路线 HUD 会自己出现。有步行路线时显示转向和距离。
+
+编辑屏幕控件，在绑定列表的「额外」里把「导航自动奔跑」赋给一个按钮。按下开始沿当前步行路线自动奔跑；再按一次，或点 HUD 的「停止」，立即停止。没有可用步行路线时只说明原因。
+
+这不是键盘热键，也不要在游戏的按键设置里绑定。
 
 ## 测试
-在仓库根目录执行 lua tools/tests/navigation_geometry.lua。该测试只验证纯 Lua 几何和状态输入，不代表游戏引擎中的镜头耦合已验证。
+在仓库根目录执行 `lua tools/tests/navigation_geometry.lua`。它只验证几何和开始/停止条件。

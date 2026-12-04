@@ -1,25 +1,35 @@
-# AzerothGPS 镜头导航实验 — 技术设计 V0.1
+# 竖屏 GPS 导航 — 技术设计
 
-## 证据
-- https://azerothgps.com/guide/route-api/：API >=24；Guidance() 提供当前步行路线点，Journey() 的 legs[1] 表示当前段，JourneyState() 提供 busy/pending/settling/blocked；每次返回新表。
-- https://azerothgps.com/guide/api/：PlayerWorld() 返回 x（北）、y（西）、continent、z，Facing() 为从北逆时针的弧度，PlayerLevel() 返回当前层级。受限制的场景可能没有数据。
-- https://warcraft.wiki.gg/wiki/API ：公开镜头 API 与 protected 移动 API 分离。Lua 镜头转动是否触发手柄朝向耦合未确认。
-- 用户实测：原生右摇杆可在自动奔跑时控制朝向；不能推断所有镜头 API 都等价。
+V0.1 把插件放在 `experimental/`、默认隐藏，并禁止插件开关自动奔跑。那些约束已作废。
 
-## 目录与模块
-experimental/addons/WFP_NavigationAssist：独立插件（不自动安装到 APK）。
-Geometry.lua：纯函数，读取有限数值；选择同层级下一路点，计算 atan2(dy,dx)、归一化角差、距离。
-Navigation.lua：GPS 适配、状态采样、诊断和 HUD；不接触 Android 输入。HUD 底色为全幅纯色纹理，CreateFrame 不依赖 BackdropTemplate。
-tools/tests/navigation_geometry.lua：离线 Lua 测试。
+## 安装
+源文件在 `app/src/main/assets/bundled-addons/WFP_NavigationAssist/`。`NavigationAssistAddon` 在 `prepareLaunch` 里按 `GamepadCursorFixAddon` 的方式整目录覆盖到 `Interface/AddOns/WFP_NavigationAssist`：删掉包内没有的旧文件和 `.toc.disabled`，不触碰 WTF 里的 SavedVariables，也不改其他插件。AzerothGPS 不在包内。
 
-## 控制与失效策略
-初始状态 OFF；用户开启 HUD 后为 ADVISORY。通过单次手动实验验证镜头与角色响应后才允许显式开启实验；每次登录/重载清空资格。禁止静默自动恢复。
-读取 GPS 路线每 0.25s，使用同一份当前采样；不缓存过期路线，不修改 GPS 的路线、不修改 CVar。方向使用世界坐标（北为 x，西为 y）和归一化角差。首版使用 GPS 自身的下一路点，不跨越道路拐角做长距离捷径。
-镜头 API 只使用公开接口。角色是否处于原生自动奔跑不一定能可靠读取，不能仅凭移动速度声称识别到自动奔跑；用户负责启动和停止。遇到异常退回提示模式。角色停止、交通段变化或战斗时取消任何实验状态。无法保证即时识别所有手动接管情形，必须提供显式停止。无移动控制命令、无输入模拟。
+`experimental/addons/WFP_NavigationAssist/` 只保留说明，避免第二份 Lua。几何测试读取 APK 资源里的 `Geometry.lua`。
 
-## 性能
-HUD 隐藏或停用时不轮询；采样 4Hz，不逐帧分配路径，不遍历超过 GPS 的 200 点上限；调用失败只显示状态，不刷屏。
+## 默认开启
+插件加载时 HUD 显示，状态为提示（ADVISORY）。`/reload` 会重新执行加载，因此 HUD 再次出现。`/wfpnav off` 只在本次会话隐藏。提示模式只读路线并显示转向，不跑、不转镜头。没有诊断探针，也没有单独的“实验”开关。
 
-## 测试矩阵
-离线：角度归一化、四象限、距离、跨层级、nil/NaN、到点判定、API 缺失；在线：静止/奔跑下分别观察镜头和角色，确认偏转符号、延迟、不同帧率；战斗/停步/交通段/清除路线/加载屏/手动停用。
-记录实测结果前仅为实验原型。不要将镜头操作成功等同于角色转向成功。该实验存在游戏协议风险，不默认启用或自动分发。
+## 控件按钮
+`Binding.NAVIGATION_AUTO_RUN`（界面文字「导航自动奔跑」，按钮短标签「导航」）属于额外功能，出现在屏幕控件、转盘槽和实体控制器的绑定对话框里，不会进入键盘绑定列表。按下只在 `InputControlsView`、`PhysicalControllerHandler` 和 `RadialMenuCoordinator` 里被消费，不作为按键送进游戏。
+
+这次按下要变成游戏内的硬件点击，`ToggleAutoRun` 才能过受保护检查。插件用 `SetOverrideBindingClick` 把 `ALT-CTRL-SHIFT-F12` 指到屏幕外的 `WFP_NavAssistToggle`。这个组合键不在动作条插件占用的备用键里，也不写入玩家的按键设置，玩家不需要、也不应该去按它。启动器只在控件功能被按下时点按该组合（已按住的修饰键不会被松开）。
+
+## 自动奔跑
+点击处理里先用 `Geometry.mayStart` 判断。不能开始时 HUD 和聊天都写出原因，不调用自动奔跑。可以开始时：
+
+1. 若 `IsAutoRunActive` 已表明目标状态，就不再拨动。
+2. 否则 `pcall(ToggleAutoRun)`。
+3. 若该调用抛错，向插件目录追加一行 `nav-request.txt`。启动器约每 100ms 读一次，按行数点按 Num Lock（本客户端已有的自动奔跑键），单次最多 4 下，然后删掉文件。
+
+停止走同一条路径，并立刻退出跟随，不再发送 `FlipCameraYaw`。战斗、死亡、离世界事件不等到下一拍。HUD 标题改为「已停止」并带上原因。
+
+`nav-request.txt` 不在 APK 包内。下次启动安装会清掉上次残留，避免一进游戏就误触 Num Lock。
+
+## 跟随与失效
+跟随中用 `Geometry.followAbort`。除路线本身的失败原因外，还包括换图或换层、手柄转向 CVar 变化、鼠标视角、外部大幅转向、两秒内位移不足、转角过大，以及启动后两秒仍几乎没速度。镜头命令有界（±15 度），第一次响应用来学习镜头与朝向的符号；没有可解释的响应就停止。
+
+采样 4Hz。HUD 隐藏时不采样。不修改 GPS 路线，不写 CVar。
+
+## 已知限制
+`ToggleAutoRun` 在更新循环里通常是受保护的，所以战斗中的自动停止依赖 Num Lock 回退。若客户端连 `io.open` 也没有，这一回退写不出去，HUD 会要求再按一次停止（那一次是硬件点击）。读不到自动奔跑开关时，按钮会拨动 Num Lock；若开始前已经在自动奔跑，第一次按下会把它关掉。`FlipCameraYaw` 能否带动角色仍取决于游戏里的镜头转向耦合，对不上就停，单测覆盖不了这一点。
