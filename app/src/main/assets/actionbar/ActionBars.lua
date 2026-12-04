@@ -467,7 +467,7 @@ local enemyColors = {0xFFD60A, 0x22D3EE, 0xFB923C, 0x4ADE80, 0xF472B6, 0x3B82F6,
     0xF8FAFC, 0xA78BFA, 0xA3E635, 0x2DD4BF, 0xF87171, 0xD97706}
 local classCodes = {normal=0, elite=1, rare=2, rareelite=3, worldboss=4, trivial=5, minus=5}
 local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
-local badges, plates, enemies, markers, bars = {}, {}, {}, {}, {}
+local badges, plates, enemies, markers, badgeMarks, bars = {}, {}, {}, {}, {}, {}
 local threatOf = {} -- Per number, see "Threat"; dropped with the number so a newcomer never inherits it.
 local numberOf, unitOf, freedAt = {}, {}, {}
 local REUSE_DELAY = .75
@@ -552,6 +552,8 @@ local function unmount(k)
     end
     local m = markers[k]
     if m then m:Hide(); m:ClearAllPoints(); pcall(m.SetParent, m, UIParent) end
+    local bm = badgeMarks[k]
+    if bm then bm:Hide(); bm:ClearAllPoints(); pcall(bm.SetParent, bm, UIParent) end
     plates[k], bars[k] = nil, nil
 end
 -- Drops a number's GUID link and any reservation.
@@ -632,8 +634,12 @@ local function markerScale(m)
     local _, h = GetPhysicalScreenSize()
     if h and h > 0 then m:SetScale(768/h) end
 end
-local function marker(k)
-    if markers[k] then return markers[k] end
+-- Bar markers use k (1..13). Badge markers use encode 13+k so a scan can tell the number
+-- in front of the plate from the click point on the bar (EnemyMarker.badgeIndex).
+local function marker(k, store, code)
+    store = store or markers
+    code = code or k
+    if store[k] then return store[k] end
     local m = CreateFrame("Frame", nil, UIParent)
     m:EnableMouse(false)
     if m.SetMouseClickEnabled then m:SetMouseClickEnabled(false) end
@@ -653,9 +659,9 @@ local function marker(k)
     end
     m.border = solid("ARTWORK", 0, 0, MARK_CELLS*MARK_CELL_W + 2, {0,0,0})
     m.cells = {}
-    for i, rgb in ipairs(markerColors(k)) do m.cells[i] = solid("OVERLAY", 0, 1 + (i-1)*MARK_CELL_W, MARK_CELL_W, rgb) end
+    for i, rgb in ipairs(markerColors(code)) do m.cells[i] = solid("OVERLAY", 0, 1 + (i-1)*MARK_CELL_W, MARK_CELL_W, rgb) end
     m:Hide()
-    markers[k] = m
+    store[k] = m
     return m
 end
 local function levelOf(frame)
@@ -749,12 +755,32 @@ local function mount(k, unit)
         -- Numbers sit left of the bar, so overlapping plates still show them in a column.
         b:ClearAllPoints(); b:SetPoint("RIGHT", bar, "LEFT", -4, 0)
         if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end
+        -- Pixel-exact marker at the badge centre so Android can place an invisible tap target
+        -- on the number itself (encode 13+k, distinct from the bar marker).
+        local bm = marker(k, badgeMarks, 13 + k)
+        if not pcall(bm.SetParent, bm, b) then pcall(bm.SetParent, bm, plate) end
+        bm:ClearAllPoints(); bm:SetPoint("CENTER", b, "CENTER", 0, 0)
+        if bm.SetIgnoreParentScale then bm:SetIgnoreParentScale(true) end
+        if bm.SetIgnoreParentAlpha then bm:SetIgnoreParentAlpha(true) end
+        markerScale(bm)
         plates[k], bars[k] = plate, bar
     end
     -- Re-apply every scan so a late Plater strata change or a HIGH minimap is picked up.
     applyOverlayLayer(m, plate, bar, 10)
     applyOverlayLayer(b, plate, bar, 20)
-    if showBadges then b:Show() else b:Hide() end
+    local bm = badgeMarks[k]
+    if bm then
+        applyOverlayLayer(bm, plate, bar, 21)
+        if bm.SetIgnoreParentScale then bm:SetIgnoreParentScale(true) end
+        markerScale(bm)
+    end
+    if showBadges then
+        b:Show()
+        if bm then bm:Show() end
+    else
+        b:Hide()
+        if bm then bm:Hide() end
+    end
     m:Show()
     return true
 end
@@ -1266,6 +1292,7 @@ f:SetScript("OnEvent", function(_, event, unit)
     if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then
         scale()
         for _, m in pairs(markers) do markerScale(m) end
+        for _, m in pairs(badgeMarks) do markerScale(m) end
     end
     barsDirty,enemyDirty,dirty=true,true,true
 end)

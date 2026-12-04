@@ -52,7 +52,7 @@ internal data class SurfaceMapping(val scaleX: Float, val scaleY: Float, val off
  * ring with a white rim around the plate's marker, and a "#n" tag with a pointer above it. It sits above
  * the radial menu overlay (so a plate under the menu is still marked) and never takes touches.
  * Magenta and white keep it apart from the four threat colours, the gold target ring and the sky-blue
- * "attacking" glow. Its size is fixed on screen, whatever the unit's distance.
+ * "attacking" glow. Its size is fixed on screen, whatever the unit's distance, and kept compact so it marks the plate without covering nearby units.
  */
 @SuppressLint("ViewConstructor")
 internal class NameplateHighlightView(context: Context) : View(context) {
@@ -70,7 +70,7 @@ internal class NameplateHighlightView(context: Context) : View(context) {
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = MAGENTA }
     private val tagFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = MAGENTA }
     private val tagText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt(); textAlign = Paint.Align.CENTER; isFakeBoldText = true; textSize = 13f * density
+        color = 0xFFFFFFFF.toInt(); textAlign = Paint.Align.CENTER; isFakeBoldText = true; textSize = 10f * density
     }
     private val arrow = Path()
 
@@ -109,25 +109,25 @@ internal class NameplateHighlightView(context: Context) : View(context) {
         // A gentle 0.9 s pulse: the ring breathes by a few pixels and its glow fades in and out.
         val phase = ((SystemClock.uptimeMillis() - shownAt) % PULSE_MS) / PULSE_MS.toFloat()
         val wave = (sin(phase * 2 * PI).toFloat() + 1f) * .5f
-        val radius = (RING_DP + 3f * wave) * density
+        val radius = (RING_DP + 2f * wave) * density
         glow.alpha = (40 + 50 * wave).roundToInt()
-        canvas.drawCircle(p.x, p.y, radius + 4f * density, glow)
-        shade.strokeWidth = 6f * density
+        canvas.drawCircle(p.x, p.y, radius + 2.5f * density, glow)
+        shade.strokeWidth = 4f * density
         canvas.drawCircle(p.x, p.y, radius, shade)
-        rim.strokeWidth = 5f * density
+        rim.strokeWidth = 3f * density
         canvas.drawCircle(p.x, p.y, radius, rim)
-        ring.strokeWidth = 3f * density
+        ring.strokeWidth = 2f * density
         canvas.drawCircle(p.x, p.y, radius, ring)
         // "#n" tag and a downward pointer above the ring.
         val label = "#$number"
-        val tagW = tagText.measureText(label) + 12f * density
-        val tagH = 18f * density
-        val tagBottom = p.y - radius - 9f * density
+        val tagW = tagText.measureText(label) + 8f * density
+        val tagH = 14f * density
+        val tagBottom = p.y - radius - 6f * density
         canvas.drawRoundRect(p.x - tagW / 2, tagBottom - tagH, p.x + tagW / 2, tagBottom, tagH / 2, tagH / 2, tagFill)
         arrow.reset()
-        arrow.moveTo(p.x - 6f * density, tagBottom - 1f)
-        arrow.lineTo(p.x + 6f * density, tagBottom - 1f)
-        arrow.lineTo(p.x, tagBottom + 7f * density)
+        arrow.moveTo(p.x - 4f * density, tagBottom - 1f)
+        arrow.lineTo(p.x + 4f * density, tagBottom - 1f)
+        arrow.lineTo(p.x, tagBottom + 5f * density)
         arrow.close()
         canvas.drawPath(arrow, tagFill)
         canvas.drawText(label, p.x, tagBottom - tagH / 2 - (tagText.ascent() + tagText.descent()) / 2, tagText)
@@ -136,7 +136,7 @@ internal class NameplateHighlightView(context: Context) : View(context) {
 
     companion object {
         const val MAGENTA = 0xFFFF2BD6.toInt()
-        const val RING_DP = 20f
+        const val RING_DP = 12f
         const val PULSE_MS = 900L
     }
 }

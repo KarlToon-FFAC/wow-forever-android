@@ -45,16 +45,33 @@ function G.nextPoint(g, x, y, level)
     end
     return nil
 end
+-- AzerothGPS API 24: Active() is true when stops are set and routing is not paused.
+-- JourneyState.blocked is "combat" or "corpse" (a genuine stop). busy, pending and
+-- settling mean a background search or later stops still arriving; a walk leg that is
+-- already present is usable, and "the legs can change once it settles".
+-- Journey() itself may also have settling=true while legs[1] is already a walk.
+function G.blockedJourney(state)
+    return type(state) == "table" and state.blocked and true or false
+end
+function G.journeyInProgress(state, journey)
+    if type(state) == "table" and (state.busy or state.pending or state.settling) then return true end
+    return type(journey) == "table" and journey.settling == true
+end
+function G.walkLeg(journey)
+    if type(journey) ~= "table" or type(journey.legs) ~= "table" then return nil end
+    local leg = journey.legs[1]
+    if type(leg) == "table" and leg.mode == "walk" then return leg end
+    return nil
+end
 function G.validJourney(active, state, journey)
     if active ~= true then return false, "无活动路线" end
-    if type(state) ~= "table" or state.busy or state.pending or state.settling or state.blocked then
+    if G.blockedJourney(state) then return false, "路线尚未就绪或已阻塞" end
+    local leg = G.walkLeg(journey)
+    if leg then return true, leg end
+    if G.journeyInProgress(state, journey) or journey == nil then
         return false, "路线尚未就绪或已阻塞"
     end
-    if type(journey) ~= "table" or journey.settling or type(journey.legs) ~= "table"
-        or type(journey.legs[1]) ~= "table" or journey.legs[1].mode ~= "walk" then
-        return false, "不是步行导航段"
-    end
-    return true, journey.legs[1]
+    return false, "不是步行导航段"
 end
 function G.response(before, after, command)
     if not G.number(before) or not G.number(after) or not G.number(command)

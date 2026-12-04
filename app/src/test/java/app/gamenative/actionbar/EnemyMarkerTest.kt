@@ -51,6 +51,22 @@ class EnemyMarkerTest {
         assertEquals(0, EnemyMarker.decode(intArrayOf(7, 4, 4, 7, 7)))
     }
 
+    @Test fun badgeIndicesRoundTripAndStayApartFromBarMarkers() {
+        assertEquals(13, EnemyMarker.TARGET)
+        assertEquals(25, EnemyMarker.MAX_INDEX)
+        for (k in 1..12) {
+            val badge = EnemyMarker.badgeIndex(k)
+            assertTrue(EnemyMarker.isBadge(badge))
+            assertFalse(EnemyMarker.isBadge(k))
+            assertFalse(EnemyMarker.isBadge(EnemyMarker.TARGET))
+            assertEquals(k, EnemyMarker.numberOf(badge))
+            assertEquals(k, EnemyMarker.numberOf(k))
+            assertEquals(badge, EnemyMarker.decode(EnemyMarker.encode(badge)))
+        }
+        assertEquals(EnemyMarker.TARGET, EnemyMarker.numberOf(EnemyMarker.TARGET))
+        assertEquals(EnemyMarker.TARGET, EnemyMarker.decode(EnemyMarker.encode(EnemyMarker.TARGET)))
+    }
+
     @Test fun findsAllTwelveMarkersAtTheirCentres() {
         val pixels = frame()
         val placed = (1..12).associateWith { k -> (60 + (k - 1) % 4 * 300) to (80 + (k - 1) / 4 * 200) }

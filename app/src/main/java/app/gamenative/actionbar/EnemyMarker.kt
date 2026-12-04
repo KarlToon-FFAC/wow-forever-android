@@ -18,7 +18,9 @@ import kotlin.math.roundToInt
  */
 internal object EnemyMarker {
     const val TARGET = 13
-    const val MAX_INDEX = TARGET
+    /** Bar markers use 1..[TARGET]; the badge in front of number k is [badgeIndex]. */
+    const val BADGE_BASE = TARGET
+    const val MAX_INDEX = BADGE_BASE + 12
     const val CELLS = 5
     const val CELL_WIDTH = 4
     const val CELL_HEIGHT = 5
@@ -43,6 +45,12 @@ internal object EnemyMarker {
         if (d1 < 0 || d2 < 0 || check != (d1 + d2 + 4) % 6) return 0
         return (d1 * 6 + d2 + 1).takeIf { it <= MAX_INDEX } ?: 0
     }
+
+    /** Machine-readable marker on the numbered badge in front of the plate, scanned as [BADGE_BASE] + k. */
+    fun isBadge(index: Int) = index in (BADGE_BASE + 1)..(BADGE_BASE + 12)
+    fun badgeIndex(number: Int) = BADGE_BASE + number
+    /** The enemy number 1..12, or [TARGET], for a bar or badge marker index. */
+    fun numberOf(index: Int) = if (isBadge(index)) index - BADGE_BASE else index
 
     /** Centre of a marker in frame-buffer pixels, with the number of scan rows that confirmed it. */
     data class Hit(val index: Int, val x: Float, val y: Float, val cellWidth: Float, val rows: Int)

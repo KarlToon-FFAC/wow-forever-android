@@ -111,6 +111,11 @@ object ActionBarSync {
     data class ScanRegion(val left: Int, val top: Int, val right: Int, val bottom: Int) {
         fun contains(p: ScreenPoint) = p.x in left until right && p.y in top until bottom
     }
+    /** Null means the whole frame. Two regional requests become their union; any full-frame request stays full. */
+    internal fun unionScanRegion(a: ScanRegion?, b: ScanRegion?): ScanRegion? {
+        if (a == null || b == null) return null
+        return ScanRegion(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+    }
     /** Answer to a preview scan; [region] is null when the whole frame was searched. */
     fun interface PreviewScanCallback { fun onMarkers(markers: Map<Int, ScreenPoint>, region: ScanRegion?) }
     internal class PreviewScan(val callback: PreviewScanCallback, val region: ScanRegion?)
@@ -125,6 +130,18 @@ object ActionBarSync {
     }
     /** Test hook: the pending preview scan, removed as the present thread would. */
     internal fun takePreviewScan(): PreviewScan? = previewScan.getAndSet(null)
+
+    /**
+     * Live nameplate-number tap targets. Kept apart from [requestPreviewScan] and [requestMarkerScan]
+     * so a hover preview or a click job never replaces it. When more than one waits on the same frame
+     * the buffer is searched once (fully if any caller needs the whole frame).
+     */
+    private val hitScan = java.util.concurrent.atomic.AtomicReference<PreviewScan?>()
+    @JvmStatic fun requestHitScan(callback: PreviewScanCallback, region: ScanRegion?) { hitScan.set(PreviewScan(callback, region)) }
+    @JvmStatic fun cancelHitScan(callback: PreviewScanCallback? = null) {
+        if (callback == null) hitScan.set(null) else hitScan.updateAndGet { if (it?.callback === callback) null else it }
+    }
+    internal fun takeHitScan(): PreviewScan? = hitScan.getAndSet(null)
     /** Duration of the last preview scan (ns) and whether it was regional, for diagnostics. */
     @Volatile var lastPreviewScanNanos = 0L
         private set
@@ -137,9 +154,14 @@ object ActionBarSync {
         if (large) presents.incrementAndGet()
         val scan = if (large) markerScan.getAndSet(null) else null
         val preview = if (large) previewScan.getAndSet(null) else null
-        // A click scan needs the whole frame; a preview alone may look only near its last marker.
-        val region = if (scan == null) preview?.region else null
-        if (scan != null || preview != null) {
+        val hit = if (large) hitScan.getAndSet(null) else null
+        // A click scan needs the whole frame; preview/hit alone may look only near last markers.
+        val region = if (scan != null) null else when {
+            preview != null && hit != null -> unionScanRegion(preview.region, hit.region)
+            preview != null -> preview.region
+            else -> hit?.region
+        }
+        if (scan != null || preview != null || hit != null) {
             var delivered = false
             synchronized(pixmap.renderLock) {
                 val native = pixmap.texture as? NativeTexture
@@ -158,9 +180,14 @@ object ActionBarSync {
                     delivered = true
                     scan?.onMarkers(found)
                     preview?.callback?.onMarkers(found, region)
+                    hit?.callback?.onMarkers(found, region)
                 }
             }
-            if (!delivered) { scan?.onMarkers(emptyMap()); preview?.callback?.onMarkers(emptyMap(), region) }
+            if (!delivered) {
+                scan?.onMarkers(emptyMap())
+                preview?.callback?.onMarkers(emptyMap(), region)
+                hit?.callback?.onMarkers(emptyMap(), region)
+            }
         }
         if (!enabled || (now < nextRead[path] && !EnemySync.fast) || width < screenWidth * .6 || height < screenHeight * .6) return
         val readIdentity = now >= nextIdentityRead

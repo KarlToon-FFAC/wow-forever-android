@@ -51,6 +51,11 @@ class SurfaceMappingTest {
         assertNull(SurfaceMapping.of(VulkanRenderer.SCALE_FIT, false, 0, 1080, 1280, 720))
     }
 
+    @Test fun swipeHighlightRingIsCompact() {
+        // 20 dp was large enough to cover neighbouring plates; 12 dp stays visible without that.
+        assertEquals(12f, NameplateHighlightView.RING_DP)
+    }
+
     @Test fun nameplatePreviewIsOnByDefaultAndSavedOnlyWhenOff() {
         val menu = RadialMenu()
         assertTrue(menu.isNameplatePreview)
