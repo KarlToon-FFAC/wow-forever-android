@@ -12,11 +12,16 @@ assert(nav:find('inHardwareToggle and type%(ToggleAutoRun%) == "function"', 1, f
     "ToggleAutoRun must be gated on the WFP_NavAssistToggle hardware click")
 assert(not nav:find('if type%(ToggleAutoRun%) == "function" and pcall%(ToggleAutoRun%)', 1, true),
     "unguarded pcall(ToggleAutoRun) would disable the addon from OnUpdate")
-assert(nav:find("requestToggle", 1, true), "insecure paths must still ask the launcher")
-assert(nav:find('SetScript("OnClick", function()', 1, true))
+assert(nav:find("requestLauncher", 1, true), "insecure paths must signal the launcher")
+assert(nav:find("KIND_CLICK", 1, true) and nav:find("KIND_NUMLOCK", 1, true))
+assert(nav:find("WFP_NavAssistRequest", 1, true), "pixel strip is the no-io request channel")
+assert(nav:find("NAV_OFFSET_X = 4, 64 * 4", 1, true) or nav:find("64 * 4", 1, true))
+assert(not nav:find('button("跟随", 16, onToggle)', 1, true),
+    "HUD 跟随 must not call onToggle directly (no io, no hardware ToggleAutoRun)")
+assert(nav:find('requestLauncher(KIND_CLICK)', 1, true))
+assert(nav:find("SetScript(\"OnClick\", function()", 1, true))
 assert(nav:find("inHardwareToggle = true", 1, true))
 assert(nav:find("inHardwareToggle = false", 1, true))
-assert(nav:find("Interface/AddOns/WFP_NavigationAssist/nav-request.txt", 1, true))
 assert(nav:find("ALT-CTRL-SHIFT-F12", 1, true))
 
 local bars = read("app/src/main/assets/actionbar/ActionBars.lua")

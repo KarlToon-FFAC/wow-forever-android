@@ -146,12 +146,27 @@ object ActionBarSync {
     @Volatile var lastPreviewScanNanos = 0L
         private set
 
+    private fun consumeNavRequest(pixmap: Drawable, width: Int, height: Int) {
+        synchronized(pixmap.renderLock) {
+            val native = pixmap.texture as? NativeTexture
+            val buffer = if (native != null) native.virtualData else pixmap.data
+            val h = minOf(height, pixmap.height.toInt())
+            val stride = pixmap.stride.toInt()
+            val w = minOf(width, pixmap.width.toInt(), stride)
+            if (buffer == null || h <= 0 || w <= 0) return
+            val ints = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).also { it.clear() }.asIntBuffer()
+            val grid = WireGrid.locate(ints, w, h, stride)
+            NavigationAutoRun.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped)
+        }
+    }
+
     @JvmStatic @JvmOverloads @Synchronized fun onPresent(pixmap: Drawable, width: Int, height: Int, screenWidth: Int, screenHeight: Int,
                                                           sharedMemory: Boolean, originX: Int = 0, originY: Int = 0) {
         val now = SystemClock.uptimeMillis()
         val path = if (sharedMemory) 1 else 0
         val large = width >= screenWidth * .6 && height >= screenHeight * .6
         if (large) presents.incrementAndGet()
+        if (large) consumeNavRequest(pixmap, width, height)
         val scan = if (large) markerScan.getAndSet(null) else null
         val preview = if (large) previewScan.getAndSet(null) else null
         val hit = if (large) hitScan.getAndSet(null) else null

@@ -1,8 +1,10 @@
 -- Installed by the portrait APK. AzerothGPS is a separate companion addon.
 -- "导航自动奔跑" is an on-screen control function, not a key the player binds in WoW.
 -- The launcher delivers that press as a click on WFP_NavAssistToggle so ToggleAutoRun
--- runs from a hardware event. If the client blocks that protected call, one line is
--- appended to nav-request.txt and the launcher taps its existing Num Lock autorun key.
+-- runs from a hardware event. WoW's sandbox has no io.open, so a request is painted as
+-- a short color strip just to the right of the action-bar pixel block (physical x=256).
+-- Kind 1 asks the launcher to inject the override chord; kind 2 asks it to tap Num Lock.
+-- nav-request.txt is only a fallback if a client ever exposes io.
 local G = WFP_NavGeometry
 local period = 0.25
 local state, userHid, autorunOn, holdStop, inHardwareToggle = "ADVISORY", false, false, false, false
@@ -14,6 +16,70 @@ local coupling, pending = nil, nil
 local KEY = "ALT-CTRL-SHIFT-F12"
 local CLICK = "CLICK WFP_NavAssistToggle:LeftButton"
 local REQUEST = "Interface/AddOns/WFP_NavigationAssist/nav-request.txt"
+local KIND_CLICK, KIND_NUMLOCK = 1, 2
+local navSeq = 0
+-- 4x2 physical-pixel cells, same 768/h scale as the action-bar wire, flush with its right edge
+-- (64*4 = 256) so Android can find them from that block's origin without a full-frame search.
+local NAV_CELL, NAV_OFFSET_X = 4, 64 * 4
+local navPalette = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
+local navSig = {{0,1,1},{1,0,0},{1,1,1},{1,0,1}} -- cyan, red, white, magenta
+local navKindRgb = {{0,0,0},{0,1,0},{0,0,1}}
+local navStrip = CreateFrame("Frame", "WFP_NavAssistRequest", UIParent)
+navStrip:SetFrameStrata("TOOLTIP")
+navStrip:SetFrameLevel(255)
+navStrip:EnableMouse(false)
+if navStrip.SetIgnoreParentScale then navStrip:SetIgnoreParentScale(true) end
+if navStrip.SetIgnoreParentAlpha then navStrip:SetIgnoreParentAlpha(true) end
+local navCells = {}
+local function navScale()
+    local _, h = GetPhysicalScreenSize()
+    local parentScale = not navStrip.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
+    if h and h > 0 and parentScale > 0 then navStrip:SetScale(768 / h / parentScale) end
+    navStrip:ClearAllPoints()
+    -- Same origin as the action-bar block; cells start at NAV_OFFSET_X in this frame's units
+    -- so they line up with physical x = 256 after the 768/h scale.
+    navStrip:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
+    navStrip:SetSize(NAV_OFFSET_X + 8 * NAV_CELL, 2)
+end
+local function navCell(i, rgb)
+    local t = navCells[i]
+    if not t then
+        t = navStrip:CreateTexture(nil, "OVERLAY")
+        t:SetPoint("TOPLEFT", navStrip, "TOPLEFT", NAV_OFFSET_X + (i - 1) * NAV_CELL, 0)
+        t:SetSize(NAV_CELL, 2)
+        if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
+        if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+        navCells[i] = t
+    end
+    t:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
+end
+local function paintRequest(kind)
+    navScale()
+    navSeq = navSeq % 35 + 1
+    local v = navSeq - 1
+    local d1, d2 = math.floor(v / 6), v % 6
+    local check = (d1 + d2 + kind) % 6
+    for i, rgb in ipairs(navSig) do navCell(i, rgb) end
+    navCell(5, navKindRgb[kind + 1] or navKindRgb[1])
+    navCell(6, navPalette[d1 + 1])
+    navCell(7, navPalette[d2 + 1])
+    navCell(8, navPalette[check + 1])
+    navStrip:Show()
+    return true
+end
+local function requestFile()
+    if type(io) ~= "table" or type(io.open) ~= "function" then return false end
+    local ok, file = pcall(io.open, REQUEST, "a")
+    if not ok or not file then return false end
+    return pcall(function() file:write("1\n"); file:close() end) and true or false
+end
+-- Ask the launcher to inject the override chord (1) or Num Lock (2). The pixel
+-- strip is the real channel; a file write is only used when io exists.
+local function requestLauncher(kind)
+    local painted = paintRequest(kind)
+    if kind == KIND_NUMLOCK then requestFile() end
+    return painted
+end
 
 local hud = CreateFrame("Frame", "WFP_NavigationAssistHUD", UIParent)
 hud:SetSize(280, 110)
@@ -38,13 +104,6 @@ local function show(title, text)
 end
 local function say(text) print("|cff63c5ffWFP GPS|r " .. text) end
 
-local function requestToggle()
-    if type(io) ~= "table" or type(io.open) ~= "function" then return false end
-    local ok, file = pcall(io.open, REQUEST, "a")
-    if not ok or not file then return false end
-    return pcall(function() file:write("1\n"); file:close() end) and true or false
-end
-
 local function readAutorun()
     if type(IsAutoRunActive) ~= "function" then return nil end
     local ok, value = pcall(IsAutoRunActive)
@@ -55,20 +114,22 @@ end
 -- One edge of native auto-run. ToggleAutoRun is protected: pcall does not make a
 -- timer, OnUpdate, slash, or HUD-button call legal, and a forbidden call disables
 -- the whole addon. Only a hardware click on WFP_NavAssistToggle may try it.
--- Every other path asks the launcher (nav-request.txt) to tap Num Lock.
+-- Insecure paths must not request the F12 chord (that re-enters onToggle); they
+-- ask the launcher to tap Num Lock instead.
 local function setAutorun(wantOn)
     if not G.shouldToggleAutorun(readAutorun(), wantOn) then
         autorunOn = wantOn
         return true
     end
-    local toggled = false
-    if inHardwareToggle and type(ToggleAutoRun) == "function" then
-        toggled = pcall(ToggleAutoRun)
+    if inHardwareToggle and type(ToggleAutoRun) == "function" and pcall(ToggleAutoRun) then
+        autorunOn = wantOn
+        return true
     end
-    if not toggled and requestToggle() then toggled = true end
-    if not toggled then return false end
-    autorunOn = wantOn
-    return true
+    if requestLauncher(KIND_NUMLOCK) then
+        autorunOn = wantOn
+        return true
+    end
+    return false
 end
 
 local function apiTable()
@@ -270,13 +331,28 @@ local function button(text, x, fn)
     b:SetText(text)
     b:SetScript("OnClick", fn)
 end
-button("跟随", 16, onToggle)
+-- HUD buttons are addon UI clicks, not WFP_NavAssistToggle, so they must not
+-- call ToggleAutoRun or startFollow themselves. A chord request lets the
+-- launcher inject ALT-CTRL-SHIFT-F12 and the hardware OnClick run onToggle.
+button("跟随", 16, function()
+    userHid = false
+    if state == "OFF" then state = "ADVISORY" end
+    hud:Show()
+    requestLauncher(KIND_CLICK)
+    if state ~= "FOLLOW" and not autorunOn then
+        show("GPS 导航", "正在请求自动奔跑…")
+    end
+end)
 button("停止", 154, function()
     userHid = false
     if not hud:IsShown() then hud:Show() end
     if state == "OFF" then state = "ADVISORY" end
-    if state == "FOLLOW" or autorunOn then stopFollow("手动停止")
-    else show("GPS 导航", "当前没有自动奔跑"); say("当前没有自动奔跑") end
+    if state == "FOLLOW" or autorunOn then
+        requestLauncher(KIND_CLICK)
+    else
+        show("GPS 导航", "当前没有自动奔跑")
+        say("当前没有自动奔跑")
+    end
 end)
 
 -- Off-screen click target for the control button. Not listed in WoW's keybind UI.
@@ -301,6 +377,7 @@ hud:SetScript("OnUpdate", function(_, dt)
     elapsed = elapsed + dt
     if elapsed < period then return end
     elapsed = 0
+    bindKey()
     if state == "OFF" then return end
     if not pcall(update) then stopFollow("更新异常") end
 end)
@@ -330,13 +407,13 @@ SLASH_WFPNAV1 = "/wfpnav"
 SlashCmdList.WFPNAV = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
     if msg == "stop" then
-        if state == "FOLLOW" or autorunOn then stopFollow("手动停止") else say("当前没有自动奔跑") end
+        if state == "FOLLOW" or autorunOn then requestLauncher(KIND_CLICK) else say("当前没有自动奔跑") end
     elseif msg == "off" then
-        if state == "FOLLOW" or autorunOn then stopFollow("手动关闭") end
+        if state == "FOLLOW" or autorunOn then requestLauncher(KIND_NUMLOCK) end
         userHid = true
         state = "OFF"
         hud:Hide()
-    elseif msg == "toggle" then onToggle()
+    elseif msg == "toggle" then requestLauncher(KIND_CLICK)
     elseif msg == "on" or msg == "" then
         userHid = false
         if state == "OFF" then state = "ADVISORY" end
@@ -348,3 +425,4 @@ state = "ADVISORY"
 hud:Show()
 show("GPS 导航", "选择步行路线后，按控件上的「导航自动奔跑」")
 bindKey()
+navScale()

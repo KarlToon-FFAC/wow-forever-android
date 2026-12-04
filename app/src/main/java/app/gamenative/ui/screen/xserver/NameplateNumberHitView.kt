@@ -76,7 +76,9 @@ internal class NameplateNumberHitView(context: Context) : View(context) {
                 val i = event.actionIndex
                 if (event.getPointerId(i) != pointerId) return pointerId != MotionEvent.INVALID_POINTER_ID
                 val number = downNumber
-                val tap = !dragged && number > 0 && hitNumber(event.getX(i), event.getY(i)) == number
+                // A short press that started on the number still selects if the finger stays
+                // inside touch slop, even when UP is a few pixels outside the 22dp circle.
+                val tap = !dragged && number > 0
                 pointerId = MotionEvent.INVALID_POINTER_ID
                 downNumber = 0
                 if (tap) onSelect?.invoke(number)

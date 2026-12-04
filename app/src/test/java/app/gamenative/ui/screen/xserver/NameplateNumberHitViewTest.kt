@@ -61,4 +61,11 @@ class NameplateNumberHitViewTest {
         assertEquals(3, view.hitNumber(115f, 100f))
         assertEquals(1, view.hitNumber(105f, 100f))
     }
+
+    @Test fun aShortPressStillSelectsIfUpLeavesTheCircleInsideTouchSlop() {
+        assertTrue(view.onTouchEvent(ev(MotionEvent.ACTION_DOWN, 218f, 150f)))
+        // 22dp radius; this UP is a few pixels outside the circle but not a drag.
+        assertTrue(view.onTouchEvent(ev(MotionEvent.ACTION_UP, 224f, 150f)))
+        assertEquals(listOf(2), picks)
+    }
 }

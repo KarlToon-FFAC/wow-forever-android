@@ -128,4 +128,30 @@ class PortraitControlLayoutOriginTest {
             1L, 1L, action, 1, properties, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
         )
     }
+
+    @Test fun unhandledListenerReceivesTheFullTapSoANameplateHitCanSelect() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val overlay = InputControlsView(context).apply {
+            layout(0, 0, 1080, 2000)
+            setLayoutOriginFraction(0.45f)
+            setSeparateGameSurface(true)
+            touchpadView = io.mockk.mockk(relaxed = true)
+            setProfile(ControlsProfile(context, 3))
+        }
+        val seen = mutableListOf<Int>()
+        overlay.setUnhandledTouchListener { event ->
+            seen += event.actionMasked
+            true
+        }
+        val down = motion(MotionEvent.ACTION_DOWN, 200f, 80f)
+        val up = motion(MotionEvent.ACTION_UP, 202f, 81f)
+        try {
+            assertTrue(overlay.onTouchEvent(down))
+            assertTrue(overlay.onTouchEvent(up))
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), seen)
+    }
 }
