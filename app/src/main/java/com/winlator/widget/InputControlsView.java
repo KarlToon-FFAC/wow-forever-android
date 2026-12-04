@@ -2451,6 +2451,9 @@ public class InputControlsView extends View {
     public void handleInputEvent(Binding binding, boolean isActionDown, float offset, Object source) {
         if (binding == null || binding == Binding.NONE) return;
         if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return;
+        if (app.gamenative.actionbar.NavigationAssist.handle(binding, isActionDown, () -> {
+            if (xServer != null) app.gamenative.actionbar.NavigationAssist.tap(xServer);
+        })) return;
 
         if (binding == Binding.GYRO_MODIFIER) {
             setGyroModifierPressed(source, isActionDown);
