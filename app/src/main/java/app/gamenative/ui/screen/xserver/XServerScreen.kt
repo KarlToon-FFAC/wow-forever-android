@@ -2540,7 +2540,9 @@ fun XServerScreen(
                 }
                 split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, PORTRAIT_CONTROLS_PERCENT.toFloat()))
                 // Overlay the whole phone so buttons can sit on the game (upper half). Saved Y stays
-                // relative to this dock so existing portrait layouts do not jump.
+                // relative to this dock so existing portrait layouts do not jump. InputControlsView
+                // must pass empty upper-half taps through to the canvas and keep shooter quadrants
+                // inside the lower dock — the overlay is not a full-screen four-quadrant surface.
                 icView.setLayoutOriginFraction(PORTRAIT_GAME_PERCENT / 100f)
                 val overlayIndex = (0 until mainRoot.childCount).firstOrNull { child ->
                     val v = mainRoot.getChildAt(child)

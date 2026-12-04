@@ -602,7 +602,9 @@ public class InputControlsView extends View {
 
         readyToDraw = true;
 
-        if (usesQuadrants() && shooterModeConfig.getQuadrantGuides()) quadrantInput.draw(canvas, width, height);
+        if (usesQuadrants() && shooterModeConfig.getQuadrantGuides()) {
+            quadrantInput.draw(canvas, width, getLayoutOriginY(), height);
+        }
         if (editMode) {
             drawGrid(canvas);
             drawCursor(canvas);
@@ -1983,9 +1985,13 @@ public class InputControlsView extends View {
             }
         }
         if (!handled) {
+            // Portrait ICV is a full-screen overlay so buttons can sit on the game, but
+            // the shooter dock (quadrants / left-right zones) stays in the lower block.
+            // Empty upper-half taps must fall through to the canvas.
+            if (y < getLayoutOriginY()) return false;
             if (usesQuadrants()) {
                 if (!overControl) {
-                    int index = ShooterQuadrantInput.index(x, y, getWidth(), getHeight());
+                    int index = ShooterQuadrantInput.index(x, y, getWidth(), getLayoutOriginY(), getHeight());
                     quadrantInput.down(pointerId, x, y, eventTime, index, shooterModeConfig.getQuadrants().get(index), !radialMenuOpen);
                 }
                 return true;
