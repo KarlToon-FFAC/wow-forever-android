@@ -5,7 +5,7 @@
 -- appended to nav-request.txt and the launcher taps its existing Num Lock autorun key.
 local G = WFP_NavGeometry
 local period = 0.25
-local state, userHid, autorunOn, holdStop = "ADVISORY", false, false, false
+local state, userHid, autorunOn, holdStop, inHardwareToggle = "ADVISORY", false, false, false, false
 local stoppedReason = nil
 local startedAt, elapsed = nil, 0
 local lastLevel, lastContinent, lastMap, lastMode = nil, nil, nil, nil
@@ -52,16 +52,20 @@ local function readAutorun()
     return nil
 end
 
--- One edge of native auto-run. ToggleAutoRun from this click is the public call.
--- A thrown protected call asks the launcher to tap Num Lock instead of calling it twice.
+-- One edge of native auto-run. ToggleAutoRun is protected: pcall does not make a
+-- timer, OnUpdate, slash, or HUD-button call legal, and a forbidden call disables
+-- the whole addon. Only a hardware click on WFP_NavAssistToggle may try it.
+-- Every other path asks the launcher (nav-request.txt) to tap Num Lock.
 local function setAutorun(wantOn)
     if not G.shouldToggleAutorun(readAutorun(), wantOn) then
         autorunOn = wantOn
         return true
     end
     local toggled = false
-    if type(ToggleAutoRun) == "function" and pcall(ToggleAutoRun) then toggled = true
-    elseif requestToggle() then toggled = true end
+    if inHardwareToggle and type(ToggleAutoRun) == "function" then
+        toggled = pcall(ToggleAutoRun)
+    end
+    if not toggled and requestToggle() then toggled = true end
     if not toggled then return false end
     autorunOn = wantOn
     return true
@@ -280,7 +284,12 @@ local toggle = CreateFrame("Button", "WFP_NavAssistToggle", UIParent)
 toggle:SetSize(1, 1)
 toggle:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -8, 8)
 toggle:RegisterForClicks("AnyDown")
-toggle:SetScript("OnClick", onToggle)
+toggle:SetScript("OnClick", function()
+    inHardwareToggle = true
+    local ok, err = pcall(onToggle)
+    inHardwareToggle = false
+    if not ok then error(err) end
+end)
 local function bindKey()
     if InCombatLockdown and InCombatLockdown() then return end
     if type(SetOverrideBindingClick) ~= "function" then return end

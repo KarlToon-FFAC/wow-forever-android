@@ -21,7 +21,9 @@ class NameplateNumberTrackerTest {
             null,
             10,
         )
-        assertEquals(listOf(2 to p(350, 298), 5 to NameplateNumberTracker.fallbackFromBar(p(800, 200))), t.targets(10))
+        val number2 = NameplateNumberTracker.numberFromBadgeMarker(p(350, 298))
+        assertEquals(p(350, 276), number2)
+        assertEquals(listOf(2 to number2, 5 to NameplateNumberTracker.fallbackFromBar(p(800, 200))), t.targets(10))
         assertEquals(p(760, 200), NameplateNumberTracker.fallbackFromBar(p(800, 200)))
         assertFalse(t.nextRegion(10) == null) // after a full scan, follow in a box
         assertEquals(1, t.fullScans)
@@ -37,6 +39,7 @@ class NameplateNumberTrackerTest {
     @Test fun aMissInsideTheFollowBoxDropsThatNumberAndAsksForAFullScan() {
         t.onMarkers(mapOf(EnemyMarker.badgeIndex(3) to p(200, 150)), null, 0)
         val box = t.nextRegion(10)!!
+        assertTrue(box.contains(NameplateNumberTracker.numberFromBadgeMarker(p(200, 150))))
         assertTrue(box.contains(p(200, 150)))
         t.onMarkers(emptyMap(), box, 20)
         assertTrue(t.targets(20).isEmpty())
@@ -60,5 +63,11 @@ class NameplateNumberTrackerTest {
         assertNull(ActionBarSync.unionScanRegion(a, null))
         assertNull(ActionBarSync.unionScanRegion(null, b))
         assertNull(ActionBarSync.unionScanRegion(null, null))
+    }
+
+    @Test fun discoveryScanSlowsDownUntilAPlateOrEnemyWireAppears() {
+        assertEquals(NameplateNumberTracker.FULL_SCAN_MS, NameplateNumberTracker.scanInterval(false, false))
+        assertEquals(NameplateNumberTracker.SCAN_INTERVAL_MS, NameplateNumberTracker.scanInterval(true, false))
+        assertEquals(NameplateNumberTracker.SCAN_INTERVAL_MS, NameplateNumberTracker.scanInterval(false, true))
     }
 }

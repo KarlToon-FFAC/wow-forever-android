@@ -64,7 +64,7 @@ internal class NameplateNumberTracker {
             known.clear()
             for (k in 1..EnemyWire.MAX_SLOTS) {
                 val badge = badges[k]
-                val point = badge ?: bars[k]?.let(::fallbackFromBar) ?: continue
+                val point = badge?.let(::numberFromBadgeMarker) ?: bars[k]?.let(::fallbackFromBar) ?: continue
                 known[k] = Sample(point, now, badge != null)
             }
             needFull = false
@@ -74,7 +74,7 @@ internal class NameplateNumberTracker {
         for (k in 1..EnemyWire.MAX_SLOTS) {
             val badge = badges[k]?.takeIf { region.contains(it) }
             val bar = bars[k]?.takeIf { region.contains(it) }
-            val point = badge ?: bar?.let(::fallbackFromBar)
+            val point = badge?.let(::numberFromBadgeMarker) ?: bar?.let(::fallbackFromBar)
             if (point != null) {
                 known[k] = Sample(point, now, badge != null)
                 continue
@@ -92,9 +92,15 @@ internal class NameplateNumberTracker {
         /**
          * When only the bar marker is visible (an older addon without badge markers), aim this many
          * X-screen pixels left of it, towards the number in front of the plate. The live addon places
-         * a badge marker at the number itself, which this tracker prefers.
+         * a badge marker just under the number, which this tracker prefers and then lifts to the glyph.
          */
         const val FALLBACK_BAR_TO_BADGE_X = -40
+        /**
+         * The live addon anchors the badge color-code 22 badge-frame units below the number so the
+         * glyph stays readable. Added to the scanned centre (Android Y grows down: the number is above
+         * the marker). Matches ActionBars.lua `SetPoint(..., 0, -22)`.
+         */
+        const val BADGE_MARK_TO_NUMBER_Y = -22
         const val REGION_HALF_WIDTH = 160
         const val REGION_HALF_HEIGHT = 96
         const val REGION_MAX_AGE_MS = 250L
@@ -105,5 +111,12 @@ internal class NameplateNumberTracker {
 
         fun fallbackFromBar(marker: ScreenPoint) =
             ScreenPoint(marker.x + FALLBACK_BAR_TO_BADGE_X, marker.y)
+
+        fun numberFromBadgeMarker(marker: ScreenPoint) =
+            ScreenPoint(marker.x, marker.y + BADGE_MARK_TO_NUMBER_Y)
+
+        /** No live wire and no recent markers: a slower full-frame search still looks for new plates. */
+        fun scanInterval(hasLivingEnemies: Boolean, hasTargets: Boolean) =
+            if (!hasLivingEnemies && !hasTargets) FULL_SCAN_MS else SCAN_INTERVAL_MS
     }
 }
