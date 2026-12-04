@@ -23,6 +23,14 @@ class ShooterQuadrantInputTest {
         assertEquals(listOf(0,1,2,3), listOf(75f to 25f,25f to 25f,25f to 75f,75f to 75f).map {
             ShooterQuadrantInput.index(it.first, it.second, 100, 100)
         })
+        // Dock starts at y=40 on a 100-tall view: mid-line is 70, not the screen midpoint.
+        assertEquals(listOf(0, 1, 2, 3), listOf(75f to 50f, 25f to 50f, 25f to 85f, 75f to 85f).map {
+            ShooterQuadrantInput.index(it.first, it.second, 100, 40, 100)
+        })
+        assertEquals(
+            ShooterQuadrantInput.index(25f, 25f, 100, 100),
+            ShooterQuadrantInput.index(25f, 25f, 100, 0, 100),
+        )
         val config = ShooterModeConfig(quadrantsEnabled = true, quadrantGuides = false,
             quadrants = ShooterQuadrant.defaults.mapIndexed { i,q -> if (i == 2) q.copy(drag = QuadrantDrag.HOLD_KEY, held = "KEY_SPACE") else q })
         assertEquals(config, ShooterModeConfig.fromJson(config.toJson()))

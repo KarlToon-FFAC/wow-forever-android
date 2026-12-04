@@ -100,12 +100,26 @@ final class ShooterQuadrantInput {
     }
 
     static int index(float x, float y, int width, int height) {
-        return y < height * .5f ? (x < width * .5f ? 1 : 0) : (x < width * .5f ? 2 : 3);
+        return index(x, y, width, 0, height);
+    }
+
+    /**
+     * Four quadrants of the control dock only. {@code originY} is the top of that dock
+     * (0 when the view itself is the dock). The game canvas above it is not part of the grid.
+     */
+    static int index(float x, float y, int width, int originY, int height) {
+        float midY = originY + (height - originY) * .5f;
+        return y < midY ? (x < width * .5f ? 1 : 0) : (x < width * .5f ? 2 : 3);
     }
 
     void draw(Canvas canvas, int width, int height) {
-        canvas.drawLine(0, height * .5f, width, height * .5f, grid);
-        canvas.drawLine(width * .5f, 0, width * .5f, height, grid);
+        draw(canvas, width, 0, height);
+    }
+
+    void draw(Canvas canvas, int width, int originY, int height) {
+        float midY = originY + (height - originY) * .5f;
+        canvas.drawLine(0, midY, width, midY, grid);
+        canvas.drawLine(width * .5f, originY, width * .5f, height, grid);
     }
 
     void down(int id, float x, float y, long time, int index, ShooterQuadrant config, boolean allowTap) {
