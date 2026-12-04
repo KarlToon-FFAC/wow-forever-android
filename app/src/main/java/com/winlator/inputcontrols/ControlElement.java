@@ -1083,7 +1083,7 @@ public class ControlElement {
         else {
             BindingCombo bindingCombo = getBindingComboAt(0);
             Binding binding = bindingCombo.getPrimaryBinding();
-            if (bindingCombo.isSingleBinding() && binding.isTargetNameplateClick()) return binding.shortLabel();
+            if (bindingCombo.isSingleBinding() && (binding.isTargetNameplateClick() || binding.isNavigationAutoRun())) return binding.shortLabel();
             String text = bindingCombo.toString().replace("NUMPAD ", "NP").replace("BUTTON ", "").replace("SHOW KEYBOARD", "KEY");
             if (text.length() > 7) {
                 String[] parts = text.split(" ");

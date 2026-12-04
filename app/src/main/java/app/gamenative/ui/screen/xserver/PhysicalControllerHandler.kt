@@ -79,6 +79,10 @@ class PhysicalControllerHandler(
     private var radialMenuOpenerKeyCode = KeyEvent.KEYCODE_UNKNOWN
     private var radialMenuOpenerDeviceId = UNKNOWN_DEVICE_ID
 
+    init {
+        xServer?.let { app.gamenative.actionbar.NavigationAutoRun.attachServer(it) }
+    }
+
     private fun releaseActiveAxes(
         exceptSource: PhysicalInputSource? = null,
         deviceId: Int? = null,
@@ -777,6 +781,7 @@ class PhysicalControllerHandler(
     ) {
         if (binding == Binding.NONE) return
         if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return
+        if (app.gamenative.actionbar.NavigationAutoRun.handle(binding, isActionDown)) return
 
         if (binding == Binding.GYRO_MODIFIER) {
             setGyroModifierPressed(sourceDeviceId, sourceKeyCode, sourceController, isActionDown)
