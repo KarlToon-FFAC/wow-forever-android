@@ -1,6 +1,13 @@
 package app.gamenative.ui.component.dialog
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -172,6 +179,29 @@ internal const val NEARBY_PARTY_HINT =
     "打开时按当前队伍里实际存在的成员数自动生成 1–5 格（单人 1 格），显示队友姓名；整格按职业着色，并按当前血量百分比填充，无需逐格绑定队友"
 internal const val NEARBY_ENEMIES_HINT =
     "打开时按周围可攻击的敌对和中立单位数量自动生成 1–12 格，编号和颜色与姓名板徽标一致；无需逐格绑定敌方 #x"
+internal const val THREAT_TITLE = "敌方格显示仇恨信息"
+internal const val THREAT_HINT =
+    "按你对该单位的仇恨状态给敌方格着色（不在仇恨表保持原背景），你正在攻击的目标天蓝色发光，并在徽标下方小字显示它正在攻击谁（我 / 队友名 / 宠物 / 其他单位名）"
+internal const val THREAT_RESET = "恢复默认配色"
+/** Settings rows top to bottom: status 3 (most urgent) first. Index = UnitThreatSituation status. */
+internal val THREAT_STATE_LABELS = listOf(
+    "未持有仇恨，仇恨较低（状态 0）",
+    "未持有仇恨，但仇恨较高（状态 1）",
+    "不稳定地持有仇恨（状态 2）",
+    "稳定持有仇恨（状态 3）",
+)
+/** Colour choices for a threat state; the defaults (green, yellow, orange, red) are among them. */
+internal val THREAT_SWATCHES = listOf(
+    0xFFEF4444.toInt(), 0xFFB91C1C.toInt(), 0xFFF97316.toInt(), 0xFFF59E0B.toInt(), 0xFFFACC15.toInt(),
+    0xFF84CC16.toInt(), 0xFF22C55E.toInt(), 0xFF14B8A6.toInt(), 0xFF3B82F6.toInt(), 0xFFA855F7.toInt(),
+    0xFFEC4899.toInt(), 0xFF6B7280.toInt(),
+)
+/** Swatches offered for a state: a custom saved colour (not in the list) is kept selectable up front. */
+internal fun threatSwatches(current: Int): List<Int> =
+    if (current in THREAT_SWATCHES) THREAT_SWATCHES else listOf(current) + THREAT_SWATCHES
+/** The threat section shows for menus whose cells can hold enemies. */
+internal fun showsThreatSettings(nearbyEnemies: Boolean, nearbyParty: Boolean, enemySlots: Boolean): Boolean =
+    nearbyEnemies || (!nearbyParty && enemySlots)
 internal const val TAP_BINDING_TITLE = "轻点默认按键"
 internal const val TAP_BINDING_HINT = "未选择任何选项直接轻点按钮时触发（例如绑定 Tab 快速选最近敌人）"
 internal const val TAP_BINDING_NONE = "无"
@@ -233,6 +263,8 @@ private fun RadialMenuEditor(
     var nearbyEnemies by remember(menu) { mutableStateOf(menu.isNearbyEnemies) }
     var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies) }
     var tapBinding by remember(menu) { mutableStateOf(menu.tapBindingCombo) }
+    var threatDisplay by remember(menu) { mutableStateOf(menu.isThreatDisplay) }
+    val threatColorDrafts = remember(menu) { mutableStateListOf<Int>().apply { addAll(menu.threatColors.toList()) } }
     var editingTapBinding by remember { mutableStateOf(false) }
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
     var slotCount by remember(menu) {
@@ -273,6 +305,8 @@ private fun RadialMenuEditor(
             isNearbyEnemies = nearbyEnemies
             isNearbyParty = nearbyParty && !nearbyEnemies
             tapBindingCombo = tapBinding
+            isThreatDisplay = threatDisplay
+            threatColorDrafts.forEachIndexed { status, color -> setThreatColor(status, color) }
         }
         for (index in 0 until slotCount) {
             nextMenu.addSlot(slots[index].toSlot())
@@ -363,6 +397,23 @@ private fun RadialMenuEditor(
                 subtitle = { Text(NEARBY_PARTY_HINT) },
                 state = nearbyParty, onCheckedChange = { nearbyParty = it; if (it) nearbyEnemies = false },
             )
+            if (showsThreatSettings(nearbyEnemies, nearbyParty, (0 until slotCount).any { slots[it].enemyIndex > 0 })) {
+                com.alorma.compose.settings.ui.SettingsSwitch(
+                    colors = settingsTileColors(),
+                    title = { Text(THREAT_TITLE) },
+                    subtitle = { Text(THREAT_HINT) },
+                    state = threatDisplay, onCheckedChange = { threatDisplay = it },
+                )
+                if (threatDisplay) {
+                    for (status in 3 downTo 0) {
+                        ThreatColorSetting(THREAT_STATE_LABELS[status], threatColorDrafts[status]) { threatColorDrafts[status] = it }
+                    }
+                    TextButton(
+                        onClick = { RadialMenu.DEFAULT_THREAT_COLORS.forEachIndexed { i, c -> threatColorDrafts[i] = c } },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) { Text(THREAT_RESET) }
+                }
+            }
             SettingsMenuLink(
                 colors = settingsTileColors(),
                 title = { Text(TAP_BINDING_TITLE) },
@@ -514,6 +565,29 @@ private fun RadialMenuEditor(
                 bindingSlotToEdit = null
             },
         )
+    }
+}
+
+@Composable
+private fun ThreatColorSetting(label: String, selected: Int, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (color in threatSwatches(selected)) {
+                val chosen = color == selected
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(color))
+                        .border(if (chosen) 3.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.onSurface else Color(0x66000000), CircleShape)
+                        .clickable { onSelect(color) },
+                )
+            }
+        }
     }
 }
 

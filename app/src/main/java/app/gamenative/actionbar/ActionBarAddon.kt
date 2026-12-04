@@ -67,6 +67,14 @@ object ActionBarAddon {
         }
         return into
     }
+    /** True when a radial menu with enemy cells shows threat on them (see [RadialMenu.usesThreat]). */
+    internal fun collectThreat(profile: JSONObject): Boolean {
+        val menus = profile.optJSONArray("radialMenus") ?: return false
+        for (i in 0 until menus.length()) {
+            if (RadialMenu.fromJSONObject(menus.optJSONObject(i) ?: continue).usesThreat()) return true
+        }
+        return false
+    }
     /** True when a radial slot is bound to a party member, or a whole menu is bound to the party roster. */
     internal fun collectParty(profile: JSONObject): Boolean {
         val menus = profile.optJSONArray("radialMenus") ?: return false
@@ -92,10 +100,13 @@ object ActionBarAddon {
      * [targetPlate] asks the addon for the current target's plate marker. Without enemy numbers it only
      * marks plates (the numbered badges stay hidden), so clicking the target works on its own.
      */
-    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>, targetPlate: Boolean = false, party: Boolean = false): String = buildString {
+    internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>, targetPlate: Boolean = false, party: Boolean = false,
+                          threat: Boolean = false): String = buildString {
         append("local _, ns = ...\nns.slots = {${slots.joinToString(",")}}\n")
-        if (party) append("ns.party = true\n")
-        val target = if (targetPlate) ", target=true" else ""
+        // Threat captions name party holders, so the roster is relayed with it.
+        val withThreat = threat && enemies.isNotEmpty()
+        if (party || withThreat) append("ns.party = true\n")
+        val target = (if (targetPlate) ", target=true" else "") + (if (withThreat) ", threat=true" else "")
         val count = enemies.keys.maxOrNull()
         if (count == null) {
             if (targetPlate) append("ns.enemy = {count=0$target, dirs={}}\n")
@@ -109,6 +120,7 @@ object ActionBarAddon {
         val enemies = sortedMapOf<Int, Int?>()
         var targetPlate = false
         var party = false
+        var threat = false
         InputControlsManager.getProfilesDir(context).listFiles { f -> f.name.endsWith(".icp") }?.forEach { f ->
             runCatching {
                 val text = AtomicFile(f).openRead().bufferedReader().use { it.readText() }
@@ -117,13 +129,14 @@ object ActionBarAddon {
                 collectEnemies(profile, enemies)
                 if (usesTargetNameplateClick(text)) targetPlate = true
                 if (collectParty(profile)) party = true
+                if (collectThreat(profile)) threat = true
             }.onFailure { Log.w("ActionBars", "Cannot read ${f.name}", it) }
         }
         ActionBarSync.hasActionSlots = slots.isNotEmpty()
         EnemySync.enabled = enemies.isNotEmpty() || targetPlate
-        PartySync.enabled = party
+        PartySync.enabled = party || (threat && enemies.isNotEmpty())
         ActionBarSync.enabled = true
-        write(dir, "Slots.lua", slotsLua(slots, enemies, targetPlate, party).toByteArray())
+        write(dir, "Slots.lua", slotsLua(slots, enemies, targetPlate, party, threat).toByteArray())
     }
     private fun write(dir: File, name: String, bytes: ByteArray) {
         val f = AtomicFile(File(dir, name))

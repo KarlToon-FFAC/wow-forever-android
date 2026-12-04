@@ -4,7 +4,7 @@ import java.nio.IntBuffer
 import kotlin.math.atan2
 
 /** Paints Lua relay words, and optionally the secret-driven progress strips and dials, like the GPU would. */
-internal class WirePixels(private val words: List<Int>, val slots: Int, extraRows: Int = 0) {
+internal class WirePixels(private val words: List<Int>, val slots: Int, extraRows: Int = 0, threatRows: Boolean = false) {
     companion object {
         const val STRIDE = 320
         fun csv(name: String): List<List<Int>> =
@@ -16,7 +16,8 @@ internal class WirePixels(private val words: List<Int>, val slots: Int, extraRow
     val stripRow = barEnd / 64 + 1
     val dialRow = stripRow + (slots + 3) / 4
     val height = maxOf((words.size + 63) / 64 * 2, (dialRow + (slots + 15) / 16 * 8) * 2,
-        (PartyWire.stripRow(PartyWire.start(slots)) + PartyWire.STRIP_ROWS) * 2) + extraRows
+        (PartyWire.stripRow(PartyWire.start(slots)) + PartyWire.STRIP_ROWS) * 2,
+        if (threatRows) (EnemyThreat.row(slots) + 8) * 2 else 0) + extraRows
     val pixels: IntBuffer = IntBuffer.allocate(STRIDE * height)
 
     init {
@@ -34,6 +35,9 @@ internal class WirePixels(private val words: List<Int>, val slots: Int, extraRow
     /** The health strip below the party trailer for entry [e] (0 = player), as the StatusBar widget would draw it. */
     fun partyStrip(e: Int, fill: Float) =
         drawStrip(e % 4 * 64, (PartyWire.stripRow(PartyWire.start(slots)) + e / 4) * 2, fill)
+
+    /** The threat strip of enemy number [k] (1..12), as the StatusBar driven by a secret status would draw it. */
+    fun threatStrip(k: Int, fill: Float) = drawStrip((k - 1) % 4 * 64, (EnemyThreat.stripRow(slots) + (k - 1) / 4) * 2, fill)
 
     private fun drawStrip(x0: Int, y0: Int, fill: Float) {
         val lit = fill * 60

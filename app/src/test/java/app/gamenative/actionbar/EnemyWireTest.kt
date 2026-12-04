@@ -37,7 +37,7 @@ class EnemyWireTest {
         val frame = WirePixels(damaged, 1).decode()!!
         assertNull(frame.enemies)
         assertNotNull(frame.slots[1])
-        val unknownVersion = words.toMutableList().apply { this[enemyStart + 1] = 5 }
+        val unknownVersion = words.toMutableList().apply { this[enemyStart + 1] = 6 }
         assertNull(WirePixels(unknownVersion, 1).decode()!!.enemies)
         assertNull(WirePixels(words.take(enemyStart), 1).decode()!!.enemies)
     }

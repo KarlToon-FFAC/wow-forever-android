@@ -1,5 +1,5 @@
 -- Run with Lua 5.1+ from the project root. Drive the real addon with WoW API fixtures.
--- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars, targetonly, party.
+-- Modes (arg[2]): default, stance, character, surnames, emptyrealm, enemy, enemyguid, enemyfull, bars, targetonly, party, threat.
 local hooks, cells, events, aliases = {}, {}, {}, {}
 local unitEvents = {}
 local busy = { ["CTRL-SHIFT-A"]="OPENALLBAGS", ["1"]="ACTIONBUTTON1" }
@@ -89,14 +89,20 @@ local function frame(kind, name, parent, template)
     function f:CreateFontString() local r=recorder(f); f.label=r; return r end
     function f:CreateTexture()
         if f ~= main then local r=recorder(f); f.textures=f.textures or {}; f.textures[#f.textures+1]=r; return r end
-        local index
+        local index, code, alpha
         local t = {}
         function t:SetPoint(_,_,_,x,y)
             if x % 4 == 0 and y % 2 == 0 then index = (-y/2)*64 + x/4 end
         end
+        local function paint() if index and code then cells[index+1]=(alpha or 1) >= .5 and code or 0 end end
         function t:SetColorTexture(r,g,b)
-            if index then cells[index+1]=math.floor(r*15+.5)*256+math.floor(g*15+.5)*16+math.floor(b*15+.5) end
+            code=math.floor(r*15+.5)*256+math.floor(g*15+.5)*16+math.floor(b*15+.5); paint()
         end
+        -- Widgets may take secret alphas: a lit cell shows its colour, an unlit one the black behind it.
+        function t:SetAlpha(a) alpha=a; paint() end
+        function t:SetAlphaFromBoolean(v, yes, no)
+            if rawget(_G, "noAlphaBool") then error("SetAlphaFromBoolean unavailable") end
+            alpha = reveal(v) and (yes or 1) or (no or 0); paint() end
         return setmetatable(t, {__index=function() return noop end})
     end
     if parent and parent.kids then f:SetParent(parent) end
@@ -147,7 +153,8 @@ local stanceMode = mode=="stance"
 local enemyFull = mode=="enemyfull"
 local guidMode = mode=="enemyguid"
 local targetOnly = mode=="targetonly"
-local enemyMode = mode=="enemy" or guidMode or targetOnly
+local threatMode = mode=="threat"
+local enemyMode = mode=="enemy" or guidMode or targetOnly or threatMode
 local barsMode = mode=="bars"
 local partyMode = mode=="party"
 local selected = {1,13,25,37,49,61,73,85,96}
@@ -204,7 +211,7 @@ if enemyMode then
         if u=="mouseover" then return mouseover~=nil end
         return unitField(u,"exists") or false
     end
-    function UnitCanAttack(_,u) return unitField(u,"hostile") or false end
+    function UnitCanAttack(_,u) if u=="target" then u=target end; return u and unitField(u,"hostile") or false end
     function UnitIsDead(u) return unitField(u,"dead") or false end
     function UnitIsUnit(a,b)
         if a=="mouseover" then
@@ -231,6 +238,45 @@ local enemyConfig = enemyMode and {count=4, dirs={[1]=0,[2]=90,[3]=180,[4]=270}}
 if enemyFull then enemyConfig = {count=12, nearby=true, dirs={}} end
 -- Only the "click the current target's nameplate" button is bound: no enemy numbers anywhere.
 if targetOnly then enemyConfig = {count=0, target=true, dirs={}} end
+-- A radial menu shows threat on its enemy cells.
+if threatMode then enemyConfig = {count=12, nearby=true, threat=true, dirs={}} end
+-- Threat fixtures: units[np].threat (nil: not on the table) and units[np].holder (a unit token the
+-- holder is, a stranger's name, or nil for no target). secretThreat / secretHolder hide the answers.
+local secretThreat, secretHolder, secretName = false, false, false
+local currentSpell, casting = false, nil
+if threatMode then
+    local baseIsUnit, baseExists = UnitIsUnit, UnitExists
+    local function holderOf(u) local np=u:match("^(nameplate%d+)target$"); return np and units[np] and units[np].holder, np end
+    function UnitThreatSituation(who, u)
+        assert(who=="player")
+        local v = units[u] and units[u].threat
+        if secretThreat then return hidden(v) end
+        return v
+    end
+    function UnitExists(u)
+        local holder, np = holderOf(u)
+        if np then return holder ~= nil end
+        return baseExists(u)
+    end
+    function UnitIsUnit(a, b)
+        local holder, np = holderOf(a)
+        if np then
+            local same = holder == b
+            if secretHolder then return hidden(same) end
+            return same
+        end
+        return baseIsUnit(a, b)
+    end
+    function UnitName(u)
+        local holder = holderOf(u)
+        if holder and not holder:match("^party%d$") and holder~="player" and holder~="pet" then
+            if secretName then return hidden(holder) end
+            return holder
+        end
+    end
+    function IsCurrentSpell(id) return id==6603 and currentSpell end
+    function UnitCastingInfo(u) if u=="player" then return casting end end
+end
 
 -- Party fixtures: roster[e] describes player (0) and party1..4. secretFields lists what the client
 -- hides in combat, curve says whether UnitHealthPercent has a ScaleTo100 curve to use.
@@ -285,8 +331,11 @@ local function layout(n)
     local barEnd = barStart + 3 + n
     local stripRow = math.floor(barEnd/64) + 1
     local dialRow = stripRow + math.ceil(n/4)
+    local partyStart=(n > 0 and dialRow + math.ceil(n/16)*8 or math.ceil(barStart/64))*64
+    -- Party trailer rows, then two rows of party strips, then the threat region.
+    local threatRow=partyStart/64 + math.ceil((4 + 5*(4+48) + 1)/64) + 2
     return {enemyStart=enemyStart, barStart=barStart, barEnd=barEnd, stripRow=stripRow, dialRow=dialRow,
-        partyStart=(n > 0 and dialRow + math.ceil(n/16)*8 or math.ceil(barStart/64))*64}
+        partyStart=partyStart, threatRow=threatRow, threatStart=threatRow*64}
 end
 local L = layout(#selected)
 local function cell(i) return cells[i+1] end
@@ -543,7 +592,7 @@ if enemyMode then
     end
     local function enemyWords()
         local s=L.enemyStart
-        assert(cell(s)==0xE4A and cell(s+1)==4 and cell(s+3)%16==12)
+        assert(cell(s)==0xE4A and cell(s+1)==5 and cell(s+3)%16==12)
         assert(cell(s+4+36)==checksum(s, s+3+36), "enemy checksum")
         local out={flags=cell(s+2)%4, cycle=math.floor((cell(s+2)%2048)/4), targetHover=cell(s+2)>=2048,
             targetSeq=math.floor(cell(s+3)/16), mode=math.floor(cell(s+4+2)/4)}
@@ -553,10 +602,14 @@ if enemyMode then
             local hover=cell(base+2)
             -- Version 4: the first number's hover word also carries 4*input mode.
             if k==1 then hover=hover%4 end
-            assert(cell(base)==k and hover>=0 and hover<=2, "hover word")
+            -- Version 5: the value word carries the threat fields above the number.
+            local value=cell(base)
+            assert(value%16==k and hover>=0 and hover<=2, "hover word")
             -- No unit on a number: never under the cursor.
             if cell(base+1)==0 then assert(hover==0, "hover on an empty number") end
-            out[k]={bits=cell(base+1), hover=hover}
+            out[k]={bits=cell(base+1), hover=hover, threat=math.floor(value/16)%8,
+                attack=math.floor(value/128)%2==1, holder=math.floor(value/256)}
+            if cell(base+1)==0 then assert(value==k, "no threat fields on an empty number") end
         end
         return out
     end
@@ -583,6 +636,142 @@ if enemyMode then
         combat=false; event("PLAYER_ENTERING_WORLD"); assert(cvars.GamePadOverlapMouseMs=="0")
         cvars.GamePadOverlapMouseMs="2000"; event("PLAYER_REGEN_ENABLED"); assert(cvars.GamePadOverlapMouseMs=="0")
         print("Target-only relay passed: plates marked without badges, numbered and friendly targets both locatable.")
+        return
+    end
+    if threatMode then
+        local T = L.threatStart
+        local function plateUnit(u, fields)
+            fields.exists, fields.hostile = true, true
+            units["nameplate"..u]=fields; platesByUnit["nameplate"..u]=plate(10+u)
+            event("NAME_PLATE_UNIT_ADDED", "nameplate"..u)
+        end
+        local function names()
+            assert(cell(T)==0xE7B and cell(T+1)==1 and cell(T+3)==0, "holder trailer header")
+            local sum, out = 0, {}
+            for i=T,T+3 do sum=(sum*31+cell(i))%4093 end
+            for e=0,3 do
+                local base=T+4+e*37
+                local size=cell(base); sum=(sum*31+size)%4093
+                local bytes={}
+                for i=1,size do bytes[i]=string.char(cell(base+i)); sum=(sum*31+cell(base+i))%4093 end
+                for i=size+1,36 do assert(cell(base+i)==0, "zero padding") end
+                if e < cell(T+2) then out[#out+1]=table.concat(bytes) else assert(size==0) end
+            end
+            assert(cell(T+4+4*37)==sum, "holder trailer checksum")
+            return out
+        end
+        local function threatStrip(k)
+            local x, y = ((k-1)%4)*64+2, -(L.threatRow + 3 + math.floor((k-1)/4))*2
+            for _,fr in ipairs(frames) do if fr.kind=="StatusBar" and fr.x==x and fr.y==y then return fr end end
+        end
+        local function stripLevel(k)
+            local bar=threatStrip(k); if not bar then return 0 end
+            local v=reveal(bar.value); if v==nil then return 0 end
+            return (v-bar.lo)/(bar.hi-bar.lo)
+        end
+        local function holderLit(k)
+            local lit={}
+            for j=1,6 do lit[j]=(cells[(L.threatRow+6)*64+(k-1)*6+j] or 0)==0xFFF end
+            return lit
+        end
+        local function settle() now=now+.3; hooks.OnUpdate(nil,.3) end
+        step()
+        assert(events.UNIT_THREAT_LIST_UPDATE and events.UNIT_THREAT_SITUATION_UPDATE and events.UNIT_TARGET)
+        assert(events.PLAYER_ENTER_COMBAT and events.START_AUTOREPEAT_SPELL and events.UNIT_SPELLCAST_SUCCEEDED)
+        assert(unitEvents.UNIT_SPELLCAST_SUCCEEDED[1]=="player", "spell casts of the player only")
+        -- #1 the player tanks it securely, #2 party1 tanks it insecurely, #3 a guard has it while the player
+        -- is high on threat, #4 no target and low threat, #5 the pet has it and the player is not on its table.
+        plateUnit(2, {threat=3, holder="player"})
+        plateUnit(5, {threat=2, holder="party1"})
+        plateUnit(7, {threat=1, holder="卫兵托马斯"})
+        plateUnit(9, {threat=0})
+        plateUnit(11, {holder="pet"})
+        combat=true; settle()
+        local wire=enemyWords()
+        assert(wire[1].threat==5 and wire[1].holder==1, "secure tank: status 3, held by the player")
+        assert(wire[2].threat==4 and wire[2].holder==2, "insecure: status 2, held by party1")
+        assert(wire[3].threat==3 and wire[3].holder==8, "high threat, held by a named stranger")
+        assert(wire[4].threat==2 and wire[4].holder==12, "low threat, nobody targeted")
+        assert(wire[5].threat==1 and wire[5].holder==6, "not on the table, the pet holds it")
+        for k=1,5 do assert(not wire[k].attack) end
+        for k=6,12 do assert(wire[k].bits==0 and wire[k].threat==0 and wire[k].holder==0) end
+        local list=names(); assert(#list==1 and list[1]=="卫兵托马斯", list[1])
+        -- Readable answers leave the strips empty and the holder cells dark.
+        for k=1,5 do assert(stripLevel(k)==0); for j=1,6 do assert(not holderLit(k)[j]) end end
+        -- Attacking: only the current target, and only while auto attack, a cast or a fresh spell says so.
+        target="nameplate2"; event("PLAYER_TARGET_CHANGED"); settle()
+        wire=enemyWords(); assert(not wire[1].attack, "a target alone is not being attacked")
+        currentSpell=true; event("UNIT_THREAT_LIST_UPDATE","nameplate2"); settle()
+        wire=enemyWords(); assert(wire[1].attack and not wire[2].attack, "auto attack on the target")
+        if arg[1] then local file=assert(io.open(arg[1],"w")); dump(file); file:write("\n") ; file:close() end
+        currentSpell=false; event("PLAYER_LEAVE_COMBAT"); settle()
+        wire=enemyWords(); assert(not wire[1].attack)
+        event("PLAYER_ENTER_COMBAT"); settle(); assert(enemyWords()[1].attack, "melee swing started")
+        event("PLAYER_LEAVE_COMBAT"); settle()
+        casting="火球术"; event("UNIT_SPELLCAST_START","player"); settle(); assert(enemyWords()[1].attack, "casting at the target")
+        casting=nil; event("UNIT_SPELLCAST_SUCCEEDED","player"); settle(); assert(enemyWords()[1].attack, "spell just landed")
+        now=now+3.1; event("UNIT_TARGET","nameplate2"); settle(); assert(not enemyWords()[1].attack, "an old spell no longer counts")
+        event("UNIT_SPELLCAST_SUCCEEDED","player"); settle(); assert(enemyWords()[1].attack)
+        target="nameplate5"; event("PLAYER_TARGET_CHANGED"); settle()
+        wire=enemyWords(); assert(not wire[1].attack and not wire[2].attack, "a spell on the old target never lights the new one")
+        -- Threat changes arrive through their events, within 0.1 s, without waiting for the 0.25 s scan.
+        units.nameplate2.threat=1; units.nameplate2.holder="party1"
+        event("UNIT_THREAT_SITUATION_UPDATE","nameplate2"); now=now+.11; hooks.OnUpdate(nil,.11)
+        wire=enemyWords(); assert(wire[1].threat==3 and wire[1].holder==2, "aggro lost to party1")
+        units.nameplate2.threat=3; units.nameplate2.holder="player"
+        -- Throttled: a second event inside 0.1 s waits for the next window.
+        event("UNIT_THREAT_SITUATION_UPDATE","nameplate2"); hooks.OnUpdate(nil,.001)
+        assert(enemyWords()[1].threat==3, "at most one threat pass per 0.1 s")
+        now=now+.11; hooks.OnUpdate(nil,.11); assert(enemyWords()[1].threat==5)
+        -- Secret threat (combat restrictions): the strip carries the status, the word says "read the strip".
+        secretThreat=true; settle()
+        wire=enemyWords()
+        for k=1,5 do assert(wire[k].threat==6, "secret threat code") end
+        assert(near(stripLevel(1), 1) and near(stripLevel(2), .75) and near(stripLevel(3), .5) and near(stripLevel(4), .25))
+        assert(stripLevel(5)==0, "a secret nil is never drawn as a status")
+        -- Secret holder: the holder cells carry UnitIsUnit, one lit cell per number at most.
+        secretHolder=true; settle()
+        wire=enemyWords()
+        for _,k in ipairs({1,2,3,5}) do assert(wire[k].holder==13, "secret holder code") end
+        assert(wire[4].holder==12, "UnitExists still says nobody is targeted")
+        local want={[1]=1,[2]=2,[5]=6}
+        for k=1,5 do
+            local lit=holderLit(k)
+            for j=1,6 do assert(lit[j]==(want[k]==j), "holder cell "..k.."/"..j) end
+        end
+        assert(#names()==0, "no names while holders are secret")
+        -- A client that cannot take a secret alpha cannot draw secret holders: unknown, never a guess.
+        _G.noAlphaBool=true; settle()
+        wire=enemyWords(); assert(wire[1].holder==0 and wire[2].holder==0 and wire[4].holder==12)
+        for j=1,6 do assert(not holderLit(1)[j]) end
+        _G.noAlphaBool=false; settle(); assert(enemyWords()[1].holder==13)
+        local file=arg[1] and assert(io.open(arg[1],"a"))
+        if file then
+            dump(file); file:write("\n")
+            local fills={}; for k=1,12 do fills[k]=math.floor(stripLevel(k)*4095+.5) end
+            file:write(table.concat(fills, ",")); file:write("\n"); file:close()
+        end
+        secretThreat=false
+        -- Secret names: the stranger is "someone else" without a name.
+        secretHolder=false; secretName=true; settle()
+        wire=enemyWords(); assert(wire[3].holder==7 and #names()==0, "secret stranger name: other, unnamed")
+        secretName=false
+        -- Five strangers: four names fit, the fifth is unnamed.
+        units.nameplate2.holder="甲"; units.nameplate5.holder="乙"; units.nameplate7.holder="丙"
+        units.nameplate9.holder="丁"; units.nameplate11.holder="戊"; settle()
+        wire=enemyWords(); list=names()
+        assert(#list==4 and wire[1].holder==8 and wire[4].holder==11 and wire[5].holder==7, "four named holders")
+        -- Two plates on the same stranger share one name entry.
+        units.nameplate5.holder="甲"; settle(); wire=enemyWords()
+        assert(wire[2].holder==8 and #names()==4)
+        -- No threat API at all: unknown everywhere, nothing breaks.
+        local api=UnitThreatSituation; UnitThreatSituation=nil; settle()
+        wire=enemyWords(); for k=1,5 do assert(wire[k].threat==0) end
+        UnitThreatSituation=api
+        -- A plate that goes away takes its threat fields with it at once.
+        event("NAME_PLATE_UNIT_REMOVED","nameplate2"); step()
+        wire=enemyWords(); assert(wire[1].bits==0 and wire[1].threat==0 and wire[1].holder==0)
+        print("Threat relay passed for four states and nil, attack detection, player/party/pet/named/unnamed holders, secret strips and holder cells, throttling and removal.")
         return
     end
     if guidMode then
@@ -709,6 +898,9 @@ if enemyMode then
     assert(not badgeOn(p1) and not badgeOn(p3) and not badgeOn(p4))
     wire=enemyWords()
     assert(wire[1].bits==1+8+16, wire[1].bits)
+    -- No layout asked for threat: the version 5 fields stay zero and no threat region is drawn.
+    for k=1,12 do assert(wire[k].threat==0 and not wire[k].attack and wire[k].holder==0) end
+    assert(not events.UNIT_THREAT_LIST_UPDATE and cells[L.threatStart+1]==nil)
     assert(wire[2].bits==1 and wire[3].bits==1 and wire[4].bits==1 and wire[5].bits==0)
     -- Current target: thick gold ring, pulsing glow driven by OnUpdate.
     target="nameplate2"; combat=true; event("PLAYER_TARGET_CHANGED"); step()
@@ -957,7 +1149,7 @@ if enemyFull then
     end
     assert(cycle, "cycle key bound")
     local s=L.enemyStart
-    assert(cell(s)==0xE4A and cell(s+1)==4 and math.floor((cell(s+2)%2048)/4)>0)
+    assert(cell(s)==0xE4A and cell(s+1)==5 and math.floor((cell(s+2)%2048)/4)>0)
     -- Stances beyond the two known forms report no key by design.
     for index=1,98 do assert(cell(23+(index-1)*7+1)>0, index) end
     print("Full layout binds all 106 actions plus the target-nearest-enemy key without collisions.")
