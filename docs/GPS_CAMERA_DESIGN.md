@@ -9,7 +9,7 @@
 ## 目录与模块
 experimental/addons/WFP_NavigationAssist：独立插件（不自动安装到 APK）。
 Geometry.lua：纯函数，读取有限数值；选择同层级下一路点，计算 atan2(dy,dx)、归一化角差、距离。
-Navigation.lua：GPS 适配、状态采样、诊断和 HUD；不接触 Android 输入。
+Navigation.lua：GPS 适配、状态采样、诊断和 HUD；不接触 Android 输入。HUD 底色为全幅纯色纹理，CreateFrame 不依赖 BackdropTemplate。
 tools/tests/navigation_geometry.lua：离线 Lua 测试。
 
 ## 控制与失效策略

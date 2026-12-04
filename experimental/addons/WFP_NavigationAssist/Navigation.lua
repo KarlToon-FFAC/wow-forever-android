@@ -4,12 +4,13 @@ local period = 0.25
 local state, qualified, pending = "OFF", nil, nil
 local elapsed, lastLevel, lastContinent, lastMap, lastMode = 0, nil, nil, nil, nil
 local lastX, lastY, lastProgress, previousFacing = nil, nil, nil, nil
-local hud = CreateFrame("Frame", "WFP_NavigationAssistHUD", UIParent, "BackdropTemplate")
+local hud = CreateFrame("Frame", "WFP_NavigationAssistHUD", UIParent)
 hud:SetSize(270, 110)
 hud:SetPoint("TOP", UIParent, "TOP", 0, -120)
 hud:SetFrameStrata("HIGH")
-hud:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8"})
-hud:SetBackdropColor(0.06, 0.08, 0.11, 0.88)
+local bg = hud:CreateTexture(nil, "BACKGROUND")
+bg:SetAllPoints()
+bg:SetColorTexture(0.06, 0.08, 0.11, 0.88)
 local label = hud:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
 label:SetPoint("TOPLEFT", 12, -10)
 label:SetPoint("TOPRIGHT", -12, -10)
