@@ -84,6 +84,7 @@ class ActionBarAddonTest {
     }
 
     @Test fun collectRaidMarksAndSlotsLua() {
+        fun profile(vararg menus: RadialMenu) = JSONObject().put("radialMenus", JSONArray().apply { menus.forEach { put(it.toJSONObject()) } })
         assertFalse(ActionBarAddon.collectRaidMarks(JSONObject()))
         assertTrue(ActionBarAddon.collectRaidMarks(profile(RadialMenu().apply { isRaidMarkers = true })))
         val withSlot = RadialMenu.Slot().apply { raidMark = 3 }
