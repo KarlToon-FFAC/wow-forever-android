@@ -9,6 +9,7 @@ import app.gamenative.actionbar.EnemyFrame
 import app.gamenative.actionbar.EnemyPalette
 import app.gamenative.actionbar.EnemySlot
 import app.gamenative.actionbar.EnemySync
+import app.gamenative.actionbar.EnemyThreat
 import com.winlator.inputcontrols.Binding
 import com.winlator.inputcontrols.RadialMenu
 import kotlin.math.abs
@@ -117,5 +118,40 @@ class RadialMenuOverlayIconTest {
         assertTrue(plain.count(EnemyPalette.color(1), center - ring) > 40)
         assertEquals(0, plain.count(EnemyPalette.color(2), center + ring))
         assertTrue(targeted.count(EnemyPalette.TARGET, center - ring) > plain.count(EnemyPalette.TARGET, center - ring) + 40)
+    }
+
+    @Test
+    fun enemyNameOnlyKeepsSubtitlePathWhenThreatHasAHolder() {
+        // With enemyNameOnly (default), a threat holder must not take the caption branch that
+        // skips level+name. Rendering with a holder present should still differ from an empty
+        // enemy frame in the badge/subtitle region, and both modes must draw without crashing.
+        val view = RadialMenuOverlayView(ApplicationProvider.getApplicationContext())
+        val size = (view.radiusPx * 3).toInt()
+        val center = size / 2f
+        view.layout(0, 0, size, size)
+        val menu = RadialMenu().apply {
+            isNearbyEnemies = true
+            isThreatDisplay = true
+            isEnemyNameOnly = true
+            addSlot(RadialMenu.Slot().apply { enemyIndex = 1 })
+        }
+        EnemySync.update(
+            EnemyFrame(true, true, listOf(
+                EnemySlot(1, true, true, false, true, 1, 300,
+                    threatCode = EnemyThreat.STATUS_0 + 3, attackedByMe = true,
+                    holder = EnemyThreat.HOLDER_PLAYER),
+            )),
+            android.os.SystemClock.uptimeMillis(),
+        )
+        view.show(menu, center, center)
+        val withThreat = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(withThreat))
+        view.hide()
+        menu.isEnemyNameOnly = false
+        view.show(menu, center, center)
+        val withCaption = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(withCaption))
+        view.hide()
+        assertFalse(withThreat.sameAs(withCaption))
     }
 }

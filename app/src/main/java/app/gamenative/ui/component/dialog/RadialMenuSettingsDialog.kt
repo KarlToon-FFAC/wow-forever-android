@@ -185,7 +185,10 @@ internal const val NEARBY_ENEMIES_HINT =
     "打开时按周围可攻击的敌对和中立单位数量自动生成 1–12 格，编号和颜色与姓名板徽标一致；无需逐格绑定敌方 #x"
 internal const val THREAT_TITLE = "敌方格显示仇恨信息"
 internal const val THREAT_HINT =
-    "按你对该单位的仇恨状态给敌方格着色（不在仇恨表保持原背景），你正在攻击的目标天蓝色发光，并在徽标下方小字显示它正在攻击谁（我 / 队友名 / 宠物 / 其他单位名）"
+    "按你对该单位的仇恨状态给敌方格着色（不在仇恨表保持原背景），你正在攻击的目标天蓝色发光。仇恨目标名字是否写在格上见下方「只显示敌人名字」"
+internal const val ENEMY_NAME_ONLY_TITLE = "只显示敌人名字"
+internal const val ENEMY_NAME_ONLY_HINT =
+    "开启（默认）：格上显示敌人等级和名字，仇恨只靠背景色区分。关闭：有仇恨时改显示仇恨目标名字（会盖住敌人名字，与 1084 前相同）"
 internal const val THREAT_RESET = "恢复默认配色"
 internal const val NAMEPLATE_PREVIEW_TITLE = "滑动时在姓名板标注"
 internal const val NAMEPLATE_PREVIEW_HINT =
@@ -272,6 +275,7 @@ private fun RadialMenuEditor(
     var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies && !menu.isRaidMarkers) }
     var tapBinding by remember(menu) { mutableStateOf(menu.tapBindingCombo) }
     var threatDisplay by remember(menu) { mutableStateOf(menu.isThreatDisplay) }
+    var enemyNameOnly by remember(menu) { mutableStateOf(menu.isEnemyNameOnly) }
     var nameplatePreview by remember(menu) { mutableStateOf(menu.isNameplatePreview) }
     val threatColorDrafts = remember(menu) { mutableStateListOf<Int>().apply { addAll(menu.threatColors.toList()) } }
     var editingTapBinding by remember { mutableStateOf(false) }
@@ -316,6 +320,7 @@ private fun RadialMenuEditor(
             isNearbyParty = nearbyParty && !nearbyEnemies && !raidMarkers
             tapBindingCombo = tapBinding
             isThreatDisplay = threatDisplay
+            isEnemyNameOnly = enemyNameOnly
             isNameplatePreview = nameplatePreview
             threatColorDrafts.forEachIndexed { status, color -> setThreatColor(status, color) }
         }
@@ -442,6 +447,12 @@ private fun RadialMenuEditor(
                         onClick = { RadialMenu.DEFAULT_THREAT_COLORS.forEachIndexed { i, c -> threatColorDrafts[i] = c } },
                         modifier = Modifier.padding(horizontal = 8.dp),
                     ) { Text(THREAT_RESET) }
+                    com.alorma.compose.settings.ui.SettingsSwitch(
+                        colors = settingsTileColors(),
+                        title = { Text(ENEMY_NAME_ONLY_TITLE) },
+                        subtitle = { Text(ENEMY_NAME_ONLY_HINT) },
+                        state = enemyNameOnly, onCheckedChange = { enemyNameOnly = it },
+                    )
                 }
                 com.alorma.compose.settings.ui.SettingsSwitch(
                     colors = settingsTileColors(),

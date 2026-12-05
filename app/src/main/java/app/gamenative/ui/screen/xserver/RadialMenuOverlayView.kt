@@ -421,9 +421,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.isFakeBoldText = active || look != null
         val maxLabelWidth = wheelLabelMaxWidth(slots.size, radiusPx, textRadiusPx, 8f * density)
         val iconSize = min(36f * density, maxLabelWidth)
-        val caption = threat?.holder
+        val caption = threat?.holder?.takeIf { menu?.isEnemyNameOnly != true }
         if (caption != null) {
-            // Badge nudged up, the holder's name in small type below it, both inside the label width.
+            // Legacy: badge nudged up, the holder's name below (covers enemy level+name).
             val captionSize = textSizePx * .8f
             val side = min(iconSize, 30f * density)
             val iconY = textY - captionSize * .6f
@@ -556,7 +556,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             textPaint.textSize = min(textSizePx, grid.cellHeight * 0.27f)
             textPaint.isFakeBoldText = active || look != null
             val iconSize = min(36f * density, min(grid.cellWidth, grid.cellHeight) * .75f)
-            val caption = threat?.holder
+            val caption = threat?.holder?.takeIf { menu?.isEnemyNameOnly != true }
             if (caption != null) {
                 val captionSize = min(textSizePx * .8f, grid.cellHeight * .2f)
                 val side = min(iconSize, (grid.cellHeight - captionSize * 2.4f).coerceAtLeast(grid.cellHeight * .35f))

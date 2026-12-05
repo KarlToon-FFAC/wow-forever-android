@@ -274,4 +274,18 @@ class RadialMenuTest {
         org.junit.Assert.assertEquals(8, RadialMenu.raidMarkApiIndex(8))
     }
 
+
+    @Test fun enemyNameOnlyDefaultsOnAndOnlySerializesWhenOff() {
+        val menu = RadialMenu()
+        org.junit.Assert.assertTrue(menu.isEnemyNameOnly)
+        org.junit.Assert.assertFalse(menu.toJSONObject().has("enemyNameOnly"))
+        menu.isEnemyNameOnly = false
+        org.junit.Assert.assertFalse(menu.toJSONObject().getBoolean("enemyNameOnly"))
+        org.junit.Assert.assertFalse(RadialMenu.fromJSONObject(menu.toJSONObject()).isEnemyNameOnly)
+        org.junit.Assert.assertTrue(RadialMenu.fromJSONObject(JSONObject()).isEnemyNameOnly)
+        org.junit.Assert.assertTrue(
+            RadialMenu.fromJSONObject(JSONObject().put("enemyNameOnly", true)).isEnemyNameOnly,
+        )
+    }
+
 }
