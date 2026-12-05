@@ -5,3 +5,6 @@ Patch reproduced verbatim from [serpentaa/wow-forever-android-mali @ 6155d40](ht
 - CopyBufferToImage2 is converted to legacy only when no pNext is present on the top-level and each region; otherwise preserves the modern path. The patch applies to non-BCn copies too (known side effect); measure against unpatched build before release.
 - CI build: existing pinned llvm-mingw 20261104 MSVCRT, Meson/Ninja/glslang; original author used 20241015 UCRT, so bit-identical output is NOT expected. Exact upstream/patch locked; dependency/tool versions beyond the pinned compiler are recorded or managed by CI, not a reproducible-build guarantee. No binary copied from the fork.
 - Output system32/d3d11.dll + dxgi.dll, PE machine AA64, source and SHA256. No WCP auto-install; first run the isolated D3D11 smoke against the actual wrapper and compare BCn / graphics tests. This path requires Vulkan 1.3; not suitable for Maleoon on Vulkan 1.2.
+
+## First build result and compatibility fix
+CI run 47497235352 / job 145602970071 failed compiling upstream src/util/config/config.cpp:1500 because std::transform is used without explicitly including <algorithm> under current libc++. Separate llvm-libcpp-compat.patch supplies the missing header; upstream BCn patch remains byte-for-byte unchanged. No functional GPU conclusion from this failure. Rebuild triggered, new result pending.

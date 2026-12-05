@@ -15,6 +15,8 @@ test "$(git -C "$work/dxvk" rev-parse HEAD)" = "$revision"
 git -C "$work/dxvk" submodule update --init --recursive --depth=1
 git -C "$work/dxvk" apply --check "$root/tools/dxvk-mali/dxvk-2.4.1-mali-wrapper-bcn.patch"
 git -C "$work/dxvk" apply "$root/tools/dxvk-mali/dxvk-2.4.1-mali-wrapper-bcn.patch"
+git -C "$work/dxvk" apply --check "$root/tools/dxvk-mali/llvm-libcpp-compat.patch"
+git -C "$work/dxvk" apply "$root/tools/dxvk-mali/llvm-libcpp-compat.patch"
 cat >"$work/cross.txt" <<'EOF'
 [binaries]
 c = 'aarch64-w64-mingw32-clang'
@@ -56,7 +58,7 @@ for f in sorted((root/'system32').glob('*.dll')):
     print(f'{f.name}: PE ARM64 DLL verified')
 PY
 cp "$work/dxvk/LICENSE" "$dest/licenses/DXVK-LICENSE"
-cp "$root/tools/dxvk-mali/dxvk-2.4.1-mali-wrapper-bcn.patch" "$dest/source/"
+cp "$root/tools/dxvk-mali/"*.patch "$dest/source/"
 cp "$root/tools/dxvk-mali/build.sh" "$root/tools/dxvk-mali/README.md" "$dest/source/"
 git -C "$work/dxvk" submodule status --recursive >"$dest/source/SUBMODULES.txt"
 {
