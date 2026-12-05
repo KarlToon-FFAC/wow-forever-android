@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d11.h>
+#include <dxgi.h>
 #include <d3dcompiler.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -71,16 +72,38 @@ static int sample(ID3D11Device *dev,ID3D11DeviceContext *ctx,ID3D11Texture2D *ta
     return result;
 }
 
+/* Record the actual DXGI adapter chosen by D3D11, not merely the requested type.
+ * Vendor ID may be translated by a wrapper, so retain it for comparison with
+ * raw Vulkan evidence; a software adapter is never a successful sample.
+ */
+static int inspect_adapter(ID3D11Device *dev) {
+    IDXGIDevice *dxgi_device=NULL;
+    IDXGIAdapter *adapter=NULL;
+    IDXGIAdapter1 *adapter1=NULL;
+    CHECK("query_dxgi_device",ID3D11Device_QueryInterface(dev,&IID_IDXGIDevice,(void**)&dxgi_device));
+    CHECK("get_dxgi_adapter",IDXGIDevice_GetAdapter(dxgi_device,&adapter));
+    CHECK("query_dxgi_adapter1",IDXGIAdapter_QueryInterface(adapter,&IID_IDXGIAdapter1,(void**)&adapter1));
+    DXGI_ADAPTER_DESC1 desc={0};
+    CHECK("get_dxgi_adapter_desc",IDXGIAdapter1_GetDesc1(adapter1,&desc));
+    char name[512]={0};
+    int n=WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,name,sizeof(name),NULL,NULL);
+    if(n<=0) strcpy(name,"unknown");
+    for(char *p=name;*p;++p) if(*p=='\r'||*p=='\n'||*p=='=') *p='?';
+    printf("adapter_name=%s\nadapter_vendor_id=%u\nadapter_device_id=%u\nadapter_flags=%u\n",
+        name,(unsigned)desc.VendorId,(unsigned)desc.DeviceId,(unsigned)desc.Flags);
+    const int software=(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)!=0;
+    puts(software?"adapter_hardware=FAIL":"adapter_hardware=PASS");
+    IDXGIAdapter1_Release(adapter1);
+    IDXGIAdapter_Release(adapter);
+    IDXGIDevice_Release(dxgi_device);
+    return software?fail("software_adapter",E_FAIL):0;
+}
+
 int main(void) {
     setvbuf(stdout,NULL,_IONBF,0);
     const int isolated=GetEnvironmentVariableW(L"WFP_GUEST_SMOKE",NULL,0)>0;
+    char run_id[64]={0};
     if(isolated) {
-        if(!freopen("G:\\report.txt","w",stdout)) return 3;
-        setvbuf(stdout,NULL,_IONBF,0);
-    }
-    puts("schema=1\nscope=guest-d3d11");
-    if(isolated) {
-        char run_id[64];
         DWORD size=GetEnvironmentVariableA("WFP_GUEST_RUN_ID",run_id,sizeof(run_id));
         if(size!=36) return fail("missing_run_identity",E_FAIL);
         for(unsigned i=0;i<36;++i) {
@@ -88,6 +111,13 @@ int main(void) {
             if(i==8 || i==13 || i==18 || i==23) { if(v!='-') return fail("invalid_run_identity",E_FAIL); }
             else if(!((v>='0'&&v<='9')||(v>='a'&&v<='f'))) return fail("invalid_run_identity",E_FAIL);
         }
+        char report[96];
+        int len=snprintf(report,sizeof(report),"G:\\report-%s.txt",run_id);
+        if(len<=0 || (size_t)len>=sizeof(report) || !freopen(report,"w",stdout)) return 3;
+        setvbuf(stdout,NULL,_IONBF,0);
+    }
+    puts("schema=1\nscope=guest-d3d11");
+    if(isolated) {
         printf("run_id=%s\n",run_id);
         HMODULE d3d=GetModuleHandleW(L"d3d11.dll");
         HMODULE dxgi=LoadLibraryW(L"dxgi.dll");
@@ -108,6 +138,7 @@ int main(void) {
         &requested,1,D3D11_SDK_VERSION,&dev,&actual,&ctx));
     printf("feature_level=0x%x\n",(unsigned)actual);
     if(actual!=D3D_FEATURE_LEVEL_11_0 || !dev || !ctx) return fail("unexpected_device",E_FAIL);
+    if(inspect_adapter(dev)) return 1;
     D3D11_TEXTURE2D_DESC td={0};
     td.Width=4;td.Height=4;td.MipLevels=1;td.ArraySize=1;td.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
     td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_DEFAULT;td.BindFlags=D3D11_BIND_RENDER_TARGET;

@@ -66,7 +66,8 @@ internal object WowMaliGuestDiagnostics {
         return runCatching {
             val runId = File(folder, "run-id.txt").takeIf { it.isFile && it.length() <= 128 }?.readText()?.trim()
             if (runId == null) return "尚未执行 Guest 测试"
-            val raw = File(folder, "report.txt").takeIf { it.isFile }?.let {
+            check(WowSystemGuestEnvironment.validRunId(runId)) { "无效运行标识" }
+            val raw = File(folder, "report-$runId.txt").takeIf { it.isFile }?.let {
                 check(it.length() <= 65536) { "Guest 报告超过上限" }
                 it.readText()
             }.orEmpty()
@@ -98,7 +99,10 @@ internal object WowMaliGuestDiagnostics {
             val old = File(folder, name)
             check(!old.exists() || old.delete()) { "无法清除上次报告: $name" }
         }
-        folder.listFiles()?.filter { it.name.startsWith("exit-") && (it.name.endsWith(".txt") || it.name.endsWith(".tmp")) }?.forEach { it.delete() }
+        folder.listFiles()?.filter {
+            (it.name.startsWith("exit-") || it.name.startsWith("report-")) &&
+                (it.name.endsWith(".txt") || it.name.endsWith(".tmp"))
+        }?.forEach { it.delete() }
         File(folder, "run-id.txt").writeText(runId)
         File(folder, "preflight.txt").writeText(raw.display() + "\n\n组件清单:\n" + m.toString(2))
         installBase()
@@ -173,9 +177,14 @@ internal object GuestSmokeResult {
         }
         if (fields["schema"] != "1" || fields["scope"] != "guest-d3d11" || fields["run_id"] != runId) return "INVALID"
         if (fields["status"] != "PASS") return "FAIL / PARTIAL / 未结束"
-        val required = listOf("candidate_d3d11", "candidate_dxgi", "clear_readback", "shader_compile",
+        if (fields["adapter_hardware"] == "FAIL") return "FAIL：DXGI 软件适配器"
+        val flags = fields["adapter_flags"]?.toLongOrNull()
+        if (flags != null && flags and 2L != 0L) return "FAIL：DXGI 软件适配器标记"
+        val required = listOf("candidate_d3d11", "candidate_dxgi", "adapter_hardware", "clear_readback", "shader_compile",
             "sample_rgba8", "sample_bc1", "sample_bc2", "sample_bc3")
-        return if (fields["feature_level"] == "0xb000" && required.all { fields[it] == "PASS" })
+        return if (fields["feature_level"] == "0xb000" && flags != null && flags >= 0 &&
+            !fields["adapter_name"].isNullOrBlank() && fields["adapter_vendor_id"]?.toLongOrNull() != null &&
+            fields["adapter_device_id"]?.toLongOrNull() != null && required.all { fields[it] == "PASS" })
             "Guest D3D11 样本通过（非游戏/呈现 PASS）" else "PARTIAL：缺少完整候选 DLL、FL11_0 或采样证据"
     }
 }

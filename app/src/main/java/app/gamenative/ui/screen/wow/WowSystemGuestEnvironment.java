@@ -101,7 +101,7 @@ public final class WowSystemGuestEnvironment {
     }
 
     /** A stale termination callback must not publish a result for a newer run. */
-    public static void recordExit(android.content.Context context, String runId, int status) {
+    public static synchronized void recordExit(android.content.Context context, String runId, int status) {
         if (!DIAGNOSTIC_PACKAGE.equals(context.getPackageName()) || !validRunId(runId)) return;
         File folder = new File(context.getFilesDir(), "mali_guest");
         try {
@@ -110,9 +110,12 @@ public final class WowSystemGuestEnvironment {
             String id = new String(java.nio.file.Files.readAllBytes(current.toPath()),
                 java.nio.charset.StandardCharsets.UTF_8).trim();
             if (!runId.equals(id)) return;
+            File destination = new File(folder, "exit-" + runId + ".txt");
+            // First terminal result wins, including an explicit watchdog timeout.
+            if (destination.exists()) return;
             File tmp = new File(folder, "exit-" + runId + ".tmp");
             java.nio.file.Files.write(tmp.toPath(), (runId + ":" + status).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (!tmp.renameTo(new File(folder, "exit-" + runId + ".txt"))) tmp.delete();
+            if (!tmp.renameTo(destination)) tmp.delete();
         } catch (IOException e) {
             android.util.Log.w("WowSystemGuestEnvironment", "Could not record guest exit", e);
         }

@@ -142,6 +142,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
                     synchronized (lock) {
                         if (generation != diagnosticGeneration || pid != child) return;
                         Log.e("BionicProgramLauncherComponent", "Mali guest smoke exceeded 90s");
+                        WowSystemGuestEnvironment.recordExit(environment.getContext(),
+                            container.getExtra(WowSystemGuestEnvironment.RUN_ID), 124);
                         stop();
                     }
                 }, "wfp-guest-watchdog").start(), 90000);
