@@ -154,6 +154,8 @@ android {
             // 'extractNativeLibs' was not enough to keep the jniLibs and
             // the libs went missing after adding on-demand feature delivery
             useLegacyPackaging = true
+            // The diagnostic binary is a PIE executable packaged under the native lib naming convention.
+            keepDebugSymbols += "**/libwfp_vulkan_probe.so"
         }
     }
     testOptions {

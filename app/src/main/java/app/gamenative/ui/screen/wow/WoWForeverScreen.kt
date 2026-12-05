@@ -863,19 +863,7 @@ fun WoWForeverScreen(
     }
     if (showFrameGeneration) WowFrameGenerationDialog { showFrameGeneration = false }
     if (showGpuDiagnostics) {
-        AlertDialog(
-            onDismissRequest = { showGpuDiagnostics = false },
-            title = { Text("GPU 后端诊断") },
-            text = { Text(WowGraphicsBackends.describe(gpu.identity, gpu.decision)) },
-            confirmButton = { TextButton(onClick = { showGpuDiagnostics = false }) { Text("关闭") } },
-            dismissButton = {
-                TextButton(onClick = {
-                    context.getSystemService(android.content.ClipboardManager::class.java)
-                        ?.setPrimaryClip(android.content.ClipData.newPlainText(
-                            "WFP GPU diagnostics", WowGraphicsBackends.describe(gpu.identity, gpu.decision)))
-                }) { Text("复制报告") }
-            },
-        )
+        RawGpuDiagnosticsDialog(gpu.identity, onDismiss = { showGpuDiagnostics = false })
     }
     val activeDriver = driverChoice
     if (showDriverDialog && gpu.decision.allowed && activeDriver != null) {
