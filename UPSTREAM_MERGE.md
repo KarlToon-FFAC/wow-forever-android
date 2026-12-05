@@ -66,3 +66,22 @@ Removing Proton's 32-bit Windows files means an ARM64EC prefix can no longer run
 The WoW client is ARM64 and the Battle.net client is x86-64, so neither needs them. If container creation
 or a 32-bit tool ever breaks after a Proton change, delete the trim step in
 `.github/workflows/build.yml` and re-run — nothing else depends on it.
+
+
+## 2.4.8 port (2026-12-05)
+
+Taken:
+
+- **Taiwan login portal (#110).** `GameRegion.TW.portal` is `KR` for Battle.net browser login and
+  `Config.wtf` `SET portal`, while `cdnRegion` stays `tw` for patches. China (`CN` / NetEase) is
+  unchanged. Older installs that still have `SET portal "TW"` are rewritten on the next launch.
+
+Deliberately skipped from v2.4.6–v2.4.8:
+
+- **Foreground service** (`GameSessionService`) — same reason as the 2.4.5 port.
+- **Shift / MMO-mouse keyboard changes** — our portrait input stack already diverges heavily; port
+  only if a device report shows Shift still broken.
+- **Adreno 750 default 900p** — portrait GPU profiles already choose resolution; revisit only if
+  Snapdragon 8 Gen 3 owners report thermal throttle at 1080p on this fork.
+- **Upstream BrowserLogin.log / clearer connection exception names** — ours already writes a private
+  stage log into the failure dialog; NetEase host allow-list is ours-is-superset.

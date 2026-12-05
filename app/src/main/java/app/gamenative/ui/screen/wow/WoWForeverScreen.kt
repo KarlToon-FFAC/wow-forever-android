@@ -1186,6 +1186,16 @@ enum class GameRegion(val label: String) {
     /** The region's name in Blizzard's patch server tables. */
     val cdnRegion get() = name.lowercase()
 
+    /**
+     * The Battle.net portal the game and browser login connect to. Taiwan has its own patch region but no login
+     * gateway of its own: Battle.net serves Taiwanese accounts from the Asia (KR) gateway, and tw.actual.battle.net
+     * doesn't resolve (jaredgei #110 / v2.4.8). China keeps its NetEase portal.
+     */
+    val portal get() = when (this) {
+        TW -> KR.name
+        else -> name
+    }
+
     companion object {
         private const val KEY_REGION = "region"
 
@@ -1198,7 +1208,7 @@ enum class GameRegion(val label: String) {
 
         fun current(context: Context, gamePath: String): GameRegion = saved(context) ?: of(portalOf(File(gamePath))) ?: US
 
-        private fun of(portal: String) = entries.firstOrNull { it.name.equals(portal, ignoreCase = true) }
+        internal fun of(portal: String) = entries.firstOrNull { it.name.equals(portal, ignoreCase = true) }
     }
 }
 
@@ -1580,7 +1590,8 @@ internal fun ensureGameConfig(root: File, screenSize: String, region: GameRegion
         flavorInfo.writeText("Product Flavor!STRING:0\n$TARGET_PRODUCT\n")
     }
     // The CN client ships Chinese text and audio only; an enUS config asks for data the CN build doesn't carry.
-    val portal = region?.name ?: portalOf(root)
+    // Taiwan's Config.wtf portal is KR (no TW login gateway); cdnRegion stays tw for patches (#110).
+    val portal = portalFor(region, root)
     val china = region == GameRegion.CN || (region == null && portal.equals("cn", ignoreCase = true))
     val defaults = if (china) {
         CONFIG_DEFAULTS + mapOf("textLocale" to "\"zhCN\"", "audioLocale" to "\"zhCN\"")
@@ -1632,6 +1643,12 @@ internal fun ensureGameConfig(root: File, screenSize: String, region: GameRegion
 private val RESOLUTION_KEYS = listOf("gxFullscreenResolution", "gxWindowedResolution")
 
 private const val CONFIG_WTF = "$FLAVOR_DIR/WTF/Config.wtf"
+
+/** An install that still says "TW" (set by older versions) is moved to Taiwan's real login portal too (#110). */
+internal fun portalFor(region: GameRegion?, root: File): String {
+    val current = portalOf(root)
+    return (region ?: current?.let(GameRegion::of))?.portal ?: current ?: GameRegion.US.portal
+}
 
 // The portal Config.wtf already points at, else the install's region from .build.info. Runs while the launcher is
 // composed, before storage access may be granted: after a reinstall, files the old install left can't be read yet.

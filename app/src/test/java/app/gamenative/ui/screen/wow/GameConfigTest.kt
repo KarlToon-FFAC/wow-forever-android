@@ -100,4 +100,35 @@ class GameConfigTest {
         ensureGameConfig(root, "1920x1080", GameRegion.CN)
         assertEquals(listOf("SET textLocale \"zhCN\"", "SET audioLocale \"zhCN\""), languages(root))
     }
+
+    @Test
+    fun taiwanLoginPortal_isKR() {
+        val root = install("tw", "SET portal \"US\"\n")
+        ensureGameConfig(root, "1920x1080", GameRegion.TW)
+        assertEquals(listOf("SET portal \"KR\""), portals(root))
+    }
+
+    @Test
+    fun taiwanLegacyPortal_rewrittenToKRWhenNoRegionPicked() {
+        val root = install("us", "SET portal \"TW\"\n")
+        ensureGameConfig(root, "1920x1080", null)
+        assertEquals(listOf("SET portal \"KR\""), portals(root))
+    }
+
+    @Test
+    fun chinaPortal_staysCN() {
+        val root = install("cn", "SET portal \"US\"\n")
+        ensureGameConfig(root, "1920x1080", GameRegion.CN)
+        assertEquals(listOf("SET portal \"CN\""), portals(root))
+    }
+
+    @Test
+    fun portalFor_matchesRegionPortal() {
+        assertEquals("KR", GameRegion.TW.portal)
+        assertEquals("CN", GameRegion.CN.portal)
+        assertEquals("US", GameRegion.US.portal)
+        assertEquals("KR", portalFor(GameRegion.TW, install("tw")))
+        assertEquals("CN", portalFor(GameRegion.CN, install("cn")))
+    }
+
 }
