@@ -126,7 +126,7 @@ internal object BattleNetBrowserLogin {
             val host = if (region == GameRegion.CN)
                 "cn.actual.battlenet.com.cn"
             else
-                "${region.name.lowercase()}.actual.battle.net"
+                "${region.portal.lowercase()}.actual.battle.net"
             val attempt = Attempt(context, bridge, request, host, build)
             active = attempt
             mutableUi.value = Ui.Waiting("Starting Battle.net browser login…")
