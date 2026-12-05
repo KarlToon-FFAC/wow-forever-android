@@ -71,6 +71,15 @@ jobs:
           sh tools/wow-session-bridge/build.sh "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" \
             app/src/main/assets/wow-session-bridge.exe
           sha256sum app/src/main/assets/wow-session-bridge.exe app/src/main/assets/wow-ime.exe
+          bash tools/build-d3d11-smoke.sh "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" WFP-D3D11-Smoke-arm64.exe
+
+      - name: Upload independent guest D3D11 smoke executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: multi-gpu-d3d11-smoke-${{ github.sha }}
+          path: WFP-D3D11-Smoke-arm64.exe
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build DNS shim (aarch64)
         run: |
