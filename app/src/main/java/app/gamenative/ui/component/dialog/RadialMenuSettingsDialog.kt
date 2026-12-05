@@ -121,6 +121,7 @@ fun RadialMenuSettingsContent(
                         Text(when {
                             menu.id == defaultMenuId -> stringResource(R.string.radial_menu_default_hint)
                             menu.isNearbyEnemies -> NEARBY_ENEMIES_TITLE
+                            menu.isRaidMarkers -> RAID_MARKERS_TITLE
                             menu.isNearbyParty -> NEARBY_PARTY_TITLE
                             else -> stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size)
                         })
@@ -175,6 +176,9 @@ fun RadialMenuSettingsContent(
 
 internal const val NEARBY_ENEMIES_TITLE = "绑定到周围非友方（敌对 + 中立单位）"
 internal const val NEARBY_PARTY_TITLE = "绑定到当前队伍（自己 + 队友）"
+internal const val RAID_MARKERS_TITLE = "团队标记（星星 / 月亮等）"
+internal const val RAID_MARKERS_HINT =
+    "打开后九格固定为清除 + 八个游戏内置团队标记，点选后对当前目标调用 SetRaidTarget；与周围敌人 / 队伍互斥"
 internal const val NEARBY_PARTY_HINT =
     "打开时按当前队伍里实际存在的成员数自动生成 1–5 格（单人 1 格），显示队友姓名；整格按职业着色，并按当前血量百分比填充，无需逐格绑定队友"
 internal const val NEARBY_ENEMIES_HINT =
@@ -264,7 +268,8 @@ private fun RadialMenuEditor(
     var menuSize by remember(menu) { mutableIntStateOf(menu.sizePercent) }
     var displayLabels by remember(menu) { mutableStateOf(menu.showIconLabels) }
     var nearbyEnemies by remember(menu) { mutableStateOf(menu.isNearbyEnemies) }
-    var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies) }
+    var raidMarkers by remember(menu) { mutableStateOf(menu.isRaidMarkers && !menu.isNearbyEnemies) }
+    var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies && !menu.isRaidMarkers) }
     var tapBinding by remember(menu) { mutableStateOf(menu.tapBindingCombo) }
     var threatDisplay by remember(menu) { mutableStateOf(menu.isThreatDisplay) }
     var nameplatePreview by remember(menu) { mutableStateOf(menu.isNameplatePreview) }
@@ -307,7 +312,8 @@ private fun RadialMenuEditor(
             sizePercent = menuSize
             showIconLabels = displayLabels
             isNearbyEnemies = nearbyEnemies
-            isNearbyParty = nearbyParty && !nearbyEnemies
+            isRaidMarkers = raidMarkers && !nearbyEnemies
+            isNearbyParty = nearbyParty && !nearbyEnemies && !raidMarkers
             tapBindingCombo = tapBinding
             isThreatDisplay = threatDisplay
             isNameplatePreview = nameplatePreview
@@ -394,13 +400,32 @@ private fun RadialMenuEditor(
                 colors = settingsTileColors(),
                 title = { Text(NEARBY_ENEMIES_TITLE) },
                 subtitle = { Text(NEARBY_ENEMIES_HINT) },
-                state = nearbyEnemies, onCheckedChange = { nearbyEnemies = it; if (it) nearbyParty = false },
+                state = nearbyEnemies, onCheckedChange = {
+                    nearbyEnemies = it
+                    if (it) { nearbyParty = false; raidMarkers = false }
+                },
             )
             com.alorma.compose.settings.ui.SettingsSwitch(
                 colors = settingsTileColors(),
                 title = { Text(NEARBY_PARTY_TITLE) },
                 subtitle = { Text(NEARBY_PARTY_HINT) },
-                state = nearbyParty, onCheckedChange = { nearbyParty = it; if (it) nearbyEnemies = false },
+                state = nearbyParty, onCheckedChange = {
+                    nearbyParty = it
+                    if (it) { nearbyEnemies = false; raidMarkers = false }
+                },
+            )
+            com.alorma.compose.settings.ui.SettingsSwitch(
+                colors = settingsTileColors(),
+                title = { Text(RAID_MARKERS_TITLE) },
+                subtitle = { Text(RAID_MARKERS_HINT) },
+                state = raidMarkers, onCheckedChange = {
+                    raidMarkers = it
+                    if (it) {
+                        nearbyEnemies = false
+                        nearbyParty = false
+                        menuStyle = RadialMenu.Style.GRID
+                    }
+                },
             )
             if (showsThreatSettings(nearbyEnemies, nearbyParty, (0 until slotCount).any { slots[it].enemyIndex > 0 })) {
                 com.alorma.compose.settings.ui.SettingsSwitch(
@@ -446,7 +471,7 @@ private fun RadialMenuEditor(
                 onClick = { editingTapBinding = true },
             )
             // The configured slots are kept (and restored when the switch goes off) but unused.
-            if (!nearbyEnemies && !nearbyParty) {
+            if (!nearbyEnemies && !nearbyParty && !raidMarkers) {
                 SectionHeader(text = stringResource(R.string.radial_menu_slot_count))
                 SlotCountSetting(
                     slotCount = slotCount,

@@ -252,4 +252,26 @@ class RadialMenuTest {
         org.junit.Assert.assertTrue(menu.tapBindingCombo.isEmpty)
         org.junit.Assert.assertFalse(menu.toJSONObject().has("tapBinding"))
     }
+
+    @Test fun raidMarkersMenuRoundTripsAndStaysExclusive() {
+        val menu = RadialMenu()
+        menu.isRaidMarkers = true
+        menu.isNearbyParty = true
+        org.junit.Assert.assertTrue(menu.toJSONObject().getBoolean("raidMarkers"))
+        // Loading nearbyEnemies wins over raidMarkers when both are set in JSON.
+        val both = menu.toJSONObject().put("nearbyEnemies", true)
+        val loaded = RadialMenu.fromJSONObject(both)
+        org.junit.Assert.assertTrue(loaded.isNearbyEnemies)
+        org.junit.Assert.assertFalse(loaded.isRaidMarkers)
+        org.junit.Assert.assertFalse(loaded.isNearbyParty)
+        val marksOnly = RadialMenu.fromJSONObject(JSONObject().put("raidMarkers", true))
+        org.junit.Assert.assertTrue(marksOnly.isRaidMarkers)
+        val slot = RadialMenu.Slot()
+        slot.raidMark = RadialMenu.RAID_MARK_CLEAR
+        org.junit.Assert.assertEquals("清除", slot.displayLabel)
+        org.junit.Assert.assertTrue(slot.isEnabled)
+        org.junit.Assert.assertEquals(0, RadialMenu.raidMarkApiIndex(RadialMenu.RAID_MARK_CLEAR))
+        org.junit.Assert.assertEquals(8, RadialMenu.raidMarkApiIndex(8))
+    }
+
 }

@@ -368,10 +368,11 @@ class RadialMenuCoordinator(
         }
     }
 
-    override fun onRadialMenuTouchStart(pointerId: Int, x: Float, y: Float, menuId: String): Boolean {
+    override fun onRadialMenuTouchStart(pointerId: Int, x: Float, y: Float, menuId: String, openerTop: Float): Boolean {
         val view = inputControlsView ?: return false
         val menu = activeProfile()?.getRadialMenu(menuId) ?: return false
-        if (!openAt(pointFromView(view, x, y), menu, Opener.CONTROL)) return false
+        val topInHost = pointFromView(view, x, openerTop).y
+        if (!openAt(pointFromView(view, x, y), menu, Opener.CONTROL, openerTop = topInHost)) return false
         activeTouchPointerId = pointerId
         return true
     }
@@ -502,8 +503,8 @@ class RadialMenuCoordinator(
         openAt(pointFromView(sourceView, x, y), menu, Opener.GESTURE)
     }
 
-    private fun openAt(point: PointF, menu: RadialMenu, source: Opener): Boolean {
-        if (openMenu != null || (!menu.isNearbyEnemies && !menu.isNearbyParty && menu.enabledSlots.isEmpty())) return false
+    private fun openAt(point: PointF, menu: RadialMenu, source: Opener, openerTop: Float? = null): Boolean {
+        if (openMenu != null || (!menu.isNearbyEnemies && !menu.isNearbyParty && !menu.isRaidMarkers && menu.enabledSlots.isEmpty())) return false
         cancelEnemySeek()
         // A nearby-enemies menu takes one cell per unit visible right now; the layout then stays
         // fixed while the finger is down, and release re-checks that the unit is still there.
@@ -527,7 +528,13 @@ class RadialMenuCoordinator(
             GridMenuLayout.create(slots.size, density, width, height, menu.sizePercent) else null
         activeGrid = grid
         val center = if (grid != null) {
-            val (cx, cy) = grid.centerNear(point.x, point.y, width, height, 8f * density, source == Opener.CONTROL)
+            val gap = 6f * density
+            val (cx, cy) = grid.centerNear(
+                point.x, point.y, width, height, 8f * density,
+                adjacent = source == Opener.CONTROL,
+                openerTop = if (source == Opener.CONTROL) openerTop else null,
+                gap = gap,
+            )
             PointF(cx, cy)
         } else clampCenter(point)
         wheelCenter.set(center)
@@ -551,6 +558,7 @@ class RadialMenuCoordinator(
         activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
         if (commit && slot != null) {
             if (slot.enemyIndex > 0) startEnemySeek(slot.enemyIndex)
+            else if (slot.raidMark > 0) app.gamenative.actionbar.RaidMarks.apply(slot.raidMark)
             else dispatchBinding(
                 if (slot.partyIndex > 0) app.gamenative.actionbar.PartySync.binding(slot.partyIndex)
                 else if (slot.actionBarSlot > 0) app.gamenative.actionbar.ActionBarSync.binding(slot.actionBarSlot)
@@ -976,6 +984,12 @@ internal fun radialSelectionSlots(
     nearby: List<app.gamenative.actionbar.EnemySlot>,
     party: List<app.gamenative.actionbar.PartyMember> = emptyList(),
 ): List<RadialMenu.Slot> {
+    // Raid markers: eight built-in icons plus clear, always the same set on the current target.
+    if (menu.isRaidMarkers && !menu.isNearbyEnemies) {
+        return (listOf(RadialMenu.RAID_MARK_CLEAR) + (1..8).toList()).map { mark ->
+            RadialMenu.Slot().apply { raidMark = mark }
+        }
+    }
     // A party menu mirrors the nearby-enemies pattern: one cell per member that exists right now, in
     // roster order (player first), so a solo player sees one cell and a full group sees five.
     if (menu.isNearbyParty && !menu.isNearbyEnemies) {

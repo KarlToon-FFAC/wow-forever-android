@@ -80,9 +80,9 @@ class RadialMenuCoordinatorTest {
 
     @Test
     fun onlyTheOwningFingerCanCommitTheChosenMenu() {
-        assertFalse(menu.onRadialMenuTouchStart(3, 500f, 450f, "removed"))
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "mounts"))
-        assertFalse(menu.onRadialMenuTouchStart(4, 100f, 100f, RadialMenu.DEFAULT_ID))
+        assertFalse(menu.onRadialMenuTouchStart(3, 500f, 450f, "removed", 450f))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "mounts", 450f))
+        assertFalse(menu.onRadialMenuTouchStart(4, 100f, 100f, RadialMenu.DEFAULT_ID, 100f))
         menu.onRadialMenuTouchMove(3, 500f, upOnWheel())
         menu.onRadialMenuTouchEnd(4, true)
         menu.onRadialMenuButtonStateChanged(false)
@@ -96,7 +96,7 @@ class RadialMenuCoordinatorTest {
 
     @Test
     fun steppingOntoASectorTicksOnceAndLeavingItStaysSilent() {
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "mounts"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "mounts", 450f))
         verify(controls, never()).performSelectionHaptic()    // opening is the control's press haptic
         menu.onRadialMenuTouchMove(3, 500f, 60f)
         verify(controls, org.mockito.kotlin.times(1)).performSelectionHaptic()
@@ -123,7 +123,7 @@ class RadialMenuCoordinatorTest {
     private fun upOnWheel(x: Float = 500f, y: Float = 450f) = y - 80f * density
 
     private fun flick(menuId: String, x: Float = 500f, y: Float = upOnWheel()) {
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, menuId))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, menuId, 450f))
         menu.onRadialMenuTouchMove(3, x, y)
         menu.onRadialMenuTouchEnd(3, true)
     }
@@ -198,7 +198,7 @@ class RadialMenuCoordinatorTest {
         publish(0, setOf(1, 2))
         flick("enemies")
         verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
-        assertTrue(menu.onRadialMenuTouchStart(4, 500f, 450f, "mounts"))
+        assertTrue(menu.onRadialMenuTouchStart(4, 500f, 450f, "mounts", 450f))
         publish(1, setOf(1, 2)); idle(600)
         verify(controls, org.mockito.kotlin.times(1)).handleInputEvent(Binding.KEY_K, true, 0f)
         menu.onRadialMenuInputCancelled()
@@ -361,7 +361,7 @@ class RadialMenuCoordinatorTest {
         publish(0, setOf(1, 2))
         flick("enemies")
         // Still waiting for the frame: a new menu withdraws the scan request.
-        assertTrue(menu.onRadialMenuTouchStart(4, 500f, 450f, "mounts"))
+        assertTrue(menu.onRadialMenuTouchStart(4, 500f, 450f, "mounts", 450f))
         assertEquals(null, sync.takeMarkerScan())
         menu.onRadialMenuInputCancelled()
         idle(400)
@@ -420,7 +420,7 @@ class RadialMenuCoordinatorTest {
 
     @Test
     fun stationaryEdgeTapAndFocusLossBothCancel() {
-        assertTrue(menu.onRadialMenuTouchStart(3, 1f, 1f, RadialMenu.DEFAULT_ID))
+        assertTrue(menu.onRadialMenuTouchStart(3, 1f, 1f, RadialMenu.DEFAULT_ID, 1f))
         menu.onRadialMenuTouchMove(3, 1f, 1f)
         menu.onRadialMenuTouchEnd(3, true)
         menu.onRadialMenuButtonStateChanged(true)
@@ -444,7 +444,7 @@ class RadialMenuCoordinatorTest {
         val y = host.height / 2f
         val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         val overlay = overlayIn(host)
-        fun open() = assertTrue(menu.onRadialMenuTouchStart(3, downX, y, RadialMenu.DEFAULT_ID))
+        fun open() = assertTrue(menu.onRadialMenuTouchStart(3, downX, y, RadialMenu.DEFAULT_ID, y))
         fun move(x: Float) = menu.onRadialMenuTouchMove(3, x, y)
 
         open()
@@ -475,7 +475,7 @@ class RadialMenuCoordinatorTest {
         val grid = GridMenuLayout.create(3, density, 1400f, 1000f)
         val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f * density, true)
         fun start() {
-            assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid"))
+            assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid", 450f))
             assertEquals(View.VISIBLE, overlayIn(host).visibility)
         }
         fun moveTo(i: Int) {
@@ -509,7 +509,7 @@ class RadialMenuCoordinatorTest {
             assertEquals(4, grid.columns)
             val (cx, cy) = grid.centerNear(500f, 450f, 1400f, 1000f, 8f * density, true)
             for (target in listOf(0, count - 1, 5)) {
-                assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, id))
+                assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, id, 450f))
                 val overlay = overlayIn(host)
                 assertEquals(count, overlay.slots.size)
                 menu.onRadialMenuTouchMove(3, cx + grid.left(target) + grid.cellWidth / 2f, cy + grid.top(target) + grid.cellHeight / 2f)
@@ -529,7 +529,7 @@ class RadialMenuCoordinatorTest {
     @Test
     fun eightCellsOrFewerKeepTheWheelHitTesting() {
         val density = context.resources.displayMetrics.density
-        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8", 500f))
         val overlay = overlayIn(host)
         assertEquals(8, overlay.slots.size)
         menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)   // straight up: sector 0
@@ -559,7 +559,7 @@ class RadialMenuCoordinatorTest {
         val farUp = 500f - 150f * density
         val farRight = 700f + 150f * density
         // One-slot wheel: sliding well past the drawn rim still highlights and fires the sector.
-        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID, 500f))
         assertEquals(View.VISIBLE, overlayIn(host).visibility)
         menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
         assertEquals(0, overlayIn(host).selectedIndex())
@@ -571,7 +571,7 @@ class RadialMenuCoordinatorTest {
         org.mockito.Mockito.clearInvocations(controls)
 
         // Eight-slot wheel: a far-right release past the rim fires the right-hand sector, not the top.
-        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, "wheel8", 500f))
         menu.onRadialMenuTouchMove(3, farRight, 500f)
         assertEquals(2, overlayIn(host).selectedIndex())
         menu.onRadialMenuTouchEnd(3, true)
@@ -581,7 +581,7 @@ class RadialMenuCoordinatorTest {
         org.mockito.Mockito.clearInvocations(controls)
 
         // Sliding back into the centre dead zone clears the highlight and does not fire.
-        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+        assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID, 500f))
         menu.onRadialMenuTouchMove(3, 700f, farUp)
         assertEquals(0, overlayIn(host).selectedIndex())
         menu.onRadialMenuTouchMove(3, 700f, 500f)
@@ -603,7 +603,7 @@ class RadialMenuCoordinatorTest {
         fun waitMs(ms: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
             .idleFor(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
         val hold = android.view.ViewConfiguration.getLongPressTimeout().toLong()
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid", 450f))
         move(0)
         waitMs(hold - 1)
         verify(controls, never()).showMenuPreview(first)
@@ -618,7 +618,7 @@ class RadialMenuCoordinatorTest {
         menu.onRadialMenuTouchEnd(3, true)
         verify(controls).hideActionPreview(last)
         verify(controls).handleInputEvent(Binding.KEY_3, true, 0f)
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "grid", 450f))
         move(0)
         menu.onRadialMenuInputCancelled()
         waitMs(hold)
@@ -722,7 +722,7 @@ class RadialMenuCoordinatorTest {
 
 
     private fun tapMenu(menuId: String, x: Float = 700f, y: Float = 500f) {
-        assertTrue(menu.onRadialMenuTouchStart(3, x, y, menuId))
+        assertTrue(menu.onRadialMenuTouchStart(3, x, y, menuId, y))
         menu.onRadialMenuTouchEnd(3, true)
     }
 
@@ -754,7 +754,7 @@ class RadialMenuCoordinatorTest {
     fun selectingASectorFiresTheSlotAndNotTheDefaultTapBinding() {
         val density = context.resources.displayMetrics.density
         withTapBinding(RadialMenu.DEFAULT_ID) {
-            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID, 500f))
             menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
             assertEquals(0, overlayIn(host).selectedIndex())
             menu.onRadialMenuTouchEnd(3, true)
@@ -767,7 +767,7 @@ class RadialMenuCoordinatorTest {
     fun draggingOutThenBackToCenterDoesNotFireTheDefaultTapBinding() {
         val density = context.resources.displayMetrics.density
         withTapBinding(RadialMenu.DEFAULT_ID) {
-            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID, 500f))
             menu.onRadialMenuTouchMove(3, 700f, 500f - 80f * density)
             val overlay = overlayIn(host)
             assertEquals(0, overlay.selectedIndex())
@@ -801,7 +801,7 @@ class RadialMenuCoordinatorTest {
     fun aTapWithinSlopStillFiresTheDefaultTapBinding() {
         val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         withTapBinding(RadialMenu.DEFAULT_ID) {
-            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID))
+            assertTrue(menu.onRadialMenuTouchStart(3, 700f, 500f, RadialMenu.DEFAULT_ID, 500f))
             menu.onRadialMenuTouchMove(3, 700f + slop / 2f, 500f)
             assertEquals(-1, overlayIn(host).selectedIndex())
             menu.onRadialMenuTouchEnd(3, true)
@@ -835,4 +835,15 @@ class RadialMenuCoordinatorTest {
 
 /** The menu overlay among the coordinator's views (the nameplate highlight sits beside it). */
 private fun overlayIn(host: android.view.ViewGroup): RadialMenuOverlayView =
-    (0 until host.childCount).map { host.getChildAt(it) }.filterIsInstance<RadialMenuOverlayView>().single()
+    (0 until host.childCount).map { host.getChildAt(it) 
+    @Test fun raidMarkersMenuHasClearAndEightMarks() {
+        val menu = RadialMenu().apply { isRaidMarkers = true }
+        val slots = radialSelectionSlots(menu, emptyList())
+        assertEquals(9, slots.size)
+        assertEquals(RadialMenu.RAID_MARK_CLEAR, slots.first().raidMark)
+        assertEquals((1..8).toList(), slots.drop(1).map { it.raidMark })
+        assertEquals("清除", slots.first().displayLabel)
+        assertEquals("骷髅", slots.last().displayLabel)
+    }
+
+}.filterIsInstance<RadialMenuOverlayView>().single()

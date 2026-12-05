@@ -25,6 +25,32 @@ public class RadialMenu {
         return "敌方 #" + index;
     }
 
+    /** Raid-target indices on a slot: 1..8 star..skull, 9 clear. Zero means unused. */
+    public static final int RAID_MARK_CLEAR = 9;
+    public static final int MAX_RAID_MARK = 9;
+
+    /** Chinese labels for WoW's built-in raid target markers (and clear). */
+    public static String raidMarkLabel(int mark) {
+        switch (mark) {
+            case 1: return "星星";
+            case 2: return "圆形";
+            case 3: return "菱形";
+            case 4: return "三角";
+            case 5: return "月亮";
+            case 6: return "方块";
+            case 7: return "十字";
+            case 8: return "骷髅";
+            case RAID_MARK_CLEAR: return "清除";
+            default: return "";
+        }
+    }
+
+    /** Maps a menu mark id to SetRaidTarget's index (0 clears). */
+    public static int raidMarkApiIndex(int mark) {
+        if (mark == RAID_MARK_CLEAR) return 0;
+        return mark >= 1 && mark <= 8 ? mark : -1;
+    }
+
     public enum Style { WHEEL, GRID }
 
     /**
@@ -52,6 +78,14 @@ public class RadialMenu {
     private boolean nearbyParty;
     public boolean isNearbyParty() { return nearbyParty; }
     public void setNearbyParty(boolean nearby) { nearbyParty = nearby; }
+    /**
+     * When set, the whole menu assigns WoW raid-target markers on the current target: nine cells
+     * (star..skull plus clear) replace the configured slots. Mutually exclusive with nearby
+     * enemies / party.
+     */
+    private boolean raidMarkers;
+    public boolean isRaidMarkers() { return raidMarkers; }
+    public void setRaidMarkers(boolean marks) { raidMarkers = marks; }
     /**
      * Default threat background per UnitThreatSituation status 0..3: green (low threat, not tanking),
      * yellow (high threat, not tanking), orange (tanking insecurely), red (tanking securely). Units not
@@ -123,6 +157,10 @@ public class RadialMenu {
         private int partyIndex;
         public int getPartyIndex() { return partyIndex; }
         public void setPartyIndex(int index) { partyIndex = index >= 1 && index <= MAX_PARTY_INDEX ? index : 0; }
+        /** 1..8 star..skull, 9 clear; zero when unused. */
+        private int raidMark;
+        public int getRaidMark() { return raidMark; }
+        public void setRaidMark(int mark) { raidMark = mark >= 1 && mark <= MAX_RAID_MARK ? mark : 0; }
         private BindingCombo bindingCombo = BindingCombo.none();
 
         public String getWowIconKey() { return wowIconKey; }
@@ -169,11 +207,12 @@ public class RadialMenu {
         }
 
         public boolean isEnabled() {
-            return actionBarSlot > 0 || enemyIndex > 0 || partyIndex > 0 || !bindingCombo.isEmpty();
+            return actionBarSlot > 0 || enemyIndex > 0 || partyIndex > 0 || raidMark > 0 || !bindingCombo.isEmpty();
         }
 
         public String getDisplayLabel() {
             if (!label.isEmpty()) return label;
+            if (raidMark > 0) return raidMarkLabel(raidMark);
             if (enemyIndex > 0) return enemyLabel(enemyIndex);
             if (partyIndex > 0) return partyLabel(partyIndex);
             if (actionBarSlot > 0) return app.gamenative.actionbar.ActionBarSlot.label(actionBarSlot);
@@ -186,6 +225,7 @@ public class RadialMenu {
             if (actionBarSlot != 0) object.put("actionBarSlot", actionBarSlot);
             if (enemyIndex != 0) object.put("enemyIndex", enemyIndex);
             if (partyIndex != 0) object.put("partyIndex", partyIndex);
+            if (raidMark != 0) object.put("raidMark", raidMark);
             if (!wowIconKey.isEmpty()) object.put("wowIcon", wowIconKey);
             object.put("binding", getBinding().name());
             if (!bindingCombo.isSingleBinding()) {
@@ -199,6 +239,7 @@ public class RadialMenu {
             slot.setActionBarSlot(object.optInt("actionBarSlot"));
             slot.setEnemyIndex(object.optInt("enemyIndex"));
             slot.setPartyIndex(object.optInt("partyIndex"));
+            slot.setRaidMark(object.optInt("raidMark"));
             slot.setWowIconKey(object.optString("wowIcon", ""));
             slot.setLabel(object.optString("label", ""));
             if (object.has("bindings")) {
@@ -279,6 +320,7 @@ public class RadialMenu {
             if (style != Style.WHEEL) object.put("style", style.name());
             if (nearbyEnemies) object.put("nearbyEnemies", true);
             if (nearbyParty) object.put("nearbyParty", true);
+            if (raidMarkers) object.put("raidMarkers", true);
             if (!tapBindingCombo.isEmpty()) object.put("tapBinding", tapBindingCombo.toJsonValue());
             if (!threatDisplay) object.put("threatDisplay", false);
             if (!nameplatePreview) object.put("nameplatePreview", false);
@@ -331,7 +373,8 @@ public class RadialMenu {
         menu.setSizePercent(object.optInt("sizePercent", 100));
         menu.setShowIconLabels(object.optBoolean("showIconLabels", false));
         menu.setNearbyEnemies(object.optBoolean("nearbyEnemies", false));
-        menu.setNearbyParty(!menu.isNearbyEnemies() && object.optBoolean("nearbyParty", false));
+        menu.setRaidMarkers(!menu.isNearbyEnemies() && object.optBoolean("raidMarkers", false));
+        menu.setNearbyParty(!menu.isNearbyEnemies() && !menu.isRaidMarkers() && object.optBoolean("nearbyParty", false));
         if (object.has("tapBinding")) {
             menu.setTapBindingCombo(BindingCombo.fromJsonValue(object.opt("tapBinding")));
         }

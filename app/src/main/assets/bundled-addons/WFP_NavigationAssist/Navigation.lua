@@ -9,7 +9,7 @@
 -- nav-request.txt is only a fallback if a client ever exposes io.
 local G = WFP_NavGeometry
 local period = 0.25
-local state, userHid, autorunOn, holdStop, inHardwareToggle = "ADVISORY", false, false, false, false
+local state, userHid, autorunOn, holdStop, inHardwareToggle = "OFF", true, false, false, false
 local stoppedReason = nil
 local startedAt, elapsed = nil, 0
 local lastLevel, lastContinent, lastMap, lastMode = nil, nil, nil, nil
@@ -423,10 +423,7 @@ hud:RegisterEvent("PLAYER_DEAD")
 hud:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
         bindKey()
-        if event == "PLAYER_ENTERING_WORLD" and not userHid then
-            if state == "OFF" then state = "ADVISORY" end
-            hud:Show()
-        end
+        -- HUD stays hidden until /wfpnav on or the control button; navigation is default-off.
         return
     end
     if state == "FOLLOW" or autorunOn then
@@ -452,11 +449,11 @@ SlashCmdList.WFPNAV = function(msg)
         userHid = false
         if state == "OFF" then state = "ADVISORY" end
         hud:Show()
-    else say("HUD 默认已开。请在控件按钮的「额外」里选择「导航自动奔跑」。/wfpnav stop 可停下。") end
+    else say("导航默认关闭。启用插件后用 /wfpnav on 打开 HUD，或在控件「额外」里选「导航自动奔跑」。") end
 end
 
-state = "ADVISORY"
-hud:Show()
-show("GPS 导航", "选择步行路线后，按控件上的「导航自动奔跑」")
+state = "OFF"
+userHid = true
+hud:Hide()
 bindKey()
 navScale()

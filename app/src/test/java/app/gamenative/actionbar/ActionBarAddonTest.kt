@@ -82,4 +82,17 @@ class ActionBarAddonTest {
             ActionBarAddon.slotsLua(emptyList(), mapOf(3 to null), party = true))
         assertEquals("local _, ns = ...\nns.slots = {1}\n", ActionBarAddon.slotsLua(listOf(1), emptyMap(), party = false))
     }
+
+    @Test fun collectRaidMarksAndSlotsLua() {
+        assertFalse(ActionBarAddon.collectRaidMarks(JSONObject()))
+        assertTrue(ActionBarAddon.collectRaidMarks(profile(RadialMenu().apply { isRaidMarkers = true })))
+        val withSlot = RadialMenu.Slot().apply { raidMark = 3 }
+        assertTrue(ActionBarAddon.collectRaidMarks(profile(RadialMenu().apply { addSlot(withSlot) })))
+        assertEquals(
+            "local _, ns = ...\nns.slots = {1}\nns.raidMarks = true\n",
+            ActionBarAddon.slotsLua(listOf(1), emptyMap(), raidMarks = true),
+        )
+        assertEquals("local _, ns = ...\nns.slots = {1}\n", ActionBarAddon.slotsLua(listOf(1), emptyMap(), raidMarks = false))
+    }
+
 }

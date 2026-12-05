@@ -283,7 +283,7 @@ class InputControlsViewLayerRoutingTest {
             setBindingAt(0, Binding.OPEN_RADIAL_MENU)
         }
         val listener = mockk<InputControlsView.RadialMenuListener>(relaxed = true)
-        every { listener.onRadialMenuTouchStart(any(), any(), any(), "spells") } returns true
+        every { listener.onRadialMenuTouchStart(any(), any(), any(), "spells", any()) } returns true
         view.layout(0, 0, 1000, 800)
         view.setProfile(profile)
         view.setRadialMenuListener(listener)
@@ -312,7 +312,7 @@ class InputControlsViewLayerRoutingTest {
             setBindingAt(0, Binding.OPEN_RADIAL_MENU)
         }
         val listener = mockk<InputControlsView.RadialMenuListener>(relaxed = true)
-        every { listener.onRadialMenuTouchStart(1, any(), any(), "spells") } returns true
+        every { listener.onRadialMenuTouchStart(1, any(), any(), "spells", any()) } returns true
         view.setRadialMenuListener(listener)
         view.setProfile(profile)
 

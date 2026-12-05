@@ -75,6 +75,19 @@ object ActionBarAddon {
         }
         return false
     }
+    /** True when a radial menu is bound to WoW raid-target markers on the current target. */
+    internal fun collectRaidMarks(profile: JSONObject): Boolean {
+        val menus = profile.optJSONArray("radialMenus") ?: return false
+        for (i in 0 until menus.length()) {
+            val menu = menus.optJSONObject(i) ?: continue
+            if (menu.optBoolean("raidMarkers") && !menu.optBoolean("nearbyEnemies")) return true
+            val items = menu.optJSONArray("slots") ?: continue
+            for (k in 0 until items.length()) {
+                if (items.optJSONObject(k)?.optInt("raidMark", 0) in 1..RadialMenu.MAX_RAID_MARK) return true
+            }
+        }
+        return false
+    }
     /** True when a radial slot is bound to a party member, or a whole menu is bound to the party roster. */
     internal fun collectParty(profile: JSONObject): Boolean {
         val menus = profile.optJSONArray("radialMenus") ?: return false
@@ -101,11 +114,12 @@ object ActionBarAddon {
      * marks plates (the numbered badges stay hidden), so clicking the target works on its own.
      */
     internal fun slotsLua(slots: Collection<Int>, enemies: Map<Int, Int?>, targetPlate: Boolean = false, party: Boolean = false,
-                          threat: Boolean = false): String = buildString {
+                          threat: Boolean = false, raidMarks: Boolean = false): String = buildString {
         append("local _, ns = ...\nns.slots = {${slots.joinToString(",")}}\n")
         // Threat captions name party holders, so the roster is relayed with it.
         val withThreat = threat && enemies.isNotEmpty()
         if (party || withThreat) append("ns.party = true\n")
+        if (raidMarks) append("ns.raidMarks = true\n")
         val target = (if (targetPlate) ", target=true" else "") + (if (withThreat) ", threat=true" else "")
         val count = enemies.keys.maxOrNull()
         if (count == null) {
@@ -121,6 +135,7 @@ object ActionBarAddon {
         var targetPlate = false
         var party = false
         var threat = false
+        var raidMarks = false
         InputControlsManager.getProfilesDir(context).listFiles { f -> f.name.endsWith(".icp") }?.forEach { f ->
             runCatching {
                 val text = AtomicFile(f).openRead().bufferedReader().use { it.readText() }
@@ -130,13 +145,14 @@ object ActionBarAddon {
                 if (usesTargetNameplateClick(text)) targetPlate = true
                 if (collectParty(profile)) party = true
                 if (collectThreat(profile)) threat = true
+                if (collectRaidMarks(profile)) raidMarks = true
             }.onFailure { Log.w("ActionBars", "Cannot read ${f.name}", it) }
         }
         ActionBarSync.hasActionSlots = slots.isNotEmpty()
         EnemySync.enabled = enemies.isNotEmpty() || targetPlate
         PartySync.enabled = party || (threat && enemies.isNotEmpty())
         ActionBarSync.enabled = true
-        write(dir, "Slots.lua", slotsLua(slots, enemies, targetPlate, party, threat).toByteArray())
+        write(dir, "Slots.lua", slotsLua(slots, enemies, targetPlate, party, threat, raidMarks).toByteArray())
     }
     private fun write(dir: File, name: String, bytes: ByteArray) {
         val f = AtomicFile(File(dir, name))

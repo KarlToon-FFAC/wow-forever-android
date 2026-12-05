@@ -105,7 +105,7 @@ class NameplateHighlightTest {
 
     @Test fun restingOnAnEnemyCellMarksItsPlateAboveTheMenuAndFollowsIt() {
         publish(setOf(2, 5))
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "near"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "near", 450f))
         assertNull(ActionBarSync.takePreviewScan())          // nothing hovered yet: no scan at all
         menu.onRadialMenuTouchMove(3, 540f, 416f)            // the right-hand cell: #5
         assertEquals(5, menu.previewTracker.index)
@@ -139,7 +139,7 @@ class NameplateHighlightTest {
 
     @Test fun aMarkerThatIsNotFoundIsNotDrawnAndLeavingTheCellStopsScans() {
         publish(setOf(2))
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "enemies"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "enemies", 450f))
         menu.onRadialMenuTouchMove(3, 500f, 450f - 80f * density)
         assertEquals(2, menu.previewTracker.index)
         answer(emptyMap())                                   // plate off screen or hidden
@@ -161,7 +161,7 @@ class NameplateHighlightTest {
 
     @Test fun switchedOffMenusNeverScan() {
         publish(setOf(2, 5))
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "near-off"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "near-off", 450f))
         menu.onRadialMenuTouchMove(3, 540f, 416f)
         idle(100)
         assertNull(ActionBarSync.takePreviewScan())
@@ -171,7 +171,7 @@ class NameplateHighlightTest {
 
     @Test fun answersArrivingAfterTheMenuClosedAreIgnored() {
         publish(setOf(2, 5))
-        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "near"))
+        assertTrue(menu.onRadialMenuTouchStart(3, 500f, 450f, "near", 450f))
         menu.onRadialMenuTouchMove(3, 540f, 416f)
         val late = requireNotNull(ActionBarSync.takePreviewScan())
         menu.onRadialMenuTouchEnd(3, false)
