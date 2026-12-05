@@ -18,6 +18,7 @@ import androidx.annotation.NonNull;
 import com.winlator.PrefManager;
 
 import app.gamenative.utils.LsfgVkManager;
+import app.gamenative.ui.screen.wow.WowSystemGuestEnvironment;
 import com.winlator.box86_64.Box86_64Preset;
 import com.winlator.box86_64.Box86_64PresetManager;
 import com.winlator.container.Container;
@@ -408,6 +409,13 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             return -1;
         }
 
+        try {
+            WowSystemGuestEnvironment.applyIfDiagnostic(container, envVars, imageFs);
+        } catch (IllegalStateException e) {
+            Log.e("BionicProgramLauncherComponent", e.getMessage());
+            return -1;
+        }
+
         Log.d("BionicProgramLauncherComponent", "env vars are " + EnvVarRedaction.redact(envVars));
 
         String emulator = container.getEmulator();
@@ -607,6 +615,12 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         }
         if (extraEnv != null) envVars.putAll(extraEnv);
         if (unsetEnv != null) for (String name : unsetEnv) envVars.remove(name);
+        try {
+            WowSystemGuestEnvironment.applyIfDiagnostic(container, envVars, imageFs);
+        } catch (IllegalStateException e) {
+            Log.e("BionicProgramLauncherComponent", e.getMessage());
+            return "";
+        }
 
         String finalCommand = getFinalCommand(winePath, emulator, envVars, imageFs.getBinDir(), command);
 
