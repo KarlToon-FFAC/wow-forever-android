@@ -1,0 +1,4 @@
+# P3: 双系统麒麟9010 / Maleoon 独立真机验证包
+基线 11654e7。采用 Android 侧运行，不涉及 HarmonyOS NEXT 原生移植。固定 DXVK-Sarek 1.14.1 源码 37c2538eafa7a03b7c1b555a9a762b5017dbecd9：实例请求 Vulkan 1.1，device filter 拒绝 1.0，util_bit.h 支持 ARM64。标准 DXVK 1.10.3 含 x86 指令，故不直接编译其原版。参考源码而非下载未经验证 DLL。独立编译 ARM64 PE，记录源、license、hash；构建尚需 CI。
+两个不同 APK 包名：Mali app.wowforever.portrait.gpudiag；Maleoon app.wowforever.portrait.gpudiag.maleoon。二者可独立安装，私有 ImageFS/cache；正式版不受影响。复用 run-scoped Guest、固定 wrapper、D3D11 offscreen + RGB Present 测试。Mali vendor=5045 API>=1.3；Maleoon vendor=6629 API>=1.1，真实版本 1.2.231 原样，不提升至 1.3。Maleoon 不使用 Mali 专属 shader workaround，CPU BCn emulation 是待验证的通用 wrapper 候选。组件 manifest 绑定 profile，独立 container ID，禁止跨包启动。
+CI 从同一提交分别构建两个候选及 APK；独立 artifact，签名/PE/asset 校验。用户安装对应包，先原生 Vulkan/AHB，随后 D3D11 测试，观察红绿蓝并复制报告。若 raw/Guest/BCn/present 失败，保留失败阶段；不解锁游戏。两个候选均必须真机验证；Sarek 所需 feature/extension、wrapper 兼容及 Wine 实际路径尚未实测。

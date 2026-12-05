@@ -30,12 +30,16 @@ internal object WowMaliGuestDiagnostics {
     private const val PROTON = "proton-11.0-90624-arm64ec-1"
     private const val LEGACY_DXVK = "2.4.1-wow-aarch64-test-1"
 
-    fun isDiagnosticApk(context: Context) = context.packageName == WowSystemGuestEnvironment.DIAGNOSTIC_PACKAGE
+    fun isDiagnosticApk(context: Context) = WowSystemGuestEnvironment.isDiagnosticPackage(context.packageName)
+    fun isMaleoonApk(context: Context) = context.packageName == WowSystemGuestEnvironment.MALEOON_PACKAGE
+    fun expectedFamily(context: Context) = if (isMaleoonApk(context)) GpuFamily.MALEOON else GpuFamily.MALI
+    private fun profile(context: Context) = if (isMaleoonApk(context)) "maleoon" else "mali"
     private fun root(context: Context) = File(context.filesDir, "mali_guest")
     private fun manifest(context: Context): JSONObject {
         check(isDiagnosticApk(context)) { "仅独立 GPU 测试 APK 可安装候选驱动" }
         return JSONObject(context.assets.open("$ASSETS/manifest.json").bufferedReader().use { it.readText() }).also {
-            check(it.getInt("schema") == 1 && it.getString("wrapper_archive") == PIN) { "候选组件清单不匹配" }
+            check(it.getInt("schema") == 2 && it.getString("wrapper_archive") == PIN &&
+                it.getString("profile") == profile(context)) { "候选组件清单不匹配" }
         }
     }
     private fun assetSha(context: Context, name: String): String {
@@ -84,12 +88,13 @@ internal object WowMaliGuestDiagnostics {
 
     fun prepare(context: Context, identity: GpuIdentity, raw: RawVulkanReport, installBase: () -> Unit): String {
         check(isDiagnosticApk(context)) { "非诊断 APK" }
-        check(WowGraphicsBackends.classify(identity) == GpuFamily.MALI &&
+        val maleoon = isMaleoonApk(context)
+        check(WowGraphicsBackends.classify(identity) == expectedFamily(context) &&
             raw.scope == "android-system" && raw.status == ProbeResult.PASS &&
-            raw.fields["vendor_id"] == "5045" &&
-            raw.sampleStatus("rgba8") == "PASS") { "需要真实 Mali/Immortalis Vulkan 及 RGBA8 PASS" }
+            raw.fields["vendor_id"] == (if (maleoon) "6629" else "5045") &&
+            raw.sampleStatus("rgba8") == "PASS") { "需要匹配本 APK 的真实 GPU vendor / Vulkan / RGBA8 PASS" }
         val api = checkNotNull(raw.physicalApi)
-        WowSystemGuestEnvironment.safeVersion(api)
+        WowSystemGuestEnvironment.safeVersionForProfile(api, maleoon)
         val m = manifest(context)
         val folder = root(context)
         check(folder.isDirectory || folder.mkdirs())
@@ -107,10 +112,10 @@ internal object WowMaliGuestDiagnostics {
         File(folder, "run-id.txt").writeText(runId)
         File(folder, "preflight.txt").writeText(raw.display() + "\n\n组件清单:\n" + m.toString(2))
         installBase()
-        val id = WowSystemGuestEnvironment.DIAGNOSTIC_ID
+        val id = if (maleoon) WowSystemGuestEnvironment.MALEOON_ID else WowSystemGuestEnvironment.DIAGNOSTIC_ID
         val config = JSONObject().apply {
             put("id", id)
-            put("name", "Mali D3D11 Diagnostic")
+            put("name", if (maleoon) "Maleoon D3D11 Diagnostic" else "Mali D3D11 Diagnostic")
             put("screenSize", "1280x720")
             put("graphicsDriver", "Wrapper-gamenative")
             put("graphicsDriverVersion", "System")
@@ -145,7 +150,7 @@ internal object WowMaliGuestDiagnostics {
 
     /** Invoked after ImageFS and Wine prefix setup, not before it. */
     fun installWrapper(context: Context, container: Container) {
-        check(isDiagnosticApk(context) && WowSystemGuestEnvironment.isDiagnostic(container))
+        check(WowSystemGuestEnvironment.matchesDiagnosticPackage(container, context.packageName))
         val m = manifest(context)
         val fs = ImageFs.find(context)
         check(fs.rootDir.canonicalPath.startsWith(context.filesDir.canonicalPath + "/"))
@@ -211,11 +216,12 @@ internal fun MaliGuestScreen(identity: GpuIdentity, onLaunch: (String) -> Unit, 
     var diagnostics by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf(WowMaliGuestDiagnostics.report(context)) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("WoW Forever · Mali 独立诊断", style = MaterialTheme.typography.headlineSmall)
+        val label = if (WowMaliGuestDiagnostics.isMaleoonApk(context)) "麒麟 Maleoon" else "天玑 Mali"
+        Text("WoW Forever · $label 独立诊断", style = MaterialTheme.typography.headlineSmall)
         Text("仅执行 D3D11 测试，不启动魔兽、不读取账号。GPU: ${identity.renderer}")
         Text("离屏采样通过后将依次显示红、绿、蓝窗口（每色约1.5秒）。请观察是否黑屏、花屏、颜色错误或闪退；DXGI Present 成功不代表屏幕实际呈现。")
         Button(enabled = !busy, onClick = { diagnostics = true }) { Text("原生 Vulkan / AHB 诊断") }
-        Button(enabled = !busy && WowGraphicsBackends.classify(identity) == GpuFamily.MALI, onClick = {
+        Button(enabled = !busy && WowGraphicsBackends.classify(identity) == WowMaliGuestDiagnostics.expectedFamily(context), onClick = {
             busy = true
             scope.launch {
                 try {
@@ -231,11 +237,11 @@ internal fun MaliGuestScreen(identity: GpuIdentity, onLaunch: (String) -> Unit, 
                     message = e.message ?: "诊断启动失败"
                 } finally { busy = false }
             }
-        }) { Text("运行 Mali D3D11 测试") }
+        }) { Text("运行 $label D3D11 测试") }
         Button(enabled = !busy, onClick = { message = WowMaliGuestDiagnostics.report(context) }) { Text("刷新 Guest 报告") }
         Button(enabled = !busy, onClick = {
             context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
-                android.content.ClipData.newPlainText("Mali D3D11 diagnostics",message))
+                android.content.ClipData.newPlainText("$label D3D11 diagnostics",message))
         }) { Text("复制报告") }
         Text(message)
     }

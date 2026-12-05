@@ -23,6 +23,9 @@ import java.util.Set;
 public final class WowSystemGuestEnvironment {
     public static final String DIAGNOSTIC_ID = "wow_gpu_diag_mali";
     public static final String DIAGNOSTIC_PACKAGE = "app.wowforever.portrait.gpudiag";
+    public static final String MALEOON_PACKAGE = "app.wowforever.portrait.gpudiag.maleoon";
+    public static final String MALEOON_ID = "wow_gpu_diag_maleoon";
+    private static final int API_1_1 = (1 << 22) | (1 << 12);
     public static final String RUN_ID = "wfpGuestRunId";
     public static final String RAW_API = "wfpRawPhysicalApi";
     public static final String WRAPPER_SHA = "wfpWrapperSha256";
@@ -41,12 +44,25 @@ public final class WowSystemGuestEnvironment {
     private WowSystemGuestEnvironment() {}
 
     public static boolean isDiagnostic(Container container) {
-        return container != null && DIAGNOSTIC_ID.equals(container.id);
+        return container != null && (DIAGNOSTIC_ID.equals(container.id) || MALEOON_ID.equals(container.id));
+    }
+
+    public static boolean isDiagnosticPackage(String name) {
+        return DIAGNOSTIC_PACKAGE.equals(name) || MALEOON_PACKAGE.equals(name);
+    }
+
+    public static boolean matchesDiagnosticPackage(Container container, String name) {
+        return container != null && ((DIAGNOSTIC_ID.equals(container.id) && DIAGNOSTIC_PACKAGE.equals(name)) ||
+            (MALEOON_ID.equals(container.id) && MALEOON_PACKAGE.equals(name)));
     }
 
     static String safeVersion(int rawApi) {
-        if (rawApi < API_1_3 || (rawApi >>> 29) != 0)
-            throw new IllegalStateException("Mali candidate requires real Vulkan 1.3+");
+        return safeVersionForProfile(rawApi, false);
+    }
+
+    public static String safeVersionForProfile(int rawApi, boolean maleoon) {
+        if (rawApi < (maleoon ? API_1_1 : API_1_3) || (rawApi >>> 29) != 0)
+            throw new IllegalStateException(maleoon ? "Maleoon Sarek candidate requires real Vulkan 1.1+" : "Mali candidate requires real Vulkan 1.3+");
         int api = Math.min(rawApi, WRAPPER_MAX);
         return ((api >>> 22) & 0x7f) + "." + ((api >>> 12) & 0x3ff) + "." + (api & 0xfff);
     }
@@ -75,7 +91,11 @@ public final class WowSystemGuestEnvironment {
 
     static void sanitize(EnvVars env, int rawApi, String icd) {
         // Validate all prerequisites before mutating the merged environment.
-        String version = safeVersion(rawApi);
+        sanitizeForProfile(env, rawApi, icd, false);
+    }
+
+    static void sanitizeForProfile(EnvVars env, int rawApi, String icd, boolean maleoon) {
+        String version = safeVersionForProfile(rawApi, maleoon);
         if (!new File(icd).isAbsolute()) throw new IllegalStateException("Expected absolute guest ICD path");
         ArrayList<String> keys = new ArrayList<>();
         for (String key : env) if (isConflictingKey(key)) keys.add(key);
@@ -92,7 +112,7 @@ public final class WowSystemGuestEnvironment {
         env.put("WRAPPER_RESOURCE_TYPE", "buffer");
         env.put("WRAPPER_EMULATE_BCN", "3");
         env.put("WRAPPER_BCN_GPU", "0");
-        env.put("WRAPPER_NO_PATCH_OPCONSTCOMP", "1");
+        if (!maleoon) env.put("WRAPPER_NO_PATCH_OPCONSTCOMP", "1");
         env.put("DXVK_LOG_LEVEL", "info");
     }
 
@@ -102,7 +122,7 @@ public final class WowSystemGuestEnvironment {
 
     /** A stale termination callback must not publish a result for a newer run. */
     public static synchronized void recordExit(android.content.Context context, String runId, int status) {
-        if (!DIAGNOSTIC_PACKAGE.equals(context.getPackageName()) || !validRunId(runId)) return;
+        if (!isDiagnosticPackage(context.getPackageName()) || !validRunId(runId)) return;
         File folder = new File(context.getFilesDir(), "mali_guest");
         try {
             File current = new File(folder, "run-id.txt");
@@ -151,13 +171,14 @@ public final class WowSystemGuestEnvironment {
         } catch (NumberFormatException e) {
             throw new IllegalStateException("Missing real physical Vulkan API evidence", e);
         }
-        safeVersion(api);
+        boolean maleoon = MALEOON_ID.equals(container.id);
+        safeVersionForProfile(api, maleoon);
         File icd = new File(fs.getShareDir(), "vulkan/icd.d/wrapper_icd.aarch64.json");
         File library = new File(fs.getLibDir(), "libvulkan_wrapper.so");
         if (!matchesSha256(icd, container.getExtra(ICD_SHA)) ||
             !matchesSha256(library, container.getExtra(WRAPPER_SHA)))
             throw new IllegalStateException("Missing or mismatched pinned wrapper/ICD component hashes");
-        sanitize(env, api, icd.getAbsolutePath());
+        sanitizeForProfile(env, api, icd.getAbsolutePath(), maleoon);
         env.put("WINEDLLOVERRIDES", "d3d11,dxgi=n;d3dcompiler_47=n,b");
         String runId = container.getExtra(RUN_ID);
         if (!validRunId(runId)) throw new IllegalStateException("Missing guest run identity");

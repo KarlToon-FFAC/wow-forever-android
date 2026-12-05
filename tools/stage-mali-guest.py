@@ -2,6 +2,8 @@
 """Stage only CI-built ARM64 candidates and exact pinned wrapper; no external user archives."""
 import hashlib, json, pathlib, shutil, struct, subprocess, sys, tarfile, tempfile
 candidate, exe, output = map(pathlib.Path, sys.argv[1:4])
+profile = sys.argv[4] if len(sys.argv) == 5 else "mali"
+assert profile in ("mali", "maleoon")
 output.mkdir(parents=True, exist_ok=True)
 def sha(p):
     return hashlib.file_digest(p.open("rb"), "sha256").hexdigest()
@@ -42,7 +44,7 @@ with tempfile.TemporaryDirectory() as temp:
         profile=json.loads(icd)
         assert pathlib.PurePosixPath(profile['ICD']['library_path']).name=='libvulkan_wrapper.so'
     shutil.copyfile(archive,output/'wrapper.tzst')
-    m={'schema':1,'wrapper_archive':pin,'wrapper_lib':hashlib.sha256(lib).hexdigest(),'wrapper_icd':hashlib.sha256(icd).hexdigest()}
+    m={'schema':2,'profile':profile,'wrapper_archive':pin,'wrapper_lib':hashlib.sha256(lib).hexdigest(),'wrapper_icd':hashlib.sha256(icd).hexdigest()}
     for name in ('d3d11.dll','dxgi.dll','WFP-D3D11-Smoke-arm64.exe'):
         m[name]=sha(output/name)
     (output/'manifest.json').write_text(json.dumps(m,indent=2)+'\n')

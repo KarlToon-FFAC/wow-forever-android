@@ -427,7 +427,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         try {
             if (WowSystemGuestEnvironment.isDiagnostic(container) &&
-                !WowSystemGuestEnvironment.DIAGNOSTIC_PACKAGE.equals(context.getPackageName()))
+                !WowSystemGuestEnvironment.matchesDiagnosticPackage(container, context.getPackageName()))
                 throw new IllegalStateException("Guest diagnostic requires isolated APK");
             WowSystemGuestEnvironment.applyIfDiagnostic(container, envVars, imageFs);
         } catch (IllegalStateException e) {

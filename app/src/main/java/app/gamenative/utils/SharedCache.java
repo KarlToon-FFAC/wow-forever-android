@@ -23,7 +23,7 @@ public final class SharedCache {
     /** 共享缓存根目录；不可写时回退到私有 filesDir。 */
     public static File root(Context context) {
         try {
-            if ("app.wowforever.portrait.gpudiag".equals(context.getPackageName())) {
+            if (app.gamenative.ui.screen.wow.WowSystemGuestEnvironment.isDiagnosticPackage(context.getPackageName())) {
                 File isolated = new File(context.getFilesDir(), FALLBACK_DIR_NAME);
                 isolated.mkdirs();
                 return isolated;

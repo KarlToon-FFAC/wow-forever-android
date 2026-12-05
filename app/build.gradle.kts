@@ -47,7 +47,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (providers.gradleProperty("multiGpuGuest").orNull == "true") "app.wowforever.portrait.gpudiag" else "app.wowforever.portrait"
+        applicationId = when {
+            providers.gradleProperty("multiGpuMaleoon").orNull == "true" -> "app.wowforever.portrait.gpudiag.maleoon"
+            providers.gradleProperty("multiGpuGuest").orNull == "true" -> "app.wowforever.portrait.gpudiag"
+            else -> "app.wowforever.portrait"
+        }
 
         minSdk = 26
 

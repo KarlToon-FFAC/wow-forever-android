@@ -1,0 +1,3 @@
+# Maleoon candidate — DXVK-Sarek
+Pinned source: https://github.com/pythonlover02/dxvk-sarek/tree/37c2538eafa7a03b7c1b555a9a762b5017dbecd9 (1.14.1).
+The source requests Vulkan 1.1 in dxvk_instance.cpp; dxvk_device_filter.cpp rejects API <1.1. util_bit.h explicitly supports ARM64. Unlike legacy upstream 1.10.3, this is an ARM64-aware source candidate. It is not evidence of a working Kirin driver. No Mali 2.4.1 patch or API promotion. Existing wrapper CPU BCn emulation is a separate experimental hypothesis, not validated on Maleoon. Build only D3D11/DXGI, native ARM64 AA64, retain source and license. A single explicit algorithm header is added for current LLVM; diff included.

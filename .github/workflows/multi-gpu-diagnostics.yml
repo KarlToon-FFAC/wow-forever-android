@@ -6,6 +6,9 @@ on:
       mali_guest:
         type: boolean
         default: false
+      maleoon_guest:
+        type: boolean
+        default: false
   workflow_dispatch: {}
   push:
     branches: [ feat/multi-gpu-backends ]
@@ -14,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: multi-gpu-${{ github.ref }}-${{ inputs.mali_guest == true && 'guest' || 'raw' }}
+  group: multi-gpu-${{ github.ref }}-${{ inputs.maleoon_guest == true && 'maleoon' || inputs.mali_guest == true && 'guest' || 'raw' }}
   cancel-in-progress: true
 
 jobs:
@@ -81,7 +84,7 @@ jobs:
       - name: Upload independent guest D3D11 smoke executable
         uses: actions/upload-artifact@v4
         with:
-          name: multi-gpu-d3d11-smoke-${{ inputs.mali_guest == true && 'guest' || 'raw' }}-${{ github.sha }}
+          name: multi-gpu-d3d11-smoke-${{ inputs.maleoon_guest == true && 'maleoon' || inputs.mali_guest == true && 'guest' || 'raw' }}-${{ github.sha }}
           path: WFP-D3D11-Smoke-arm64.exe
           if-no-files-found: error
           retention-days: 14
@@ -93,11 +96,18 @@ jobs:
           name: dxvk-mali-arm64-candidate-${{ github.sha }}
           path: mali-candidate
 
+      - name: Download same-run source-built Maleoon candidate
+        if: inputs.maleoon_guest == true
+        uses: actions/download-artifact@v4
+        with:
+          name: dxvk-maleoon-arm64-candidate-${{ github.sha }}
+          path: mali-candidate
+
       - name: Stage isolated guest assets
-        if: inputs.mali_guest == true
+        if: inputs.mali_guest == true || inputs.maleoon_guest == true
         run: |
           (cd mali-candidate && sha256sum -c SHA256SUMS.txt)
-          python3 tools/stage-mali-guest.py mali-candidate WFP-D3D11-Smoke-arm64.exe app/src/main/assets/mali_guest
+          python3 tools/stage-mali-guest.py mali-candidate WFP-D3D11-Smoke-arm64.exe app/src/main/assets/mali_guest ${{ inputs.maleoon_guest == true && 'maleoon' || 'mali' }}
 
       - name: Build DNS shim (aarch64)
         run: |
@@ -120,7 +130,7 @@ jobs:
           chmod +x gradlew
           mirror_url=https://maven-central.storage-download.googleapis.com/maven2
           log="$RUNNER_TEMP/gradle-unit-tests.log"
-          build=(./gradlew --no-daemon -PportraitVersionCode="$PORTRAIT_CODE" -PmultiGpuGuest=${{ inputs.mali_guest == true }} :app:testModernDebugUnitTest :app:assembleModernDebug)
+          build=(./gradlew --no-daemon -PportraitVersionCode="$PORTRAIT_CODE" -PmultiGpuGuest=${{ inputs.mali_guest == true }} -PmultiGpuMaleoon=${{ inputs.maleoon_guest == true }} :app:testModernDebugUnitTest :app:assembleModernDebug)
 
           if "${build[@]}" 2>&1 | tee "$log"; then
             exit 0
@@ -147,22 +157,25 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
           unzip -p "$apk" lib/arm64-v8a/libwfp_vulkan_probe.so > "$RUNNER_TEMP/probe-from-apk"
           cmp "$RUNNER_TEMP/probe-from-apk" app/src/main/jniLibs/arm64-v8a/libwfp_vulkan_probe.so
-          if [ "${{ inputs.mali_guest == true }}" = true ]; then
-            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='app.wowforever.portrait.gpudiag'"
+          if [ "${{ inputs.mali_guest == true || inputs.maleoon_guest == true }}" = true ]; then
+            expected="app.wowforever.portrait.gpudiag"
+            if [ "${{ inputs.maleoon_guest == true }}" = true ]; then expected="$expected.maleoon"; fi
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='$expected'"
             for f in app/src/main/assets/mali_guest/*; do
               unzip -p "$apk" "assets/mali_guest/$(basename "$f")" > "$RUNNER_TEMP/asset-from-apk"
               cmp "$f" "$RUNNER_TEMP/asset-from-apk"
             done
           fi
-          cp "$apk" WoW-Forever-MultiGPU-Diagnostics.apk
-          sha256sum WoW-Forever-MultiGPU-Diagnostics.apk > SHA256SUMS.txt
+          name=WoW-Forever-${{ inputs.maleoon_guest == true && 'Maleoon-Guest' || inputs.mali_guest == true && 'Mali-Guest' || 'MultiGPU-Diagnostics' }}.apk
+          cp "$apk" "$name"
+          sha256sum "$name" > SHA256SUMS.txt
 
       - name: Upload diagnostic APK
         uses: actions/upload-artifact@v4
         with:
-          name: multi-gpu-${{ inputs.mali_guest == true && 'guest' || 'diagnostics' }}-${{ github.sha }}
+          name: multi-gpu-${{ inputs.maleoon_guest == true && 'maleoon' || inputs.mali_guest == true && 'guest' || 'diagnostics' }}-${{ github.sha }}
           path: |
-            WoW-Forever-MultiGPU-Diagnostics.apk
+            WoW-Forever-*.apk
             SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
@@ -171,7 +184,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: multi-gpu-tests-${{ inputs.mali_guest == true && 'guest' || 'raw' }}-${{ github.sha }}
+          name: multi-gpu-tests-${{ inputs.maleoon_guest == true && 'maleoon' || inputs.mali_guest == true && 'guest' || 'raw' }}-${{ github.sha }}
           path: |
             app/build/test-results/
             app/build/reports/tests/
