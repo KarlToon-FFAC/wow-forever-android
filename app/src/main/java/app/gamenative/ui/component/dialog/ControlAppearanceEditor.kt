@@ -72,8 +72,8 @@ internal fun closestStrokeWidthIndex(strokeScale: Float): Int {
     }
 }
 
-private val controlColorPresets = listOf(
-    0xffffff, 0xf44336, 0xff9800, 0xffeb3b,
+internal val controlColorPresets = listOf(
+    0xffffff, 0x000000, 0xf44336, 0xff9800, 0xffeb3b,
     0x4caf50, 0x03a9f4, 0x3f51b5, 0x9c27b0
 )
 
@@ -105,7 +105,9 @@ internal fun ControlAppearancePreview(
     color: Int,
     activeColor: Int,
     opacity: Float,
-    strokeScale: Float
+    strokeScale: Float,
+    /** RGB fill, or [ControlElement.DEFAULT_BUTTON_FILL_COLOR] (-1) for none. */
+    fillColor: Int = ControlElement.DEFAULT_BUTTON_FILL_COLOR,
 ) {
     Row(
         modifier = Modifier
@@ -129,6 +131,7 @@ internal fun ControlAppearancePreview(
             activeColor = activeColor,
             opacity = opacity,
             strokeScale = strokeScale,
+            fillColor = fillColor,
             active = false,
             modifier = Modifier.weight(1f)
         )
@@ -142,6 +145,7 @@ internal fun ControlAppearancePreview(
             activeColor = activeColor,
             opacity = opacity,
             strokeScale = strokeScale,
+            fillColor = fillColor,
             active = true,
             modifier = Modifier.weight(1f),
             label = stringResource(R.string.active)
@@ -160,12 +164,14 @@ private fun ControlPreviewPill(
     activeColor: Int,
     opacity: Float,
     strokeScale: Float,
+    fillColor: Int,
     active: Boolean,
     modifier: Modifier = Modifier,
     label: String? = null
 ) {
     val normalDrawColor = rgbToComposeColor(normalColor, opacity)
     val activeDrawColor = rgbToComposeColor(activeColor, opacity)
+    val fillDrawColor = if (fillColor < 0) null else rgbToComposeColor(fillColor, minOf(opacity, 0.7f))
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = label ?: " ",
@@ -194,6 +200,7 @@ private fun ControlPreviewPill(
                 shape = shape,
                 normalColor = normalDrawColor,
                 activeColor = activeDrawColor,
+                fillColor = fillDrawColor,
                 active = active,
                 strokeScale = strokeScale
             )
@@ -207,6 +214,7 @@ private fun ButtonPreview(
     shape: ControlElement.Shape,
     normalColor: Color,
     activeColor: Color,
+    fillColor: Color?,
     active: Boolean,
     strokeScale: Float
 ) {
@@ -217,6 +225,7 @@ private fun ButtonPreview(
         modifier = Modifier
             .then(if (shape == ControlElement.Shape.CIRCLE || shape == ControlElement.Shape.SQUARE) Modifier.size(56.dp) else Modifier.width(96.dp).height(48.dp))
             .clip(composeShape)
+            .then(if (fillColor != null && !active) Modifier.background(fillColor, composeShape) else Modifier)
             .border(strokeWidth, drawColor, composeShape),
         contentAlignment = Alignment.Center
     ) {

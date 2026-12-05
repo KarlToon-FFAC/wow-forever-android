@@ -8,9 +8,10 @@ import com.winlator.xserver.XServer
 /**
  * Applies WoW's built-in raid-target markers on the current target.
  *
- * The ActionBars addon binds off-screen buttons to ALT-CTRL-SHIFT-F1..F9. Each button's OnClick
- * calls [SetRaidTarget]("target", index). The radial 「团队标记」 menu injects those chords so the
- * call runs from a hardware click, matching the navigation assist pattern.
+ * The ActionBars addon binds off-screen [SecureActionButtonTemplate] macros (`/tm N`) to
+ * ALT-CTRL-SHIFT-F1..F9. The radial 「团队标记」 menu injects those chords so Blizzard's secure
+ * handler sets the mark from a hardware click (addon Lua must not call SetRaidTarget — Forever
+ * treats that as ADDON_ACTION_FORBIDDEN and disables WFP_ActionBars).
  *
  * Mark ids match [RadialMenu]: 1..8 star..skull, [RadialMenu.RAID_MARK_CLEAR] clears.
  * Chord map (matches ActionBars WFP_RaidMark index): F1 → clear, F2..F9 → marks 1..8.

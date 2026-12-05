@@ -19,8 +19,9 @@ local threatEnabled = enemyEnabled and enemyConfig.threat == true
 -- ns.party = true turns on the party roster: the player and party1..4 with name, class colour
 -- and the key token of the player's own TARGETSELF / TARGETPARTYMEMBERn binding (see "Party roster").
 local partyEnabled = ns.party == true
--- ns.raidMarks = true binds off-screen buttons that call SetRaidTarget on the current target
--- via ALT-CTRL-SHIFT-F1..F9 (F1..F8 = star..skull, F9 = clear).
+-- ns.raidMarks = true binds off-screen SecureActionButton macros that run /tm on the current
+-- target via ALT-CTRL-SHIFT-F1..F9 (F1 = clear, F2..F9 = star..skull). Addon OnClick must not
+-- call SetRaidTarget directly: Forever treats that as ADDON_ACTION_FORBIDDEN and disables us.
 local raidMarksEnabled = ns.raidMarks == true
 local partyCommands = {[0]="TARGETSELF", "TARGETPARTYMEMBER1", "TARGETPARTYMEMBER2", "TARGETPARTYMEMBER3", "TARGETPARTYMEMBER4"}
 local partyTokens = {}
@@ -112,20 +113,19 @@ end
 local CYCLE_COMMAND = "TARGETNEARESTENEMY"
 local cycleToken = nil
 local bindingDirty, applying = true, false
--- Off-screen click targets for raid markers. SetRaidTarget is not a protected call; the hardware
--- click is still used so the phone can inject a chord without painting a reverse wire.
+-- Off-screen secure click targets for raid markers. Hardware chords inject a click; the secure
+-- macro runs /tm so Blizzard's handler sets the mark (no tainted SetRaidTarget from addon code).
 local raidMarkButtons = {}
 local function ensureRaidMarkButton(index)
-    -- index 0..8: SetRaidTarget value (0 clears). Button i maps to chord F(i+1).
+    -- index 0..8: /tm value (0 clears). Button i maps to chord F(i+1).
     if raidMarkButtons[index] then return raidMarkButtons[index] end
     local name = "WFP_RaidMark"..index
-    local button = CreateFrame("Button", name, UIParent)
+    local button = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
     button:SetSize(1, 1)
     button:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -8, 8)
-    button:RegisterForClicks("AnyDown")
-    button:SetScript("OnClick", function()
-        if type(SetRaidTarget) == "function" then pcall(SetRaidTarget, "target", index) end
-    end)
+    button:RegisterForClicks("AnyUp", "AnyDown")
+    button:SetAttribute("type", "macro")
+    button:SetAttribute("macrotext", "/tm "..index)
     raidMarkButtons[index] = name
     return name
 end
