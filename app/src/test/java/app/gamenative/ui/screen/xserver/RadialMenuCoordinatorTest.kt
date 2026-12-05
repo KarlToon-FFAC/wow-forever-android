@@ -831,11 +831,7 @@ class RadialMenuCoordinatorTest {
             verify(controls, never()).handleInputEvent(Binding.KEY_1, true, 0f)
         }
     }
-}
 
-/** The menu overlay among the coordinator's views (the nameplate highlight sits beside it). */
-private fun overlayIn(host: android.view.ViewGroup): RadialMenuOverlayView =
-    (0 until host.childCount).map { host.getChildAt(it) 
     @Test fun raidMarkersMenuHasClearAndEightMarks() {
         val menu = RadialMenu().apply { isRaidMarkers = true }
         val slots = radialSelectionSlots(menu, emptyList())
@@ -845,5 +841,8 @@ private fun overlayIn(host: android.view.ViewGroup): RadialMenuOverlayView =
         assertEquals("清除", slots.first().displayLabel)
         assertEquals("骷髅", slots.last().displayLabel)
     }
+}
 
-}.filterIsInstance<RadialMenuOverlayView>().single()
+/** The menu overlay among the coordinator's views (the nameplate highlight sits beside it). */
+private fun overlayIn(host: android.view.ViewGroup): RadialMenuOverlayView =
+    (0 until host.childCount).map { host.getChildAt(it) }.filterIsInstance<RadialMenuOverlayView>().single()
