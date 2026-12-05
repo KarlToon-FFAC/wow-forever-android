@@ -74,7 +74,6 @@ import com.winlator.container.ContainerManager
 import com.winlator.contents.ContentProfile
 import com.winlator.contents.ContentsManager
 import com.winlator.core.FileUtils
-import com.winlator.core.GPUInformation
 import com.winlator.core.TarCompressorUtils
 import com.winlator.xenvironment.ImageFs
 import com.winlator.xenvironment.ImageFsInstaller
@@ -111,12 +110,15 @@ fun WoWForeverScreen(
     var identity by remember { mutableStateOf(WowMachineIdentity.load(context)) }
     var showIdentityDialog by remember { mutableStateOf(false) }
     var showIdentityResetConfirm by remember { mutableStateOf(false) }
-    var driverChoice by remember { mutableStateOf(DriverCatalog.current(context, gpu.family)) }
+    var driverChoice by remember {
+        mutableStateOf(if (gpu.decision.allowed) DriverCatalog.current(context, gpu.family) else null)
+    }
     var loginSlot by remember { mutableIntStateOf(WowLoginProfiles.current(context)) }
     var showAccounts by remember { mutableStateOf(false) }
     var signingOut by remember { mutableStateOf(false) }
     var showFrameGeneration by remember { mutableStateOf(false) }
     var showDriverDialog by remember { mutableStateOf(false) }
+    var showGpuDiagnostics by remember { mutableStateOf(false) }
     var showAddonManager by remember { mutableStateOf(false) }
     var addonRefreshKey by remember { mutableStateOf(0) }
     var region by remember(gamePath, files) { mutableStateOf(GameRegion.current(context, gamePath)) }
@@ -225,6 +227,11 @@ fun WoWForeverScreen(
 
     fun launchGame() {
         if (isLaunching || signingOut || showAccounts || showFrameGeneration || files.isWrongGame) return
+        if (!gpu.decision.allowed) {
+            errorMessage = gpu.decision.reasons.joinToString("；")
+            showGpuDiagnostics = true
+            return
+        }
         if (!files.hasStorageAccess) {
             showStoragePermissionDialog = true
             return
@@ -241,7 +248,7 @@ fun WoWForeverScreen(
                 val effective = withContext(Dispatchers.IO) {
                     DriverCatalog.resolveForLaunch(context, gpu.family)
                 }
-                if (effective.name != driverChoice.name) {
+                if (effective.name != driverChoice?.name) {
                     driverChoice = effective
                     statusText = "所选驱动不可用，已切换为 ${effective.name}"
                 }
@@ -804,7 +811,10 @@ fun WoWForeverScreen(
                         }
                         LinkButton("设备身份", Icons.Default.Info) { showIdentityDialog = true }
                         LinkButton("LSFG 插帧", Icons.Default.Speed, enabled = !isLaunching && !isUpdating) { showFrameGeneration = true }
-                        LinkButton("驱动", Icons.Default.Build) { showDriverDialog = true }
+                        LinkButton("驱动", Icons.Default.Build) {
+                            if (gpu.decision.allowed) showDriverDialog = true else showGpuDiagnostics = true
+                        }
+                        LinkButton("GPU 诊断", Icons.Default.Info) { showGpuDiagnostics = true }
                     }
                 }
             }
@@ -844,10 +854,19 @@ fun WoWForeverScreen(
         )
     }
     if (showFrameGeneration) WowFrameGenerationDialog { showFrameGeneration = false }
-    if (showDriverDialog) {
+    if (showGpuDiagnostics) {
+        AlertDialog(
+            onDismissRequest = { showGpuDiagnostics = false },
+            title = { Text("GPU 后端诊断") },
+            text = { Text(WowGraphicsBackends.describe(gpu.identity, gpu.decision)) },
+            confirmButton = { TextButton(onClick = { showGpuDiagnostics = false }) { Text("关闭") } },
+        )
+    }
+    val activeDriver = driverChoice
+    if (showDriverDialog && gpu.decision.allowed && activeDriver != null) {
         DriverManagerDialog(
             family = gpu.family,
-            active = driverChoice,
+            active = activeDriver,
             onSelect = { entry ->
                 driverChoice = entry
                 DriverCatalog.save(context, entry)
@@ -1414,24 +1433,27 @@ private fun Throwable.isPermissionDenied() =
     message?.let { "EPERM" in it || "Operation not permitted" in it } == true
 
 private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
-private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
+private const val DXVK_VERSION = WowGraphicsBackends.DXVK_LEGACY
 
-private data class GpuProfile(val screenSize: String, val label: String, val family: String) {
+private data class GpuProfile(
+    val screenSize: String,
+    val label: String,
+    val family: String,
+    val identity: GpuIdentity,
+    val decision: BackendDecision,
+) {
     companion object {
-        fun detect(context: Context) = if (isAdreno8xxDevice(context)) {
-            // nolrz 对齐 WoWBox（同设备跑通）；去掉 noconform,sysmem —— sysmem 在 Adreno 8xx 上是闪屏常见源。
-            GpuProfile("1280x720", "Adreno 8xx", "a8xx")
-        } else {
-            GpuProfile("1920x1080", "Adreno 740", "a7xx")
-        }
-
-        private fun isAdreno8xxDevice(context: Context): Boolean {
-            if (GPUInformation.isAdreno8Elite(context)) return true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val soc = Build.SOC_MODEL
-                if (listOf("SM8735", "SM8750", "SM8845", "SM8850").any { soc.contains(it, ignoreCase = true) }) return true
+        fun detect(context: Context): GpuProfile {
+            val identity = WowGpuIdentityReader.read(context)
+            val decision = WowGraphicsBackends.resolve(identity)
+            val backend = decision.preferred
+            val label = when (decision.family) {
+                GpuFamily.ADRENO_7XX -> "Adreno 740"
+                GpuFamily.ADRENO_8XX -> "Adreno 8xx"
+                else -> identity.renderer.ifBlank { "Unknown GPU" }
             }
-            return Build.HARDWARE.contains("sun", ignoreCase = true)
+            return GpuProfile(backend?.screenSize ?: "1280x720", label,
+                backend?.driverFamily ?: "unsupported", identity, decision)
         }
     }
 }
@@ -1452,6 +1474,9 @@ private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: 
 }
 
 private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, screenSize: String, driver: DriverEntry, portrait: Boolean, onStatus: (String) -> Unit): String {
+    check(gpu.decision.allowed && gpu.decision.preferred?.transport == GpuTransport.ADRENOTOOLS) {
+        "GPU 后端尚未通过启动门槛"
+    }
     installBundledComponents(context, onStatus)
 
     check(File(gameRoot, BUILD_INFO).exists()) { "Missing $BUILD_INFO in $gameRoot. Copy it from your WoW install." }
