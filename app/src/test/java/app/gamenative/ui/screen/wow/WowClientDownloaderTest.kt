@@ -305,6 +305,11 @@ class WowClientDownloaderTest {
             assertEquals(32, it.cdnConfig.length)
             assertTrue(it.version.startsWith("1.60.1."))
         }
+        // Newest rollback target: previous live wowf before 1.60.1.71309 (wago.tools keys).
+        assertEquals("1.60.1.71139", builds.first().version)
+        assertEquals("7a16decda3672d84db0d34d0784fda98", builds.first().buildConfig)
+        assertEquals("bc770ae1ebe031a20b2866af12988469", builds.first().cdnConfig)
+        assertTrue(builds.any { it.version == "1.60.1.70959" })
     }
 
     @Test
@@ -321,5 +326,22 @@ class WowClientDownloaderTest {
         assertNull(WowClientDownloader.rollbackTarget(buildInfo, "1.60.1.70959"))
         assertNull(WowClientDownloader.rollbackTarget(File(root, "missing"), "1.60.1.70959"))
     }
+
+    @Test
+    fun rollbackTarget_71139UsesWagoKeys() {
+        val root = tempFolder.newFolder("rollback_71139")
+        val buildInfo = File(root, ".build.info")
+        buildInfo.writeText(
+            "Branch!STRING:0|Active!DEC:1|Build Key!HEX:16|CDN Key!HEX:16|Install Key!HEX:16|IM Size!DEC:4|CDN Path!STRING:0|CDN Hosts!STRING:0|CDN Servers!STRING:0|Tags!STRING:0|Version!STRING:0|Product!STRING:0\n" +
+                "us|1|666c7832e5a35439957638c4004bca20|49f7a071f250614287b31ef957314672|||tpr/wow|level3.blizzard.com us.cdn.blizzard.com||?|1.60.1.71309|wowf\n"
+        )
+        val target = WowClientDownloader.rollbackTarget(buildInfo, "1.60.1.71139")
+        assertNotNull(target)
+        assertEquals("1.60.1.71139", target?.remoteVersion)
+        assertEquals("7a16decda3672d84db0d34d0784fda98", target?.remoteBuildConfig)
+        assertEquals("bc770ae1ebe031a20b2866af12988469", target?.remoteCdnConfig)
+        assertEquals("1.60.1.71309", target?.localVersion)
+    }
+
 }
 
