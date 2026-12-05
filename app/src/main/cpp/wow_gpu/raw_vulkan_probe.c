@@ -1,6 +1,9 @@
 /* Stock Android Vulkan probe. Standalone PIE, no Wine, wrapper or Turnip.
  * stdout is a bounded key=value protocol; no user/game/account data.
  */
+#ifdef __ANDROID__
+#define VK_USE_PLATFORM_ANDROID_KHR
+#endif
 #include <vulkan/vulkan.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -34,13 +37,19 @@ static const char *dtype(VkPhysicalDeviceType t) {
     }
 }
 #include "texture_probe.h"
+#ifdef __ANDROID__
+#include "ahb_probe.h"
+#endif
 
-int main(void) {
+int main(int argc,char **argv) {
     setvbuf(stdout,NULL,_IONBF,0);
     #ifdef WFP_HOST_TEST
+    (void)argc;(void)argv;
     puts("schema=1\nscope=host-software-test");
 #else
-    puts("schema=1\nscope=android-system");
+    int ahb_mode=argc==2 && !strcmp(argv[1],"--ahb");
+    if(argc!=1 && !ahb_mode) return 64;
+    puts(ahb_mode?"schema=1\nscope=android-ahb":"schema=1\nscope=android-system");
 #endif
     uint32_t loader=VK_API_VERSION_1_0;
     PFN_vkEnumerateInstanceVersion enumerate_version =
@@ -158,6 +167,9 @@ int main(void) {
     OUT_U("memory_heap_count",mp.memoryHeapCount);
     for(uint32_t i=0;i<mp.memoryHeapCount;++i)
         printf("heap_%u_bytes=%llu\n",i,(unsigned long long)mp.memoryHeaps[i].size);
+#ifdef __ANDROID__
+    if(ahb_mode) return ahb_suite(instance,physical,props.apiVersion,requested,graphics,&mp,ext,ext_count);
+#endif
     float priority=1.0f;
     VkDeviceQueueCreateInfo qi={.sType=VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
         .queueFamilyIndex=graphics,.queueCount=1,.pQueuePriorities=&priority};

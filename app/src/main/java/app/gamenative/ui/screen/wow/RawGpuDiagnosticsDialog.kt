@@ -17,10 +17,12 @@ internal fun RawGpuDiagnosticsDialog(identity: GpuIdentity, onDismiss: () -> Uni
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf<RawVulkanReport?>(null) }
+    var ahbReport by remember { mutableStateOf<RawVulkanReport?>(null) }
     var running by remember { mutableStateOf(false) }
     val decision = WowGraphicsBackends.resolve(identity, report?.evidence() ?: CapabilityEvidence())
     val summary = WowGraphicsBackends.describe(identity,decision) +
-        (report?.let { "\n\n"+it.display() } ?: "\n\n真实 Vulkan 未测试")
+        (report?.let { "\n\n"+it.display() } ?: "\n\n真实 Vulkan 未测试") +
+        (ahbReport?.let { "\n\n"+it.display() } ?: "\n\nAHB 未测试")
     AlertDialog(
         onDismissRequest = { if(!running) onDismiss() },
         title = { Text("GPU 后端诊断") },
@@ -35,7 +37,14 @@ internal fun RawGpuDiagnosticsDialog(identity: GpuIdentity, onDismiss: () -> Uni
                         finally { running=false }
                     }
                 }) { Text(if(running) "探测中…" else "测试真实系统 Vulkan") }
-                Text("原生测试覆盖 GPU buffer 回读及 RGBA8、BC1/2/3 采样。SKIP 表示缺少对应能力；不代表 DXVK 或游戏兼容。")
+                Button(enabled = !running, onClick = {
+                    running=true
+                    scope.launch {
+                        try { ahbReport=WowRawVulkanProbe.run(context.applicationContext, ahb=true) }
+                        finally { running=false }
+                    }
+                }) { Text(if(running) "探测中…" else "测试 AHardwareBuffer 图像导入") }
+                Text("AHB 仅验证同一 Vulkan 设备导入及回读，不代表跨进程呈现。")
             }
         },
         confirmButton = { TextButton(enabled = !running, onClick = onDismiss) { Text("关闭") } },
