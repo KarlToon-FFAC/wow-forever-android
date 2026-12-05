@@ -1,0 +1,5 @@
+# P2-A: Mali runtime components — source build and wrapper pin
+P1-B2 e3c6105 CI 47495761788: full Android/APK, host Vulkan, D3D11 PE compile all PASS. P1-B3 AHB probe implemented 7d90c2e, hardware still pending.
+This phase adds independently buildable candidate DXVK (from source, no WCP import) and a pinned stock Vulkan wrapper inspection job. Source: serpentaa@6155d40 patch and saaxaa@366a9b5 pinned GameNative wrapper. Candidate DXVK targets Mali system Vulkan 1.3 only; Maleoon 1.2 candidate not decided. No automatic launch or driver package replacement.
+CI verifies exact commit, patch applies, DLL PE ARM64 headers, archive SHA and expected filenames. Wrapper archive contents are inspected, not executed/extracted; license/provenance and source correspondence require further audit. SHA check is integrity, not provenance or functional correctness.
+Next: package after successful build and license review, then isolated guest environment with pinned wrapper + source-built DXVK; compare unpatched vs patched D3D11 texture smoke, capture actual loader and DLL hashes and errors; do not alter Adreno. AHB readback is not present. No backend approved yet.
