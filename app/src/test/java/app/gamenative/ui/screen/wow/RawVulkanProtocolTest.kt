@@ -9,7 +9,7 @@ class RawVulkanProtocolTest {
         scope=android-system
         loader_api=4206592
         device_count=1
-        physical_api=4202735
+        physical_api=4202727
         device_name=Maleoon 910
         device_type=integrated
         vendor_id=6629
@@ -26,6 +26,7 @@ class RawVulkanProtocolTest {
     @Test fun rawOnlyNeverEnablesGuest() {
         val report=RawVulkanProtocol.parse(sample,0)
         assertEquals(ProbeResult.PASS,report.status)
+        assertEquals("1.2.231", WowGraphicsBackends.versionLabel(report.physicalApi))
         assertEquals(ProbeResult.PASS,report.evidence().rawDevice)
         assertEquals(ProbeResult.UNKNOWN,report.evidence().guestD3d11)
         assertEquals(ProbeResult.UNKNOWN,report.evidence().present)
@@ -38,7 +39,7 @@ class RawVulkanProtocolTest {
             sample.replace("device_count=1","device_count=2"),
             sample.replace("device_type=integrated","device_type=cpu"),
             sample.replace("transfer_readback=PASS","transfer_readback=FAIL"),
-            sample.replace("physical_api=4202735","physical_api=invalid"),
+            sample.replace("physical_api=4202727","physical_api=invalid"),
             sample.replace("extension_0=VK_KHR_swapchain",""),
             sample+"\nstatus=PASS",
             sample.substringBefore("status=PASS"),

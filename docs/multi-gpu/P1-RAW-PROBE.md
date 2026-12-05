@@ -8,3 +8,7 @@
 - 编译：ANDROID_HOME 指向已安装 SDK，bash tools/build-gpu-probe.sh，然后执行原项目构建；NDK 27.3.13750724。验证工作流只生成测试 artifact，不发布 release，不覆盖正式分支。
 - 后续 P1-B：Vulkan shader/BCn 采样 readback、AHB import/present、guest D3D11 FL11_0 smoke、实际 wrapper+Wine 路径。P2 Mali 组件；P3 Maleoon 根据真机 API 及 features 选择 DXVK。不得凭本报告宣称运行成功。
 - 验收：真实设备分别执行探针三次并对照驱动信息；失败/超时/进程退出时 launcher 仍可使用；对 Adreno 740 做回归；完整 Android 构建和 APK 中 probe ELF/ABI/执行验证。Android 真机仍需测试。
+
+## 本轮离线证据
+本地使用 kotlinc 和 java -jar 实际运行 RawVulkanSmoke（23 checks passed），核心 blob 49f77db6ce317bea970d2978afdf0d2f1f6956f2、解析器 blob 00032d8a1be0dcd7e9a9c5f7944a3aa70e812e3a 与 GitHub 一致；复现 bash tools/test-raw-vulkan.sh。测试的是合成报告/策略，未执行 Vulkan 原生探针。包括 1.2.231 精确解码、两个候选不放行、错误/崩溃/截断/重复/超大报告、保留失败 stage 和已知属性、Adreno legacy 策略。JNI/Android 进程管理和 APK 仍以 CI 与实际手机为准。
+CI 首次验证 run 47494730883（提交 246ae38），本记录写入时仍在运行。诊断 artifact 使用现有应用 ID 和 debug 签名；不要覆盖日常使用的正式版本，优先安装到待适配的另一台手机。无新 release。

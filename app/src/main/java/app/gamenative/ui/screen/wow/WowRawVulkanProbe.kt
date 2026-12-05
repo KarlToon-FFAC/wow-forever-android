@@ -17,11 +17,13 @@ internal object WowRawVulkanProbe {
         val binary = File(context.applicationInfo.nativeLibraryDir, EXECUTABLE)
         if (!binary.isFile || !binary.canExecute())
             return@withContext RawVulkanProtocol.failure("未打包 Vulkan 探针，请使用多 GPU 验证 APK")
-        val output = File.createTempFile("wfp-vulkan-", ".txt", context.cacheDir)
+        var output: File? = null
         var child: Process? = null
         try {
+            val reportFile = File.createTempFile("wfp-vulkan-", ".txt", context.cacheDir)
+            output = reportFile
             val builder = ProcessBuilder(binary.absolutePath)
-                .redirectOutput(output)
+                .redirectOutput(reportFile)
                 .redirectError(File("/dev/null"))
             // The Android system loader must not inherit a custom desktop ICD or Turnip selection.
             builder.environment().keys.toList().filter {
@@ -31,13 +33,20 @@ internal object WowRawVulkanProbe {
             }.forEach { builder.environment().remove(it) }
             val process = builder.start()
             child = process
-            if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                RawVulkanProtocol.failure("系统 Vulkan 探针超时（15秒），已终止独立子进程")
-            } else if (output.length() > RawVulkanProtocol.MAX_BYTES) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS)
+            while (true) {
+                if (reportFile.length() > RawVulkanProtocol.MAX_BYTES) {
+                    return@withContext RawVulkanProtocol.failure("系统 Vulkan 探针报告超过上限")
+                }
+                if (process.waitFor(100, TimeUnit.MILLISECONDS)) break
+                if (System.nanoTime() >= deadline) {
+                    return@withContext RawVulkanProtocol.failure("系统 Vulkan 探针超时（15秒），已请求终止独立子进程")
+                }
+            }
+            if (reportFile.length() > RawVulkanProtocol.MAX_BYTES) {
                 RawVulkanProtocol.failure("系统 Vulkan 探针报告超过上限")
             } else {
-                RawVulkanProtocol.parse(output.readText(Charsets.UTF_8), process.exitValue())
+                RawVulkanProtocol.parse(reportFile.readText(Charsets.UTF_8), process.exitValue())
             }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -46,7 +55,7 @@ internal object WowRawVulkanProbe {
             RawVulkanProtocol.failure("探针启动/读取失败: ${e.javaClass.simpleName}")
         } finally {
             child?.let { if (it.isAlive) it.destroyForcibly() }
-            output.delete()
+            output?.delete()
         }
     }
 }
