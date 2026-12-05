@@ -80,6 +80,15 @@ int main(void) {
     }
     puts("schema=1\nscope=guest-d3d11");
     if(isolated) {
+        char run_id[64];
+        DWORD size=GetEnvironmentVariableA("WFP_GUEST_RUN_ID",run_id,sizeof(run_id));
+        if(size!=36) return fail("missing_run_identity",E_FAIL);
+        for(unsigned i=0;i<36;++i) {
+            char v=run_id[i];
+            if(i==8 || i==13 || i==18 || i==23) { if(v!='-') return fail("invalid_run_identity",E_FAIL); }
+            else if(!((v>='0'&&v<='9')||(v>='a'&&v<='f'))) return fail("invalid_run_identity",E_FAIL);
+        }
+        printf("run_id=%s\n",run_id);
         HMODULE d3d=GetModuleHandleW(L"d3d11.dll");
         HMODULE dxgi=LoadLibraryW(L"dxgi.dll");
         WCHAR path[MAX_PATH];

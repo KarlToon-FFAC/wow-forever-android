@@ -424,9 +424,14 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         }
 
         try {
+            if (WowSystemGuestEnvironment.isDiagnostic(container) &&
+                !WowSystemGuestEnvironment.DIAGNOSTIC_PACKAGE.equals(context.getPackageName()))
+                throw new IllegalStateException("Guest diagnostic requires isolated APK");
             WowSystemGuestEnvironment.applyIfDiagnostic(container, envVars, imageFs);
         } catch (IllegalStateException e) {
             Log.e("BionicProgramLauncherComponent", e.getMessage());
+            if (WowSystemGuestEnvironment.isDiagnostic(container))
+                WowSystemGuestEnvironment.recordExit(context, container.getExtra(WowSystemGuestEnvironment.RUN_ID), -1);
             return -1;
         }
 
@@ -466,8 +471,14 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             logFile = null;
         }
 
+        final String diagnosticRun = WowSystemGuestEnvironment.isDiagnostic(container)
+            ? container.getExtra(WowSystemGuestEnvironment.RUN_ID) : null;
         return ProcessHelper.exec(command, envVars.toStringArray(), workingDir != null ? workingDir : rootDir, (status) -> {
             synchronized (lock) {
+                if (diagnosticRun != null) {
+                    if (!diagnosticRun.equals(container.getExtra(WowSystemGuestEnvironment.RUN_ID))) return;
+                    WowSystemGuestEnvironment.recordExit(context, diagnosticRun, status);
+                }
                 pid = -1;
             }
             if (!environment.isWinetricksRunning()) {

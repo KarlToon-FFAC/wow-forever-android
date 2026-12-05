@@ -23,6 +23,7 @@ import java.util.Set;
 public final class WowSystemGuestEnvironment {
     public static final String DIAGNOSTIC_ID = "wow_gpu_diag_mali";
     public static final String DIAGNOSTIC_PACKAGE = "app.wowforever.portrait.gpudiag";
+    public static final String RUN_ID = "wfpGuestRunId";
     public static final String RAW_API = "wfpRawPhysicalApi";
     public static final String WRAPPER_SHA = "wfpWrapperSha256";
     public static final String ICD_SHA = "wfpWrapperIcdSha256";
@@ -95,6 +96,28 @@ public final class WowSystemGuestEnvironment {
         env.put("DXVK_LOG_LEVEL", "info");
     }
 
+    public static boolean validRunId(String id) {
+        return id != null && id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    }
+
+    /** A stale termination callback must not publish a result for a newer run. */
+    public static void recordExit(android.content.Context context, String runId, int status) {
+        if (!DIAGNOSTIC_PACKAGE.equals(context.getPackageName()) || !validRunId(runId)) return;
+        File folder = new File(context.getFilesDir(), "mali_guest");
+        try {
+            File current = new File(folder, "run-id.txt");
+            if (!current.isFile() || current.length() > 128) return;
+            String id = new String(java.nio.file.Files.readAllBytes(current.toPath()),
+                java.nio.charset.StandardCharsets.UTF_8).trim();
+            if (!runId.equals(id)) return;
+            File tmp = new File(folder, "exit-" + runId + ".tmp");
+            java.nio.file.Files.write(tmp.toPath(), (runId + ":" + status).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!tmp.renameTo(new File(folder, "exit-" + runId + ".txt"))) tmp.delete();
+        } catch (IOException e) {
+            android.util.Log.w("WowSystemGuestEnvironment", "Could not record guest exit", e);
+        }
+    }
+
     static boolean matchesSha256(File file, String expected) {
         if (expected == null || !expected.matches("[0-9a-fA-F]{64}") || !file.isFile()) return false;
         try (FileInputStream input = new FileInputStream(file)) {
@@ -133,7 +156,10 @@ public final class WowSystemGuestEnvironment {
             throw new IllegalStateException("Missing or mismatched pinned wrapper/ICD component hashes");
         sanitize(env, api, icd.getAbsolutePath());
         env.put("WINEDLLOVERRIDES", "d3d11,dxgi=n;d3dcompiler_47=n,b");
+        String runId = container.getExtra(RUN_ID);
+        if (!validRunId(runId)) throw new IllegalStateException("Missing guest run identity");
         env.put("WFP_GUEST_SMOKE", "1");
+        env.put("WFP_GUEST_RUN_ID", runId);
         env.put("DXVK_LOG_PATH", "G:\\");
         env.remove("GUEST_PROGRAM_LAUNCHER_COMMAND");
     }

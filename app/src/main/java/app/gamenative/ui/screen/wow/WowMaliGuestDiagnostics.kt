@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 
 /** Exclusive side-by-side test APK. No game directory or account is used. */
 internal object WowMaliGuestDiagnostics {
@@ -61,11 +62,22 @@ internal object WowMaliGuestDiagnostics {
     }
 
     fun report(context: Context): String {
-        val f = File(root(context), "report.txt")
-        if (!f.isFile) return "尚未收到 Guest 报告（可能尚未启动或初始化失败）"
-        if (f.length() > 65536) return "Guest 报告超过上限"
-        val raw = f.readText()
-        return GuestSmokeResult.classify(raw) + "\n" + raw
+        val folder = root(context)
+        return runCatching {
+            val runId = File(folder, "run-id.txt").takeIf { it.isFile && it.length() <= 128 }?.readText()?.trim()
+            if (runId == null) return "尚未执行 Guest 测试"
+            val raw = File(folder, "report.txt").takeIf { it.isFile }?.let {
+                check(it.length() <= 65536) { "Guest 报告超过上限" }
+                it.readText()
+            }.orEmpty()
+            val exit = File(folder, "exit-$runId.txt").takeIf { it.isFile }?.let {
+                check(it.length() <= 256)
+                it.readText().trim()
+            }
+            val preflight = File(folder, "preflight.txt").takeIf { it.isFile && it.length() <= 131072 }?.readText().orEmpty()
+            GuestSmokeResult.classify(raw, runId, exit) + "\nrun_id=$runId\nexit=$exit\n" + raw +
+                "\n\n=== 原生预检与组件指纹 ===\n" + preflight
+        }.getOrElse { "无法读取诊断报告: " + it.message }
     }
 
     fun prepare(context: Context, identity: GpuIdentity, raw: RawVulkanReport, installBase: () -> Unit): String {
@@ -81,8 +93,14 @@ internal object WowMaliGuestDiagnostics {
         check(folder.isDirectory || folder.mkdirs())
         for (name in listOf(EXE, "d3d11.dll", "dxgi.dll"))
             copyVerified(context, name, m.getString(name), File(folder, name))
-        val old = File(folder, "report.txt")
-        check(!old.exists() || old.delete()) { "无法清除上次报告" }
+        val runId = UUID.randomUUID().toString()
+        for (name in listOf("report.txt", "exit.txt", "run-id.txt", "preflight.txt")) {
+            val old = File(folder, name)
+            check(!old.exists() || old.delete()) { "无法清除上次报告: $name" }
+        }
+        folder.listFiles()?.filter { it.name.startsWith("exit-") && (it.name.endsWith(".txt") || it.name.endsWith(".tmp")) }?.forEach { it.delete() }
+        File(folder, "run-id.txt").writeText(runId)
+        File(folder, "preflight.txt").writeText(raw.display() + "\n\n组件清单:\n" + m.toString(2))
         installBase()
         val id = WowSystemGuestEnvironment.DIAGNOSTIC_ID
         val config = JSONObject().apply {
@@ -112,6 +130,7 @@ internal object WowMaliGuestDiagnostics {
         val manager = ContainerManager(context)
         val container = manager.getContainerById(id)?.apply { loadData(config) }
             ?: checkNotNull(manager.createContainer(id, config)) { "诊断容器创建失败" }
+        container.putExtra(WowSystemGuestEnvironment.RUN_ID, runId)
         container.putExtra(WowSystemGuestEnvironment.RAW_API, api.toString())
         container.putExtra(WowSystemGuestEnvironment.WRAPPER_SHA, m.getString("wrapper_lib"))
         container.putExtra(WowSystemGuestEnvironment.ICD_SHA, m.getString("wrapper_icd"))
@@ -138,14 +157,21 @@ internal object WowMaliGuestDiagnostics {
 }
 
 internal object GuestSmokeResult {
-    fun classify(raw: String): String {
+    fun classify(raw: String, runId: String, exit: String?): String {
+        if (!Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").matches(runId)) return "INVALID"
+        if (exit == null) return "未完成：尚无本次 Wine 退出证据"
+        val exitFields = exit.split(':')
+        if (exitFields.size != 2 || exitFields[0] != runId) return "INVALID：退出记录不属于本次测试"
+        val code = exitFields[1].toIntOrNull() ?: return "INVALID"
+        if (code != 0) return "FAIL：Wine 退出码 $code"
+        if (raw.isBlank()) return "FAIL：进程退出但没有 Guest 报告"
         val fields = linkedMapOf<String, String>()
         if (raw.length > 65536) return "INVALID"
         for (line in raw.lineSequence().filter { it.isNotBlank() }) {
             val i = line.indexOf('=')
             if (i <= 0 || fields.put(line.substring(0,i), line.substring(i+1)) != null) return "INVALID"
         }
-        if (fields["schema"] != "1" || fields["scope"] != "guest-d3d11") return "INVALID"
+        if (fields["schema"] != "1" || fields["scope"] != "guest-d3d11" || fields["run_id"] != runId) return "INVALID"
         if (fields["status"] != "PASS") return "FAIL / PARTIAL / 未结束"
         val required = listOf("candidate_d3d11", "candidate_dxgi", "clear_readback", "shader_compile",
             "sample_rgba8", "sample_bc1", "sample_bc2", "sample_bc3")
