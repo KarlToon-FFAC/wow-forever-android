@@ -376,4 +376,9 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     public String execShellCommand(String command, boolean includeStderr){
         return "";
     }
+
+    /** Starts [command] under Wine without waiting for it to exit. Used by the wow-ime daemon. */
+    public boolean execShellCommandDetached(String command){
+        return false;
+    }
 }

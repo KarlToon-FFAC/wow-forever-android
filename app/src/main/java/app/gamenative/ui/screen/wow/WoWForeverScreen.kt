@@ -1463,6 +1463,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
         app.gamenative.actionbar.ActionBarAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
         app.gamenative.actionbar.GamepadCursorFixAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
         app.gamenative.actionbar.NavigationAssistAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+        app.gamenative.actionbar.SoftKeyboardAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
         prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && SPLIT_HUD_ENABLED)
         ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
         ConfigProfileStore.applyLaunchPolicy(gameRoot)
