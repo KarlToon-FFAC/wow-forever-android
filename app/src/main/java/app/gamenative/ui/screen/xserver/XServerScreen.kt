@@ -3921,12 +3921,15 @@ private fun setupXEnvironment(
         guestProgramLauncherComponent.setWineInfo(xServerState.value.wineInfo)
         val directCommand = getWineStartCommand(context, appId, container, envVars, guestProgramLauncherComponent) +
             (if (container.execArgs.isNotEmpty()) " " + container.execArgs else "")
-        val launchCommand = if (BattleNetBrowserLogin.enabled(context)) {
+        val launchCommand = if (app.gamenative.ui.screen.wow.WowSystemGuestEnvironment.isDiagnostic(container)) {
+            directCommand
+        } else if (BattleNetBrowserLogin.enabled(context)) {
             BattleNetBrowserLogin.start(context, container)
         } else {
             directCommand
         }
-        val gameExecutable = "wine explorer /desktop=shell," + xServer.screenInfo + " " + launchCommand
+        val gameExecutable = if (app.gamenative.ui.screen.wow.WowSystemGuestEnvironment.isDiagnostic(container))
+            "wine " + directCommand else "wine explorer /desktop=shell," + xServer.screenInfo + " " + launchCommand
         guestProgramLauncherComponent.guestExecutable = gameExecutable
         guestProgramLauncherComponent.isWoW64Mode = wow64Mode
         // Set steam type for selecting appropriate box64rc
@@ -4781,6 +4784,10 @@ private suspend fun extractGraphicsDriverFiles(
     firstTimeBoot: Boolean,
     vkbasaltConfig: String,
 ) {
+    if (app.gamenative.ui.screen.wow.WowSystemGuestEnvironment.isDiagnostic(container)) {
+        app.gamenative.ui.screen.wow.WowMaliGuestDiagnostics.installWrapper(context, container)
+        return
+    }
     if (container.containerVariant.equals(Container.GLIBC)) {
         // Get the configured driver version or use default
         val turnipVersion =

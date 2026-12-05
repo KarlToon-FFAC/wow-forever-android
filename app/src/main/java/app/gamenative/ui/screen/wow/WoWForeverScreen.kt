@@ -109,6 +109,11 @@ fun WoWForeverScreen(
         return
     }
 
+    if (WowMaliGuestDiagnostics.isDiagnosticApk(context)) {
+        MaliGuestScreen(gpu.identity, onLaunch) { installBundledComponents(context, {}, includeTurnip = false) }
+        return
+    }
+
     var gamePath by remember { mutableStateOf(GamePath.load(context)) }
     var files by remember { mutableStateOf(GamePath.Status()) }
     var isLaunching by remember { mutableStateOf(false) }
@@ -1688,8 +1693,8 @@ private fun portalOf(root: File) =
         ?: WowClientDownloader.readBuildInfo(File(root, BUILD_INFO))?.get("Branch")?.takeIf { it.isNotBlank() }?.uppercase()
         ?: WowClientDownloader.defaultBranch().uppercase()
 
-private fun installBundledComponents(context: Context, onStatus: (String) -> Unit) {
-    DriverCatalog.BUNDLED_ASSETS.forEach { (name, asset) ->
+private fun installBundledComponents(context: Context, onStatus: (String) -> Unit, includeTurnip: Boolean = true) {
+    if (includeTurnip) DriverCatalog.BUNDLED_ASSETS.forEach { (name, asset) ->
         installDriver(context, name, asset, onStatus)
     }
 

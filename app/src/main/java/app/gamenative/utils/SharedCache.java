@@ -23,6 +23,11 @@ public final class SharedCache {
     /** 共享缓存根目录；不可写时回退到私有 filesDir。 */
     public static File root(Context context) {
         try {
+            if ("app.wowforever.portrait.gpudiag".equals(context.getPackageName())) {
+                File isolated = new File(context.getFilesDir(), FALLBACK_DIR_NAME);
+                isolated.mkdirs();
+                return isolated;
+            }
             File base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             File dir = new File(base, ROOT_DIR_NAME);
             if (ensureWritable(dir)) return dir;

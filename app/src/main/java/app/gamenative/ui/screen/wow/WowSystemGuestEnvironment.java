@@ -22,6 +22,7 @@ import java.util.Set;
  */
 public final class WowSystemGuestEnvironment {
     public static final String DIAGNOSTIC_ID = "wow_gpu_diag_mali";
+    public static final String DIAGNOSTIC_PACKAGE = "app.wowforever.portrait.gpudiag";
     public static final String RAW_API = "wfpRawPhysicalApi";
     public static final String WRAPPER_SHA = "wfpWrapperSha256";
     public static final String ICD_SHA = "wfpWrapperIcdSha256";
@@ -131,5 +132,9 @@ public final class WowSystemGuestEnvironment {
             !matchesSha256(library, container.getExtra(WRAPPER_SHA)))
             throw new IllegalStateException("Missing or mismatched pinned wrapper/ICD component hashes");
         sanitize(env, api, icd.getAbsolutePath());
+        env.put("WINEDLLOVERRIDES", "d3d11,dxgi=n;d3dcompiler_47=n,b");
+        env.put("WFP_GUEST_SMOKE", "1");
+        env.put("DXVK_LOG_PATH", "G:\\");
+        env.remove("GUEST_PROGRAM_LAUNCHER_COMMAND");
     }
 }

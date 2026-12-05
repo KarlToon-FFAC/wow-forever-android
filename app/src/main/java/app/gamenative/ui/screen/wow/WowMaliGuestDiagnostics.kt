@@ -1,0 +1,193 @@
+package app.gamenative.ui.screen.wow
+
+import android.content.Context
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.winlator.container.Container
+import com.winlator.container.ContainerManager
+import com.winlator.core.TarCompressorUtils
+import com.winlator.xenvironment.ImageFs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+/** Exclusive side-by-side test APK. No game directory or account is used. */
+internal object WowMaliGuestDiagnostics {
+    private const val ASSETS = "mali_guest"
+    private const val WRAPPER = "wrapper.tzst"
+    private const val PIN = "1a546621cf285b50a6de47aeb0ada4a298d41ac24fc5ca2cdc46673859056d37"
+    private const val EXE = "WFP-D3D11-Smoke-arm64.exe"
+    private const val PROTON = "proton-11.0-90624-arm64ec-1"
+    private const val LEGACY_DXVK = "2.4.1-wow-aarch64-test-1"
+
+    fun isDiagnosticApk(context: Context) = context.packageName == WowSystemGuestEnvironment.DIAGNOSTIC_PACKAGE
+    private fun root(context: Context) = File(context.filesDir, "mali_guest")
+    private fun manifest(context: Context): JSONObject {
+        check(isDiagnosticApk(context)) { "仅独立 GPU 测试 APK 可安装候选驱动" }
+        return JSONObject(context.assets.open("$ASSETS/manifest.json").bufferedReader().use { it.readText() }).also {
+            check(it.getInt("schema") == 1 && it.getString("wrapper_archive") == PIN) { "候选组件清单不匹配" }
+        }
+    }
+    private fun assetSha(context: Context, name: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        context.assets.open("$ASSETS/$name").use { input ->
+            val buf = ByteArray(65536)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    private fun copyVerified(context: Context, name: String, expected: String, target: File) {
+        check(assetSha(context, name) == expected) { "组件 SHA256 不匹配: $name" }
+        val tmp = File(target.parentFile, target.name + ".part")
+        try {
+            context.assets.open("$ASSETS/$name").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            check(WowSystemGuestEnvironment.matchesSha256(tmp, expected)) { "组件写入校验失败: $name" }
+            check(tmp.renameTo(target)) { "组件安装失败: $name" }
+        } finally { tmp.delete() }
+    }
+
+    fun report(context: Context): String {
+        val f = File(root(context), "report.txt")
+        if (!f.isFile) return "尚未收到 Guest 报告（可能尚未启动或初始化失败）"
+        if (f.length() > 65536) return "Guest 报告超过上限"
+        val raw = f.readText()
+        return GuestSmokeResult.classify(raw) + "\n" + raw
+    }
+
+    fun prepare(context: Context, identity: GpuIdentity, raw: RawVulkanReport, installBase: () -> Unit): String {
+        check(isDiagnosticApk(context)) { "非诊断 APK" }
+        check(WowGraphicsBackends.classify(identity) == GpuFamily.MALI &&
+            raw.scope == "android-system" && raw.status == ProbeResult.PASS &&
+            raw.fields["vendor_id"] == "5045" &&
+            raw.sampleStatus("rgba8") == "PASS") { "需要真实 Mali/Immortalis Vulkan 及 RGBA8 PASS" }
+        val api = checkNotNull(raw.physicalApi)
+        WowSystemGuestEnvironment.safeVersion(api)
+        val m = manifest(context)
+        val folder = root(context)
+        check(folder.isDirectory || folder.mkdirs())
+        for (name in listOf(EXE, "d3d11.dll", "dxgi.dll"))
+            copyVerified(context, name, m.getString(name), File(folder, name))
+        val old = File(folder, "report.txt")
+        check(!old.exists() || old.delete()) { "无法清除上次报告" }
+        installBase()
+        val id = WowSystemGuestEnvironment.DIAGNOSTIC_ID
+        val config = JSONObject().apply {
+            put("id", id)
+            put("name", "Mali D3D11 Diagnostic")
+            put("screenSize", "1280x720")
+            put("graphicsDriver", "Wrapper-gamenative")
+            put("graphicsDriverVersion", "System")
+            put("graphicsDriverConfig", "version=System,adrenotoolsTurnip=0,gpuName=Device,resourceType=buffer,bcnEmulation=auto,quality=high")
+            put("displayRenderer", "vulkan")
+            // Install known base prefix. Candidate DLLs are loaded from G: (verified inside Guest).
+            put("dxwrapper", "dxvk-$LEGACY_DXVK")
+            put("dxwrapperConfig", "version=$LEGACY_DXVK")
+            put("wineVersion", PROTON)
+            put("containerVariant", "bionic")
+            put("fexcoreVersion", "2609-0")
+            put("drives", "G:${folder.absolutePath}")
+            put("executablePath", "G:\\$EXE")
+            put("execArgs", "")
+            put("envVars", "PROTON_NO_NTSYNC=1 WINEESYNC=0 PULSE_LATENCY_MSEC=144")
+            put("wow64Mode", true)
+            put("useDRI3", true)
+            put("portraitMode", false)
+            put("startupSelection", Container.STARTUP_SELECTION_AGGRESSIVE.toInt())
+            put("wincomponents", "direct3d=0,directsound=0,directinput8=0,directinput=0,directmusic=0,directshow=0,directplay=0,vcrun2010=0,wmdecoder=0,opengl=0")
+        }
+        val manager = ContainerManager(context)
+        val container = manager.getContainerById(id)?.apply { loadData(config) }
+            ?: checkNotNull(manager.createContainer(id, config)) { "诊断容器创建失败" }
+        container.putExtra(WowSystemGuestEnvironment.RAW_API, api.toString())
+        container.putExtra(WowSystemGuestEnvironment.WRAPPER_SHA, m.getString("wrapper_lib"))
+        container.putExtra(WowSystemGuestEnvironment.ICD_SHA, m.getString("wrapper_icd"))
+        container.saveData()
+        return id
+    }
+
+    /** Invoked after ImageFS and Wine prefix setup, not before it. */
+    fun installWrapper(context: Context, container: Container) {
+        check(isDiagnosticApk(context) && WowSystemGuestEnvironment.isDiagnostic(container))
+        val m = manifest(context)
+        val fs = ImageFs.find(context)
+        check(fs.rootDir.canonicalPath.startsWith(context.filesDir.canonicalPath + "/"))
+        check(assetSha(context, WRAPPER) == PIN) { "Wrapper archive SHA256 不匹配" }
+        val folder = root(context)
+        for (name in listOf(EXE, "d3d11.dll", "dxgi.dll"))
+            check(WowSystemGuestEnvironment.matchesSha256(File(folder, name), m.getString(name))) { "候选文件已变化: $name" }
+        check(TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, "$ASSETS/$WRAPPER", fs.rootDir)) {
+            "固定 Wrapper 解包失败"
+        }
+        check(WowSystemGuestEnvironment.matchesSha256(File(fs.libDir, "libvulkan_wrapper.so"), m.getString("wrapper_lib")))
+        check(WowSystemGuestEnvironment.matchesSha256(File(fs.shareDir, "vulkan/icd.d/wrapper_icd.aarch64.json"), m.getString("wrapper_icd")))
+    }
+}
+
+internal object GuestSmokeResult {
+    fun classify(raw: String): String {
+        val fields = linkedMapOf<String, String>()
+        if (raw.length > 65536) return "INVALID"
+        for (line in raw.lineSequence().filter { it.isNotBlank() }) {
+            val i = line.indexOf('=')
+            if (i <= 0 || fields.put(line.substring(0,i), line.substring(i+1)) != null) return "INVALID"
+        }
+        if (fields["schema"] != "1" || fields["scope"] != "guest-d3d11") return "INVALID"
+        if (fields["status"] != "PASS") return "FAIL / PARTIAL / 未结束"
+        val required = listOf("candidate_d3d11", "candidate_dxgi", "clear_readback", "shader_compile",
+            "sample_rgba8", "sample_bc1", "sample_bc2", "sample_bc3")
+        return if (fields["feature_level"] == "0xb000" && required.all { fields[it] == "PASS" })
+            "Guest D3D11 样本通过（非游戏/呈现 PASS）" else "PARTIAL：缺少完整候选 DLL、FL11_0 或采样证据"
+    }
+}
+
+@Composable
+internal fun MaliGuestScreen(identity: GpuIdentity, onLaunch: (String) -> Unit, installBase: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var diagnostics by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf(WowMaliGuestDiagnostics.report(context)) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("WoW Forever · Mali 独立诊断", style = MaterialTheme.typography.headlineSmall)
+        Text("仅执行 D3D11 测试，不启动魔兽、不读取账号。GPU: ${identity.renderer}")
+        Button(enabled = !busy, onClick = { diagnostics = true }) { Text("原生 Vulkan / AHB 诊断") }
+        Button(enabled = !busy && WowGraphicsBackends.classify(identity) == GpuFamily.MALI, onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    message = "正在检查原生 Vulkan…"
+                    val raw = WowRawVulkanProbe.run(context.applicationContext)
+                    val id = withContext(Dispatchers.IO) {
+                        WowMaliGuestDiagnostics.prepare(context.applicationContext, identity, raw, installBase)
+                    }
+                    message = "正在进入独立 Wine 测试容器；返回后刷新报告"
+                    onLaunch(id)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    message = e.message ?: "诊断启动失败"
+                } finally { busy = false }
+            }
+        }) { Text("运行 Mali D3D11 测试") }
+        Button(enabled = !busy, onClick = { message = WowMaliGuestDiagnostics.report(context) }) { Text("刷新 Guest 报告") }
+        Button(enabled = !busy, onClick = {
+            context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+                android.content.ClipData.newPlainText("Mali D3D11 diagnostics",message))
+        }) { Text("复制报告") }
+        Text(message)
+    }
+    if (diagnostics) RawGpuDiagnosticsDialog(identity) { diagnostics=false }
+}

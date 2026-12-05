@@ -5,6 +5,8 @@ on:
     paths:
       - 'tools/dxvk-mali/**'
       - 'tools/inspect-system-wrapper.sh'
+      - 'tools/stage-mali-guest.py'
+      - '.github/workflows/multi-gpu-diagnostics.yml'
       - '.github/workflows/multi-gpu-components.yml'
   workflow_dispatch: {}
 permissions:
@@ -53,3 +55,10 @@ jobs:
             ${{ runner.temp }}/wrapper-inspection/*.txt
           retention-days: 14
           if-no-files-found: error
+
+  guest-apk:
+    needs: [dxvk-mali-source, wrapper-inspection]
+    if: github.ref == 'refs/heads/feat/multi-gpu-backends'
+    uses: ./.github/workflows/multi-gpu-diagnostics.yml
+    with:
+      mali_guest: true

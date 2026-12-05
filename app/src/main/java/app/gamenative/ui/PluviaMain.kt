@@ -516,7 +516,7 @@ fun preLaunchApp(
         containerManager.activateContainer(container)
 
         // 战网 URL 桥：装 winhandler-lite.exe + 注册表 http/https 跳手机浏览器（前缀就绪后）
-        installUrlBridge(context)
+        if (!app.gamenative.ui.screen.wow.WowSystemGuestEnvironment.isDiagnostic(container)) installUrlBridge(context)
 
         setLoadingDialogVisible(false)
         if (!isActive) return@launch

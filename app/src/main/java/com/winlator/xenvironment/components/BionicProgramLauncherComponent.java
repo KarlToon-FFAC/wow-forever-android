@@ -70,6 +70,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
     private Callback<Integer> terminationCallback;
     private static final Object lock = new Object();
+    private static long diagnosticGeneration = 0;
     private boolean wow64Mode = true;
     private final ContentsManager contentsManager;
     private final ContentProfile wineProfile;
@@ -133,6 +134,18 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             if (preUnpack != null) preUnpack.run();
             pid = execGuestProgram();
             Log.d("BionicProgramLauncherComponent", "Process " + pid + " started");
+            if (WowSystemGuestEnvironment.isDiagnostic(container)) {
+                if (pid <= 0) throw new IllegalStateException("Mali guest smoke failed to start");
+                final int child = pid;
+                final long generation = ++diagnosticGeneration;
+                new Handler(Looper.getMainLooper()).postDelayed(() -> new Thread(() -> {
+                    synchronized (lock) {
+                        if (generation != diagnosticGeneration || pid != child) return;
+                        Log.e("BionicProgramLauncherComponent", "Mali guest smoke exceeded 90s");
+                        stop();
+                    }
+                }, "wfp-guest-watchdog").start(), 90000);
+            }
             PluviaApp.setKeepAlive(true);
         }
     }
@@ -140,7 +153,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     @Override
     public void stop() {
         synchronized (lock) {
-            if (pid != -1) {
+            if (WowSystemGuestEnvironment.isDiagnostic(container)) ++diagnosticGeneration;
+            if (pid > 0) {
                 Process.killProcess(pid);
                 Log.d("BionicProgramLauncherComponent", "Stopped process " + pid);
                 List<ProcessHelper.ProcessInfo> subProcesses = ProcessHelper.listSubProcesses();
@@ -631,7 +645,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         Log.d("BionicProgramLauncherComponent", "Shell command is " + finalCommand);
         return ProcessHelper.execWithOutput(finalCommand, envVars.toStringArray(),
-                workingDir != null ? workingDir : imageFs.getRootDir(), includeStderr);
+                workingDir != null ? workingDir : imageFs.getRootDir(), includeStderr,
+                WowSystemGuestEnvironment.isDiagnostic(container) ? 5 : -1);
     }
 
     public void restartWineServer() {

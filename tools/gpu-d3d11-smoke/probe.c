@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 static int fail(const char *stage,HRESULT hr) {
     printf("failure_stage=%s\nhresult=0x%08lx\nstatus=FAIL\n",stage,(unsigned long)hr);
@@ -72,7 +73,25 @@ static int sample(ID3D11Device *dev,ID3D11DeviceContext *ctx,ID3D11Texture2D *ta
 
 int main(void) {
     setvbuf(stdout,NULL,_IONBF,0);
+    const int isolated=GetEnvironmentVariableW(L"WFP_GUEST_SMOKE",NULL,0)>0;
+    if(isolated) {
+        if(!freopen("G:\\report.txt","w",stdout)) return 3;
+        setvbuf(stdout,NULL,_IONBF,0);
+    }
     puts("schema=1\nscope=guest-d3d11");
+    if(isolated) {
+        HMODULE d3d=GetModuleHandleW(L"d3d11.dll");
+        HMODULE dxgi=LoadLibraryW(L"dxgi.dll");
+        WCHAR path[MAX_PATH];
+        DWORD n=d3d?GetModuleFileNameW(d3d,path,MAX_PATH):0;
+        if(!n || n>=MAX_PATH || _wcsicmp(path,L"G:\\d3d11.dll"))
+            return fail("unexpected_d3d11_module",E_FAIL);
+        puts("candidate_d3d11=PASS");
+        n=dxgi?GetModuleFileNameW(dxgi,path,MAX_PATH):0;
+        if(!n || n>=MAX_PATH || _wcsicmp(path,L"G:\\dxgi.dll"))
+            return fail("unexpected_dxgi_module",E_FAIL);
+        puts("candidate_dxgi=PASS");
+    }
     ID3D11Device *dev=NULL;
     ID3D11DeviceContext *ctx=NULL;
     D3D_FEATURE_LEVEL requested=D3D_FEATURE_LEVEL_11_0,actual=0;

@@ -8,3 +8,5 @@ Patch reproduced verbatim from [serpentaa/wow-forever-android-mali @ 6155d40](ht
 
 ## First build result and compatibility fix
 CI run 47497235352 / job 145602970071 failed compiling upstream src/util/config/config.cpp:1500 because std::transform is used without explicitly including <algorithm> under current libc++. Separate llvm-libcpp-compat.patch supplies the missing header; upstream BCn patch remains byte-for-byte unchanged. No functional GPU conclusion from this failure. Rebuild triggered, new result pending.
+
+Second build (47497533743) reached dxvk_pipemanager.cpp:444; newer libc++ rejected the empty key tuple in unordered_map::emplace. Pass the already default-constructed key explicitly, matching createPipelineLibraryLocked. Separate compiler compatibility patch; BCn change unchanged. Rebuild pending.
