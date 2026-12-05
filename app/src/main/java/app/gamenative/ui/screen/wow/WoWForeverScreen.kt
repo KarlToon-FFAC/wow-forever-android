@@ -89,6 +89,9 @@ import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val CONTAINER_ID = "wow_forever"
 private const val READY_STATUS = "就绪，可启动"
@@ -276,6 +279,12 @@ fun WoWForeverScreen(
         if (files.isLegacyBeta) showUpgradeDialog = true
         isLaunching = false
         statusText = READY_STATUS
+        if (ready) {
+            // Overlap Proton/DXVK/driver extract with the time the player spends on this screen.
+            scope.launch(Dispatchers.IO) {
+                BundledComponentsWarmup.ensure(context.applicationContext)
+            }
+        }
         if (ready && versionStatus == null) {
             checkVersionStatus()
         }
@@ -1452,33 +1461,51 @@ private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: 
 }
 
 private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, screenSize: String, driver: DriverEntry, portrait: Boolean, onStatus: (String) -> Unit): String {
-    installBundledComponents(context, onStatus)
-
-    check(File(gameRoot, BUILD_INFO).exists()) { "Missing $BUILD_INFO in $gameRoot. Copy it from your WoW install." }
-    try {
-        // A switch interrupted by a crash is finished here, before anything reads Config.wtf. The order matters:
-        // the profile's Config.wtf is moved in first, then the resolution/region overrides land in that file, and
-        // only then are the sync cvars forced so the local bindings/macros win at login.
-        ConfigProfileStore.recover(gameRoot, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-        app.gamenative.actionbar.ActionBarAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-        app.gamenative.actionbar.GamepadCursorFixAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-        app.gamenative.actionbar.NavigationAssistAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-        app.gamenative.actionbar.SoftKeyboardAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-        prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && SPLIT_HUD_ENABLED)
-        ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
-        ConfigProfileStore.applyLaunchPolicy(gameRoot)
-    } catch (e: Exception) {
-        if (e.isPermissionDenied()) throw StorageAccessDeniedException(e)
-        throw e
+    // Proton/DXVK/drivers are independent of Config.wtf / addon installs. Overlap them so a cold
+    // extract does not sit in front of file prep (and so a screen prewarm can finish in parallel).
+    val appContext = context.applicationContext
+    val pool = Executors.newSingleThreadExecutor()
+    val components = pool.submit<Unit> {
+        BundledComponentsWarmup.ensure(appContext, onStatus)
     }
 
-    val arm64Exe = File(gameRoot, "$FLAVOR_DIR/$EXE_NAME")
-    if (!arm64Exe.exists()) {
+    try {
+        check(File(gameRoot, BUILD_INFO).exists()) { "Missing $BUILD_INFO in $gameRoot. Copy it from your WoW install." }
         try {
-            WowClientDownloader.download(gameRoot, GameRegion.current(context, gameRoot.path).cdnRegion, onStatus)
+            // A switch interrupted by a crash is finished here, before anything reads Config.wtf. The order matters:
+            // the profile's Config.wtf is moved in first, then the resolution/region overrides land in that file, and
+            // only then are the sync cvars forced so the local bindings/macros win at login.
+            ConfigProfileStore.recover(gameRoot, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+            app.gamenative.actionbar.ActionBarAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+            app.gamenative.actionbar.GamepadCursorFixAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+            app.gamenative.actionbar.NavigationAssistAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+            app.gamenative.actionbar.SoftKeyboardAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+            prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && SPLIT_HUD_ENABLED)
+            ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
+            ConfigProfileStore.applyLaunchPolicy(gameRoot)
         } catch (e: Exception) {
-            if (!arm64Exe.exists()) throw IllegalStateException("Couldn't download $EXE_NAME: ${e.message}", e)
-            Timber.w(e, "Client update check failed, launching the existing $EXE_NAME")
+            if (e.isPermissionDenied()) throw StorageAccessDeniedException(e)
+            throw e
+        }
+
+        val arm64Exe = File(gameRoot, "$FLAVOR_DIR/$EXE_NAME")
+        if (!arm64Exe.exists()) {
+            try {
+                WowClientDownloader.download(gameRoot, GameRegion.current(context, gameRoot.path).cdnRegion, onStatus)
+            } catch (e: Exception) {
+                if (!arm64Exe.exists()) throw IllegalStateException("Couldn't download $EXE_NAME: ${e.message}", e)
+                Timber.w(e, "Client update check failed, launching the existing $EXE_NAME")
+            }
+        }
+    } finally {
+        try {
+            components.get(10, TimeUnit.MINUTES)
+        } catch (e: Exception) {
+            val cause = (e as? java.util.concurrent.ExecutionException)?.cause ?: e
+            if (cause is Exception && cause.isPermissionDenied()) throw StorageAccessDeniedException(cause)
+            throw (cause as? Exception) ?: e
+        } finally {
+            pool.shutdownNow()
         }
     }
 
@@ -1659,6 +1686,25 @@ private fun portalOf(root: File) =
         ?.substringAfter(" ")?.substringAfter(" ")?.trim('"')?.takeIf { it.isNotBlank() }
         ?: WowClientDownloader.readBuildInfo(File(root, BUILD_INFO))?.get("Branch")?.takeIf { it.isNotBlank() }?.uppercase()
         ?: WowClientDownloader.defaultBranch().uppercase()
+
+/**
+ * Extracts Proton / DXVK / Turnip once per process. [ensure] is safe to call from the launcher
+ * screen (prewarm) and again from [prepareLaunch]; a second call after success is a no-op.
+ */
+private object BundledComponentsWarmup {
+    private val lock = Any()
+    private val ready = AtomicBoolean(false)
+
+    fun ensure(context: Context, onStatus: (String) -> Unit = {}) {
+        if (ready.get()) return
+        synchronized(lock) {
+            if (ready.get()) return
+            installBundledComponents(context, onStatus)
+            ready.set(true)
+        }
+    }
+
+}
 
 private fun installBundledComponents(context: Context, onStatus: (String) -> Unit) {
     DriverCatalog.BUNDLED_ASSETS.forEach { (name, asset) ->
