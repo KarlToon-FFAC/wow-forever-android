@@ -350,5 +350,49 @@ class PortraitZoomHostTest {
         assertFalse(rig.host.isEdgePanning)
         assertTrue(rig.host.content.translationX != sx)
     }
+
+    @Test
+    fun restoreButtonAboveConsumingOverlayStillResets() {
+        // Mirrors production after #20: full-screen InputControlsView under a pass-through chrome
+        // that only hosts the restore column. Shooter-style consumers below must not steal the tap.
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val exact = View.MeasureSpec.EXACTLY
+        val root = FrameLayout(activity)
+        val host = PortraitZoomHost(activity)
+        val consumer = View(activity).apply {
+            setOnTouchListener { _, _ -> true } // eats every tap, like shooter quadrants
+        }
+        val chrome = FrameLayout(activity).apply { isClickable = false }
+        root.addView(host, FrameLayout.LayoutParams(-1, -1))
+        root.addView(consumer, FrameLayout.LayoutParams(-1, -1))
+        root.addView(chrome, FrameLayout.LayoutParams(-1, -1))
+        val inset = 540 // 45% of 1200
+        val floating = host.attachFloatingControls(chrome, inset)
+        val button = floating.getChildAt(0)
+        activity.setContentView(root, android.view.ViewGroup.LayoutParams(600, 1200))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        fun layout() {
+            root.measure(View.MeasureSpec.makeMeasureSpec(600, exact), View.MeasureSpec.makeMeasureSpec(1200, exact))
+            root.layout(0, 0, 600, 1200)
+            host.setFloatingControlsTopInset(inset)
+        }
+        layout()
+        host.transform(300f, 250f, 300f, 250f, 2f)
+        layout()
+        assertEquals(View.VISIBLE, button.visibility)
+        assertEquals(inset + (4 * activity.resources.displayMetrics.density).roundToInt(), floating.top)
+        val x = floating.left + (button.left + button.right) / 2f
+        val y = floating.top + (button.top + button.bottom) / 2f
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(now, now, action, x, y, 0)
+            root.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(1f, host.content.scaleX, 0f)
+        assertEquals(View.GONE, button.visibility)
+    }
+
 }
 

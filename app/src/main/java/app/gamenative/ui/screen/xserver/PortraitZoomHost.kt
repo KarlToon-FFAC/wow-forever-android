@@ -66,19 +66,40 @@ internal class PortraitZoomHost(context: Context, val widePan: Boolean = false, 
 
     init { addView(content) }
 
-    fun attachFloatingControls(controlsPanel: FrameLayout): LinearLayout {
+    private var floatingColumn: LinearLayout? = null
+
+    /**
+     * Places the 「还原屏幕」 column (and callers may add more) on [controlsPanel].
+     * [topInsetPx] is the Y of the controls band in [controlsPanel] coordinates — needed when the
+     * panel is a full-screen pass-through overlay above [InputControlsView] (see XServerScreen).
+     */
+    fun attachFloatingControls(controlsPanel: FrameLayout, topInsetPx: Int = 0): LinearLayout {
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
+        floatingColumn = column
         val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-        params.topMargin = (4 * resources.displayMetrics.density).roundToInt()
+        params.topMargin = floatingTopMargin(topInsetPx)
         controlsPanel.addView(column, params)
         if (zoomEnabled) column.addView(resetButton,
             LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         return column
     }
+
+    /** Keep the restore column at the top of the controls band when the host height changes. */
+    fun setFloatingControlsTopInset(topInsetPx: Int) {
+        val column = floatingColumn ?: return
+        val params = column.layoutParams as? LayoutParams ?: return
+        val margin = floatingTopMargin(topInsetPx)
+        if (params.topMargin == margin) return
+        params.topMargin = margin
+        column.layoutParams = params
+    }
+
+    private fun floatingTopMargin(topInsetPx: Int) =
+        topInsetPx.coerceAtLeast(0) + (4 * resources.displayMetrics.density).roundToInt()
 
     private fun initialX(width: Int) = if (widePan) (width - content.measuredWidth) * .5f else 0f
 
