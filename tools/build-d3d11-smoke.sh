@@ -4,7 +4,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cc="${1:?usage: build-d3d11-smoke.sh aarch64-w64-mingw32-clang output.exe}"
 out="${2:?output.exe required}"
 mkdir -p "$(dirname "$out")"
-"$cc" -std=c11 -O2 -Wall -Wextra -Werror "$root/tools/gpu-d3d11-smoke/probe.c" -ld3d11 -ldxguid -o "$out"
+"$cc" -std=c11 -O2 -Wall -Wextra -Werror "$root/tools/gpu-d3d11-smoke/probe.c" -ld3d11 -ldxguid -luser32 -o "$out"
 python3 - "$out" <<'PY'
 import pathlib, struct, sys
 data=pathlib.Path(sys.argv[1]).read_bytes()

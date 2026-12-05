@@ -36,6 +36,32 @@ class GuestSmokeResultTest {
         assertTrue(classify("").startsWith("FAIL"))
     }
 
+    @Test fun presentRequiresAllFramesAndMatchingExit() {
+        val present = pass.replace("status=PASS", """
+            offscreen_sequence=COMPLETE
+            present_swapchain=PASS
+            present_frame_1_hresult=0x00000000
+            present_frame_2_hresult=0x00000000
+            present_frame_3_hresult=0x00000000
+            present_backbuffer=PASS
+            present_frames=3
+            present_calls=PASS
+            status=PASS
+        """.trimIndent())
+        assertTrue(GuestSmokeResult.presentSummary(present,id,exit).contains("3/3"))
+        assertTrue(GuestSmokeResult.presentSummary(pass,id,exit).contains("旧版报告"))
+        assertFalse(GuestSmokeResult.presentSummary(present,id,null).contains("3/3"))
+        assertFalse(GuestSmokeResult.presentSummary(present,id,"$id:124").contains("3/3"))
+        assertFalse(GuestSmokeResult.presentSummary(present.replace("present_frame_2_hresult=0x00000000",
+            "present_frame_2_hresult=0x087a0001"),id,exit).contains("3/3"))
+        assertFalse(GuestSmokeResult.presentSummary(present.replace("present_backbuffer=PASS",
+            "present_backbuffer=FAIL"),id,exit).contains("3/3"))
+        assertFalse(GuestSmokeResult.presentSummary(present.replace("present_frames=3",
+            "present_frames=2"),id,exit).contains("3/3"))
+        assertFalse(GuestSmokeResult.presentSummary(present.replace("run_id=$id","run_id=old"),id,exit).contains("3/3"))
+        assertFalse(GuestSmokeResult.presentSummary(present+"\nstatus=PASS",id,exit).contains("3/3"))
+    }
+
     @Test fun completeEvidenceOnly() {
         assertTrue(classify(pass).startsWith("Guest D3D11"))
         assertTrue(classify(pass.replace("adapter_flags=0","adapter_flags=2")).startsWith("FAIL"))

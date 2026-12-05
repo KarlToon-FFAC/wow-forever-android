@@ -76,7 +76,8 @@ internal object WowMaliGuestDiagnostics {
                 it.readText().trim()
             }
             val preflight = File(folder, "preflight.txt").takeIf { it.isFile && it.length() <= 131072 }?.readText().orEmpty()
-            GuestSmokeResult.classify(raw, runId, exit) + "\nrun_id=$runId\nexit=$exit\n" + raw +
+            GuestSmokeResult.classify(raw, runId, exit) + "\n" +
+                GuestSmokeResult.presentSummary(raw, runId, exit) + "\nrun_id=$runId\nexit=$exit\n" + raw +
                 "\n\n=== 原生预检与组件指纹 ===\n" + preflight
         }.getOrElse { "无法读取诊断报告: " + it.message }
     }
@@ -161,6 +162,19 @@ internal object WowMaliGuestDiagnostics {
 }
 
 internal object GuestSmokeResult {
+    fun presentSummary(raw: String, runId: String, exit: String?): String {
+        if (!classify(raw, runId, exit).startsWith("Guest D3D11")) return "DXGI Present：未取得完整通过证据"
+        val fields = raw.lineSequence().filter { it.contains('=') }
+            .associate { it.substringBefore('=') to it.substringAfter('=') }
+        if (fields.keys.none { it.startsWith("present_") }) return "DXGI Present：旧版报告未测试"
+        val complete = fields["offscreen_sequence"] == "COMPLETE" &&
+            fields["present_swapchain"] == "PASS" && fields["present_backbuffer"] == "PASS" &&
+            fields["present_frames"] == "3" && fields["present_calls"] == "PASS" &&
+            (1..3).all { fields["present_frame_${it}_hresult"] == "0x00000000" }
+        return if (complete) "DXGI Present：3/3 调用和回读通过；仍需人工确认 Android 屏幕红绿蓝"
+            else "DXGI Present：未取得完整通过证据"
+    }
+
     fun classify(raw: String, runId: String, exit: String?): String {
         if (!Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").matches(runId)) return "INVALID"
         if (exit == null) return "未完成：尚无本次 Wine 退出证据"
@@ -199,6 +213,7 @@ internal fun MaliGuestScreen(identity: GpuIdentity, onLaunch: (String) -> Unit, 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("WoW Forever · Mali 独立诊断", style = MaterialTheme.typography.headlineSmall)
         Text("仅执行 D3D11 测试，不启动魔兽、不读取账号。GPU: ${identity.renderer}")
+        Text("离屏采样通过后将依次显示红、绿、蓝窗口（每色约1.5秒）。请观察是否黑屏、花屏、颜色错误或闪退；DXGI Present 成功不代表屏幕实际呈现。")
         Button(enabled = !busy, onClick = { diagnostics = true }) { Text("原生 Vulkan / AHB 诊断") }
         Button(enabled = !busy && WowGraphicsBackends.classify(identity) == GpuFamily.MALI, onClick = {
             busy = true

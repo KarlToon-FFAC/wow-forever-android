@@ -99,6 +99,96 @@ static int inspect_adapter(ID3D11Device *dev) {
     return software?fail("software_adapter",E_FAIL):0;
 }
 
+/* Independent visible-window path, using the very same adapter and device.
+ * A successful DXGI Present is not proof of actual Android compositor output.
+ * Keep a visible RGB sequence for the tester; no synthetic display PASS.
+ */
+static int window_closed=0;
+static LRESULT CALLBACK smoke_window_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_CLOSE) {window_closed=1;return 0;}
+    if(msg==WM_DESTROY) {window_closed=1;return 0;}
+    return DefWindowProcW(w,msg,wp,lp);
+}
+static int pump_window(void) {
+    MSG msg;
+    while(PeekMessageW(&msg,NULL,0,0,PM_REMOVE)) {
+        if(msg.message==WM_QUIT) window_closed=1;
+        else {TranslateMessage(&msg);DispatchMessageW(&msg);}
+    }
+    return !window_closed;
+}
+static int visible_swapchain(ID3D11Device *dev,ID3D11DeviceContext *ctx) {
+    const wchar_t cls[]=L"WfpGpuSmokeWindow";
+    HINSTANCE instance=GetModuleHandleW(NULL);
+    WNDCLASSW wc={0};
+    wc.lpfnWndProc=smoke_window_proc;wc.hInstance=instance;wc.lpszClassName=cls;
+    wc.hCursor=LoadCursorW(NULL,MAKEINTRESOURCEW(32512));
+    if(!RegisterClassW(&wc)) return fail("present_register_window",HRESULT_FROM_WIN32(GetLastError()));
+    RECT bounds={0,0,320,240};
+    const DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU;
+    if(!AdjustWindowRect(&bounds,style,FALSE))
+        return fail("present_adjust_window",HRESULT_FROM_WIN32(GetLastError()));
+    HWND hwnd=CreateWindowExW(0,cls,L"WFP GPU: RED -> GREEN -> BLUE",style,
+        CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,
+        NULL,NULL,instance,NULL);
+    if(!hwnd) return fail("present_create_window",HRESULT_FROM_WIN32(GetLastError()));
+    ShowWindow(hwnd,SW_SHOW);UpdateWindow(hwnd);
+    if(!pump_window()) return fail("present_window_closed",E_ABORT);
+    IDXGIDevice *dxgi=NULL;IDXGIAdapter *adapter=NULL;IDXGIFactory *factory=NULL;
+    CHECK("present_query_device",ID3D11Device_QueryInterface(dev,&IID_IDXGIDevice,(void**)&dxgi));
+    CHECK("present_get_adapter",IDXGIDevice_GetAdapter(dxgi,&adapter));
+    CHECK("present_get_factory",IDXGIAdapter_GetParent(adapter,&IID_IDXGIFactory,(void**)&factory));
+    DXGI_SWAP_CHAIN_DESC sc={0};
+    sc.BufferDesc.Width=320;sc.BufferDesc.Height=240;sc.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+    sc.SampleDesc.Count=1;sc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sc.BufferCount=1;sc.OutputWindow=hwnd;sc.Windowed=TRUE;sc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
+    IDXGISwapChain *swap=NULL;
+    CHECK("present_create_swapchain",IDXGIFactory_CreateSwapChain(factory,(IUnknown*)dev,&sc,&swap));
+    puts("present_swapchain=PASS");
+    ID3D11Texture2D *back=NULL;
+    CHECK("present_get_backbuffer",IDXGISwapChain_GetBuffer(swap,0,&IID_ID3D11Texture2D,(void**)&back));
+    ID3D11RenderTargetView *rtv=NULL;
+    CHECK("present_create_rtv",ID3D11Device_CreateRenderTargetView(dev,(ID3D11Resource*)back,NULL,&rtv));
+    D3D11_TEXTURE2D_DESC td={0};
+    td.Width=4;td.Height=4;td.MipLevels=1;td.ArraySize=1;td.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_STAGING;td.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D *staging=NULL;
+    CHECK("present_create_staging",ID3D11Device_CreateTexture2D(dev,&td,NULL,&staging));
+    const FLOAT colors[3][4]={{1,0,0,1},{0,1,0,1},{0,0,1,1}};
+    const D3D11_BOX region={158,118,0,162,122,1};
+    for(unsigned i=0;i<3;++i) {
+        if(!pump_window()) return fail("present_window_closed",E_ABORT);
+        ID3D11DeviceContext_ClearRenderTargetView(ctx,rtv,colors[i]);
+        ID3D11DeviceContext_CopySubresourceRegion(ctx,(ID3D11Resource*)staging,0,0,0,0,
+            (ID3D11Resource*)back,0,&region);
+        D3D11_MAPPED_SUBRESOURCE m={0};
+        CHECK("present_map",ID3D11DeviceContext_Map(ctx,(ID3D11Resource*)staging,0,D3D11_MAP_READ,0,&m));
+        const uint8_t expected[4]={i==0?255:0,i==1?255:0,i==2?255:0,255};
+        int correct=m.pData!=NULL && m.RowPitch>=16;
+        for(unsigned y=0;y<4 && correct;++y)
+            for(unsigned x=0;x<4;++x) {
+                const uint8_t *p=(const uint8_t*)m.pData+y*m.RowPitch+4*x;
+                if(memcmp(p,expected,4)) {correct=0;break;}
+            }
+        ID3D11DeviceContext_Unmap(ctx,(ID3D11Resource*)staging,0);
+        if(!correct) return fail("present_backbuffer_mismatch",E_FAIL);
+        HRESULT hr=IDXGISwapChain_Present(swap,1,0);
+        printf("present_frame_%u_hresult=0x%08lx\n",i+1,(unsigned long)hr);
+        /* DXGI_STATUS_OCCLUDED and other success-status codes are NOT displayed-frame evidence. */
+        if(hr!=S_OK) return fail("present_frame",hr);
+        for(unsigned j=0;j<30;++j) {
+            Sleep(50);
+            if(!pump_window()) return fail("present_window_closed",E_ABORT);
+        }
+    }
+    puts("present_backbuffer=PASS\npresent_frames=3\npresent_calls=PASS");
+    ID3D11DeviceContext_ClearState(ctx);
+    ID3D11Texture2D_Release(staging);ID3D11RenderTargetView_Release(rtv);ID3D11Texture2D_Release(back);
+    IDXGISwapChain_Release(swap);IDXGIFactory_Release(factory);IDXGIAdapter_Release(adapter);IDXGIDevice_Release(dxgi);
+    DestroyWindow(hwnd);UnregisterClassW(cls,instance);
+    return 0;
+}
+
 int main(void) {
     setvbuf(stdout,NULL,_IONBF,0);
     const int isolated=GetEnvironmentVariableW(L"WFP_GUEST_SMOKE",NULL,0)>0;
@@ -197,6 +287,8 @@ int main(void) {
     if(sample(dev,ctx,target,rtv,staging,"sample_bc2",DXGI_FORMAT_BC2_UNORM,bc2,16)) return 1;
     if(sample(dev,ctx,target,rtv,staging,"sample_bc3",DXGI_FORMAT_BC3_UNORM,bc3,16)) return 1;
     ID3D11DeviceContext_ClearState(ctx);
+    puts("offscreen_sequence=COMPLETE");
+    if(isolated && visible_swapchain(dev,ctx)) return 1;
     ID3D11RasterizerState_Release(rs);ID3D11VertexShader_Release(vs);ID3D11PixelShader_Release(ps);
     ID3D11Texture2D_Release(staging);ID3D11RenderTargetView_Release(rtv);ID3D11Texture2D_Release(target);
     ID3D11DeviceContext_Release(ctx);ID3D11Device_Release(dev);FreeLibrary(module);
