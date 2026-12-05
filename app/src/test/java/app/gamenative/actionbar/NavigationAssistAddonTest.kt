@@ -28,13 +28,31 @@ class NavigationAssistAddonTest {
     private fun asset(name: String) = context.assets.open("${NavigationAssistAddon.ASSET_DIR}/$name").use { it.readBytes() }
     private fun installedNames(dir: File) = dir.walkTopDown().filter { it.isFile }.map { it.relativeTo(dir).path }.toSortedSet()
 
-    @Test fun freshInstallWritesTheBundleAndEnablesIt() {
+    @Test fun freshInstallWritesTheBundleAndLeavesItDisabled() {
         val dir = NavigationAssistAddon.install(context, addons)
         assertEquals(File(addons, "WFP_NavigationAssist"), dir)
-        assertEquals(NavigationAssistAddon.FILES.toSortedSet(), installedNames(dir))
-        for (name in NavigationAssistAddon.FILES) assertArrayEquals(name, asset(name), File(dir, name).readBytes())
-        assertFalse(File(dir, "WFP_NavigationAssist.toc.disabled").exists())
+        assertTrue(File(dir, "WFP_NavigationAssist.toc.disabled").isFile)
+        assertFalse(File(dir, "WFP_NavigationAssist.toc").exists())
+        for (name in NavigationAssistAddon.FILES) {
+            if (name.endsWith(".toc")) {
+                assertArrayEquals(name, asset(name), File(dir, "WFP_NavigationAssist.toc.disabled").readBytes())
+            } else {
+                assertArrayEquals(name, asset(name), File(dir, name).readBytes())
+            }
+        }
+        // Still disabled after a second install (no prior enable).
         NavigationAssistAddon.install(context, addons)
+        assertTrue(File(dir, "WFP_NavigationAssist.toc.disabled").isFile)
+        assertFalse(File(dir, "WFP_NavigationAssist.toc").exists())
+    }
+
+    @Test fun previouslyEnabledInstallStaysEnabled() {
+        val dir = File(addons, "WFP_NavigationAssist").apply { mkdirs() }
+        File(dir, "WFP_NavigationAssist.toc").writeText("## Interface: 16001\nGeometry.lua\n")
+        File(dir, "Geometry.lua").writeText("-- old\n")
+        NavigationAssistAddon.install(context, addons)
+        assertTrue(File(dir, "WFP_NavigationAssist.toc").isFile)
+        assertFalse(File(dir, "WFP_NavigationAssist.toc.disabled").exists())
         assertEquals(NavigationAssistAddon.FILES.toSortedSet(), installedNames(dir))
     }
 
@@ -57,15 +75,16 @@ class NavigationAssistAddonTest {
     @Test fun tocLoadsOnWowForeverAndDoesNotBundleAzerothGps() {
         val toc = String(asset("WFP_NavigationAssist.toc"))
         assertTrue(toc.contains("16001"))
-        assertTrue(toc.contains("0.2.3"))
+        assertTrue(toc.contains("0.2.4"))
         val listed = toc.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         assertEquals(listOf("Geometry.lua", "Navigation.lua"), listed)
         listed.forEach { assertTrue(it, it in NavigationAssistAddon.FILES) }
         assertFalse(toc.contains("AzerothGPS.lua"))
 
         val navigation = String(asset("Navigation.lua"))
-        assertTrue(navigation.contains("hud:Show()"))
-        assertTrue(navigation.contains("state = \"ADVISORY\""))
+        assertTrue(navigation.contains("hud:Hide()"))
+        assertTrue(navigation.contains("state = \"OFF\""))
+        assertTrue(navigation.contains("userHid = true"))
         assertTrue(navigation.contains(NavigationAutoRun.CHORD))
         assertTrue(navigation.contains(NavigationAutoRun.CHORD_STEER))
         assertTrue(navigation.contains("WFP_NavAssistSteer"))
@@ -84,8 +103,10 @@ class NavigationAssistAddonTest {
         assertTrue(navigation.contains("无活动路线") || String(asset("Geometry.lua")).contains("无活动路线"))
 
         val dir = NavigationAssistAddon.install(context, addons)
-        val parsed = AddonManager.readToc(AddonManager.findToc(dir)!!)!!
+        // Default-off install leaves `.toc.disabled`; findAnyToc still reads the bundle metadata.
+        val parsed = AddonManager.readToc(AddonManager.findAnyToc(dir)!!)!!
         assertEquals("16001", parsed.interfaceVersion)
-        assertEquals("0.2.3", parsed.version)
+        assertEquals("0.2.4", parsed.version)
+        assertTrue(File(dir, "WFP_NavigationAssist.toc.disabled").isFile)
     }
 }

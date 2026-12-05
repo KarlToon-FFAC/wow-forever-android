@@ -1826,7 +1826,7 @@ public class ControlElement {
             if (getBindingComboAt(i).contains(Binding.OPEN_RADIAL_MENU) && directionalStates[i]) {
                 releaseActiveDirectionalStates();
                 radialMenuTouchActive = true;
-                inputControlsView.handleRadialMenuTouchDown(pointerId, x, y, radialMenuId);
+                inputControlsView.handleRadialMenuTouchDown(pointerId, x, y, radialMenuId, getBoundingBox().top);
                 inputControlsView.invalidate();
                 return true;
             }
@@ -1860,7 +1860,7 @@ public class ControlElement {
             inputControlsView.invalidate();
             if (type == Type.BUTTON) {
                 if (isRadialMenuButton()) {
-                    inputControlsView.handleRadialMenuTouchDown(pointerId, x, y, radialMenuId);
+                    inputControlsView.handleRadialMenuTouchDown(pointerId, x, y, radialMenuId, getBoundingBox().top);
                     inputControlsView.invalidate();
                     return true;
                 }

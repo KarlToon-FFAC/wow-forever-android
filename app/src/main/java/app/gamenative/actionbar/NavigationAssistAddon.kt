@@ -7,13 +7,17 @@ import java.io.IOException
 /**
  * Installs the portrait navigation addon the same way [GamepadCursorFixAddon] installs its bundle.
  *
- * Every launch replaces `Interface/AddOns/WFP_NavigationAssist` with the APK copy, drops a disabled
- * toc or stale files, and leaves SavedVariables under WTF alone. AzerothGPS is not part of this bundle.
+ * Every launch replaces `Interface/AddOns/WFP_NavigationAssist` with the APK copy and leaves
+ * SavedVariables under WTF alone. AzerothGPS is not part of this bundle. The addon is **off by
+ * default**: a fresh install (or a previously disabled copy) ends as `.toc.disabled`. A player who
+ * already enabled it keeps that choice across APK updates. The 「导航自动奔跑」 control binding stays
+ * available so they can turn the feature back on from the addon list.
  */
 object NavigationAssistAddon {
     const val FOLDER = "WFP_NavigationAssist"
     internal const val ASSET_DIR = "bundled-addons/$FOLDER"
     internal val FILES = listOf("WFP_NavigationAssist.toc", "Geometry.lua", "Navigation.lua", "README.txt")
+    private const val TOC = "WFP_NavigationAssist.toc"
 
     @Synchronized fun install(context: Context, addons: File): File {
         val dir = install(addons, FILES.associateWith { name ->
@@ -30,13 +34,25 @@ object NavigationAssistAddon {
         adoptCaseVariants(addons, dir)
         if (dir.exists() && !dir.isDirectory && !dir.delete()) throw IOException("无法替换 ${dir.path}")
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建插件目录：${dir.path}")
+        // Capture before cleanup removes a leftover `.toc.disabled`.
+        val wasEnabled = File(dir, TOC).isFile
         dir.listFiles()?.forEach { entry ->
             if (entry.name !in files || !entry.isFile) {
                 if (!entry.deleteRecursively()) throw IOException("无法删除旧文件：${entry.path}")
             }
         }
         for ((name, bytes) in files) write(File(dir, name), bytes)
+        // Fresh install or a previously-disabled copy stays off; an enabled copy stays on.
+        if (!wasEnabled) disableToc(File(dir, TOC))
         return dir
+    }
+
+    /** Renames [toc] to `.toc.disabled` so WoW leaves the addon installed but unloaded. */
+    private fun disableToc(toc: File) {
+        if (!toc.isFile) return
+        val dest = File(toc.parentFile, toc.name + ".disabled")
+        if (dest.exists() && !dest.delete()) throw IOException("无法禁用 ${toc.path}")
+        if (!toc.renameTo(dest)) throw IOException("无法禁用 ${toc.path}")
     }
 
     private fun adoptCaseVariants(addons: File, dir: File) {

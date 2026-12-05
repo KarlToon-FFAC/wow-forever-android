@@ -1,15 +1,13 @@
 竖屏 GPS 导航（随竖屏 APK 安装）
 
-启动器每次进入游戏都会把本目录写到 _forever_/Interface/AddOns/WFP_NavigationAssist，并保持插件启用。
-AzerothGPS 不会一起打包，需要自行安装，且 API >= 24。本插件不包含其代码或地图数据。
+启动器每次进入游戏都会把本目录写到 _forever_/Interface/AddOns/WFP_NavigationAssist。
+插件默认关闭（.toc.disabled）；需要时在插件列表里启用。已启用过的角色会保持启用。
 
-登录或 /reload 之后路线 HUD 会自己出现，不必先输入 /wfpnav on。
-有活动步行路线时，HUD 显示下一路点、距离和建议转向。
+依赖：另装 AzerothGPS，并选好一条步行路线。
 
 自动奔跑不在键盘绑定里。编辑屏幕控件按钮，在「额外」一类选择「导航自动奔跑」并赋给一个按钮。
-按下开始沿当前 AzerothGPS 步行路线自动奔跑并用镜头跟随；再按一次，或点 HUD 的「停止」，立即停止镜头辅助和自动奔跑。
-没有可用步行路线时只说明原因，不会开始跑。
+开始跟随后，镜头转向由启动器注入 ALT-CTRL-SHIFT-F11 完成（硬件点击），不会从 OnUpdate 调用受保护 API。
 
-战斗、死亡、非步行路段、读不到位置、偏离道路、地图或层级变化、缺少 AzerothGPS API >= 24 时会立刻停下。
-自动奔跑优先走公开的 ToggleAutoRun。若客户端把它当成受保护调用而拒绝，启动器会改按本客户端已经在用的 Num Lock 自动奔跑键。
-镜头只调用公开的 FlipCameraYaw。角色是否会跟着镜头转，取决于游戏里「玩家随镜头转向」是否生效；对不上就停止，不会继续猛打方向。
+/wfpnav on   显示 HUD
+/wfpnav off  隐藏 HUD
+/wfpnav stop 停止跟随

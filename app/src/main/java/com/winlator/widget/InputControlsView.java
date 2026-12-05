@@ -328,7 +328,7 @@ public class InputControlsView extends View {
     private int radialMenuTouchPointerId = MotionEvent.INVALID_POINTER_ID;
 
     public interface RadialMenuListener {
-        boolean onRadialMenuTouchStart(int pointerId, float x, float y, String menuId);
+        boolean onRadialMenuTouchStart(int pointerId, float x, float y, String menuId, float openerTop);
         void onRadialMenuTouchMove(int pointerId, float x, float y);
         void onRadialMenuTouchEnd(int pointerId, boolean commit);
         void onRadialMenuButtonStateChanged(boolean isDown);
@@ -1173,6 +1173,7 @@ public class InputControlsView extends View {
     public void setXServer(XServer xServer) {
         this.xServer = xServer;
         app.gamenative.actionbar.NavigationAutoRun.attachServer(xServer);
+        app.gamenative.actionbar.RaidMarks.attachServer(xServer);
         applyShooterMouseInputMode();
         createMouseMoveTimer();
     }
@@ -1358,8 +1359,12 @@ public class InputControlsView extends View {
     }
 
     public void handleRadialMenuTouchDown(int pointerId, float x, float y, String menuId) {
+        handleRadialMenuTouchDown(pointerId, x, y, menuId, y);
+    }
+
+    public void handleRadialMenuTouchDown(int pointerId, float x, float y, String menuId, float openerTop) {
         if (radialMenuTouchActive || radialMenuListener == null) return;
-        if (radialMenuListener.onRadialMenuTouchStart(pointerId, x, y, menuId)) {
+        if (radialMenuListener.onRadialMenuTouchStart(pointerId, x, y, menuId, openerTop)) {
             radialMenuTouchActive = true;
             radialMenuTouchPointerId = pointerId;
         }

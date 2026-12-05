@@ -100,4 +100,19 @@ class GridMenuLayoutTest {
         // Straight down just past the old 132 px rim still selects the bottom sector.
         assertEquals(2, wheelSlotIndex(0f, 133f, 38f, 4))
     }
+
+    @Test fun openerTopPlacesGridJustAboveTheButton() {
+        val grid = GridMenuLayout.create(9, 1f, 1400f, 1000f)
+        val buttonTop = 600f
+        val gap = 6f
+        val (cx, cy) = grid.centerNear(500f, 650f, 1400f, 1000f, 8f, true, openerTop = buttonTop, gap = gap)
+        // Bottom of the grid should sit just above the button top.
+        assertEquals(buttonTop - gap - grid.halfHeight, cy, 0.01f)
+        assertTrue(cy + grid.halfHeight <= buttonTop - gap + 0.01f)
+        // Without room above the button, fall back to the older adjacent placement.
+        val (cx2, cy2) = grid.centerNear(500f, 80f, 1400f, 1000f, 8f, true, openerTop = 40f, gap = gap)
+        assertTrue(cy2 - grid.halfHeight >= -0.001f)
+        assertEquals(cx, cx2, 0.01f) // still clamped on x for this opener x
+    }
+
 }

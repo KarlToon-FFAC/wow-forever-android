@@ -29,13 +29,33 @@ internal class GridMenuLayout private constructor(
         return -1
     }
 
-    /** Place a touch-opened grid next to its opener when there is enough space. */
-    fun centerNear(x: Float, y: Float, width: Float, height: Float, margin: Float, adjacent: Boolean): Pair<Float, Float> {
+    /**
+     * Place a touch-opened grid next to its opener when there is enough space.
+     *
+     * When [openerTop] is set (control-button open), prefer sitting just above that edge with a
+     * small gap so the grid does not cover the finger or the button. Falls back to the older
+     * above/below/side placement around [y] when there is no room above the button.
+     */
+    fun centerNear(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        margin: Float,
+        adjacent: Boolean,
+        openerTop: Float? = null,
+        gap: Float = margin,
+    ): Pair<Float, Float> {
         val mx = halfWidth + margin
         val my = halfHeight + margin
         fun clamp(value: Float, size: Float, edge: Float) =
             if (size <= 2f * edge) size / 2f else value.coerceIn(edge, size - edge)
         if (adjacent) {
+            val top = openerTop
+            if (top != null) {
+                val above = top - gap - halfHeight
+                if (above >= my) return clamp(x, width, mx) to above
+            }
             if (y - halfHeight - margin >= my) return clamp(x, width, mx) to (y - halfHeight - margin)
             if (y + halfHeight + margin <= height - my) return clamp(x, width, mx) to (y + halfHeight + margin)
             if (x - halfWidth - margin >= mx) return (x - halfWidth - margin) to clamp(y, height, my)
