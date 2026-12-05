@@ -62,8 +62,10 @@ object WowClientDownloader {
      * Recent builds, newest first, from wago.tools' public build history. A freshly published build can be refused
      * at the login screen for a while — 1.60.1.71037 was on 2026-11-21, while 1.60.1.70959 logged in with the same
      * credential — so the launcher lets the player pick an earlier build. The CDN keeps serving them.
+     * Newest rollback target is 1.60.1.71139 (wago wowf, immediately before live 1.60.1.71309).
      */
     internal val KNOWN_BUILDS = listOf(
+        KnownBuild("1.60.1.71139", "7a16decda3672d84db0d34d0784fda98", "bc770ae1ebe031a20b2866af12988469"),
         KnownBuild("1.60.1.70959", "ad887adcf63b8746155dd40e1930b80f", "96bea67d7d87c3dacb917be74097eaa6"),
         KnownBuild("1.60.1.70938", "3627b099867bfde3e37a17cf44f69cdc", "3363ac656da5f261cdc675ab28b2744c"),
         KnownBuild("1.60.1.70888", "0597e74b01a3f779d849ffe9b3270196", "8ecf609471cb2ea16667be9cc2b7a555"),
