@@ -275,6 +275,7 @@ private data class XServerViewReleaseBinding(
     val windowModificationListener: WindowManager.OnWindowModificationListener,
     var gameHost: FrameLayout? = null,
     var gameHostLayoutListener: OnLayoutChangeListener? = null,
+    var floatingChromeLayoutListener: OnLayoutChangeListener? = null,
     val screenWidth: Int,
     var hudPanel: FrameLayout? = null,
     var layoutToggle: android.widget.Button? = null,
@@ -2569,8 +2570,34 @@ fun XServerScreen(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 ))
+                // 「还原屏幕」 used to sit as a sibling above icView inside controlsContainer. After
+                // #20/#23 icView became a full-screen overlay that claims the lower dock (shooter
+                // quadrants), so the button under it stopped receiving taps. Keep a pass-through
+                // chrome layer above icView so only the floating column intercepts.
                 val density = context.resources.displayMetrics.density
-                val floatingControls = (gameHost as PortraitZoomHost).attachFloatingControls(controlsContainer)
+                val floatingChrome = FrameLayout(context).apply {
+                    isClickable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                mainRoot.addView(
+                    floatingChrome,
+                    mainRoot.indexOfChild(icView) + 1,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+                val zoomHost = gameHost as PortraitZoomHost
+                fun controlsBandTop(): Int =
+                    (mainRoot.height * PORTRAIT_GAME_PERCENT / 100f).roundToInt()
+                val floatingControls = zoomHost.attachFloatingControls(floatingChrome, controlsBandTop())
+                val floatingChromeLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    zoomHost.setFloatingControlsTopInset(controlsBandTop())
+                }
+                mainRoot.addOnLayoutChangeListener(floatingChromeLayoutListener)
+                (mainRoot.tag as? XServerViewReleaseBinding)?.floatingChromeLayoutListener =
+                    floatingChromeLayoutListener
+                mainRoot.post { zoomHost.setFloatingControlsTopInset(controlsBandTop()) }
                 if (splitHud) {
                     val binding = mainRoot.tag as XServerViewReleaseBinding
                     binding.hudPanel = controlsContainer
@@ -2771,6 +2798,9 @@ fun XServerScreen(
                 binding.xServerView.getxServer().windowManager.removeOnWindowModificationListener(binding.windowModificationListener)
                 binding.gameHostLayoutListener?.let { listener ->
                     (binding.gameHost?.parent as? View)?.removeOnLayoutChangeListener(listener)
+                }
+                binding.floatingChromeLayoutListener?.let { listener ->
+                    view.removeOnLayoutChangeListener(listener)
                 }
                 if (PluviaApp.xServerView === binding.xServerView) {
                     PluviaApp.xServerView = null
