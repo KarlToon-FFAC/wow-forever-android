@@ -115,6 +115,14 @@ public class RadialMenu {
     private boolean nameplatePreview = true;
     public boolean isNameplatePreview() { return nameplatePreview; }
     public void setNameplatePreview(boolean preview) { nameplatePreview = preview; }
+    /**
+     * When true (default), enemy cells show level+name under the number and never the threat-holder
+     * caption; aggro is only the cell background. When false, the holder caption wins when present
+     * (pre-1085 behaviour).
+     */
+    private boolean enemyNameOnly = true;
+    public boolean isEnemyNameOnly() { return enemyNameOnly; }
+    public void setEnemyNameOnly(boolean only) { enemyNameOnly = only; }
     /** True when some cell of this menu targets an enemy number and shows threat on it. */
     public boolean usesThreat() {
         if (!threatDisplay) return false;
@@ -324,6 +332,7 @@ public class RadialMenu {
             if (!tapBindingCombo.isEmpty()) object.put("tapBinding", tapBindingCombo.toJsonValue());
             if (!threatDisplay) object.put("threatDisplay", false);
             if (!nameplatePreview) object.put("nameplatePreview", false);
+            if (!enemyNameOnly) object.put("enemyNameOnly", false);
             if (!java.util.Arrays.equals(threatColors, DEFAULT_THREAT_COLORS)) {
                 JSONArray colors = new JSONArray();
                 for (int color : threatColors) colors.put(String.format(java.util.Locale.ROOT, "#%08X", color));
@@ -381,6 +390,7 @@ public class RadialMenu {
         menu.setStyle(styleFromName(object.optString("style", "")));
         menu.setThreatDisplay(object.optBoolean("threatDisplay", true));
         menu.setNameplatePreview(object.optBoolean("nameplatePreview", true));
+        menu.setEnemyNameOnly(object.optBoolean("enemyNameOnly", true));
         JSONArray colors = object.optJSONArray("threatColors");
         if (colors != null) {
             for (int i = 0; i < colors.length() && i < DEFAULT_THREAT_COLORS.length; i++) {

@@ -26,4 +26,11 @@ class RadialMenuThreatSettingsTest {
         assertFalse(showsThreatSettings(nearbyEnemies = false, nearbyParty = true, enemySlots = true))
         assertFalse(showsThreatSettings(nearbyEnemies = false, nearbyParty = false, enemySlots = false))
     }
+
+    @Test fun enemyNameOnlyCopyMentionsBackgroundAndLegacyCaption() {
+        assertEquals("只显示敌人名字", ENEMY_NAME_ONLY_TITLE)
+        assertTrue(ENEMY_NAME_ONLY_HINT.contains("背景色"))
+        assertTrue(ENEMY_NAME_ONLY_HINT.contains("关闭"))
+        assertTrue(THREAT_HINT.contains("只显示敌人名字"))
+    }
 }
