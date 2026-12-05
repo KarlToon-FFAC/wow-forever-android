@@ -627,6 +627,8 @@
     <string name="control_appearance">控件外观</string>
     <string name="button_color">控件颜色</string>
     <string name="button_color_subtitle">控件轮廓、图标和文本的十六进制颜色</string>
+    <string name="button_fill_color">按钮背景色</string>
+    <string name="button_fill_color_subtitle">按钮轮廓后方的十六进制填充色（清空该字段表示无填充；#000000 为黑色底）</string>
     <string name="button_active_color">按下颜色</string>
     <string name="button_active_color_subtitle">按下或激活时的颜色</string>
     <string name="button_opacity">控件不透明度</string>

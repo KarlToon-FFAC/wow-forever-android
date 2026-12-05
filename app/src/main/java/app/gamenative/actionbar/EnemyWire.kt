@@ -10,7 +10,11 @@ internal data class EnemySlot(val index: Int, val exists: Boolean, val target: B
                               /** Who this unit is attacking: a [EnemyThreat] holder code (version 5). */
                               val holder: Int = EnemyThreat.HOLDER_UNKNOWN,
                               /** Name of a holder outside the group, when the addon could read it. */
-                              val holderName: String = "") {
+                              val holderName: String = "",
+                              /** Unit level from [EnemyLabelWire]; 0 when unknown. */
+                              val level: Int = 0,
+                              /** Unit display name from [EnemyLabelWire]; empty when unknown. */
+                              val unitName: String = "") {
     /** The player's threat status on this unit, 0..3 as UnitThreatSituation; null when not on its table or unknown. */
     val threatStatus: Int? get() = if (threatCode in EnemyThreat.STATUS_0..EnemyThreat.STATUS_3) threatCode - EnemyThreat.STATUS_0 else null
     val elite: Boolean get() = classification == 1 || classification == 3 || classification == 4

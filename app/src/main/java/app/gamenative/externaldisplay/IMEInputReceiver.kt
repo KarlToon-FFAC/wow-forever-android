@@ -256,11 +256,16 @@ class IMEInputReceiver internal constructor(
         post {
             if (generation != showGeneration) return@post
             connectionGeneration++
+            imeSessionActive = false
 
             val imm = displayContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.hideSoftInputFromWindow(windowToken, 0)
+            // Hide while we still own focus / a window token, then drop focus so Gboard cannot linger.
+            val token = windowToken ?: rootView?.windowToken
+            if (imm != null && token != null) {
+                imm.hideSoftInputFromWindow(token, 0)
+                imm.hideSoftInputFromWindow(token, InputMethodManager.HIDE_NOT_ALWAYS)
+            }
             clearFocus()
-            imeSessionActive = false
             isFocusable = false
             isFocusableInTouchMode = false
             Timber.d("IMEInputReceiver: Requested to hide keyboard")

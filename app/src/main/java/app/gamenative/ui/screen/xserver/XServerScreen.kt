@@ -2068,20 +2068,6 @@ fun XServerScreen(
                             ?: env?.getComponent(GlibcProgramLauncherComponent::class.java)
                     }
                 } else null
-                if (container.id == CONTAINER_ID) {
-                    SoftKeyboardAssist.listener = SoftKeyboardAssist.Listener { focused ->
-                        val anchor = PluviaApp.touchpadView ?: frameLayout
-                        anchor.post {
-                            val ime = PluviaApp.imeInputReceiver
-                            if (focused) {
-                                ime?.showKeyboard()
-                                scope.launch(Dispatchers.IO) { gameTextInput?.prepare() }
-                            } else {
-                                ime?.hideKeyboard()
-                            }
-                        }
-                    }
-                }
                 val imeReceiver = app.gamenative.externaldisplay.IMEInputReceiver(
                     context = context,
                     displayContext = imeDisplayContext,
@@ -2098,6 +2084,22 @@ fun XServerScreen(
                 frameLayout.addView(imeReceiver)
                 imeInputReceiver = imeReceiver
                 PluviaApp.imeInputReceiver = imeReceiver
+                if (container.id == CONTAINER_ID) {
+                    SoftKeyboardAssist.listener = SoftKeyboardAssist.Listener { focused ->
+                        val anchorView = PluviaApp.touchpadView ?: frameLayout
+                        // Hide on the next frame with higher priority so blur beats a late show.
+                        if (focused) {
+                            anchorView.post {
+                                imeReceiver.showKeyboard()
+                                scope.launch(Dispatchers.IO) { gameTextInput?.prepare() }
+                            }
+                        } else {
+                            anchorView.post {
+                                imeReceiver.hideKeyboard()
+                            }
+                        }
+                    }
+                }
 
                 getxServer().winHandler = WinHandler(getxServer(), this)
                 win32AppWorkarounds = Win32AppWorkarounds(getxServer())

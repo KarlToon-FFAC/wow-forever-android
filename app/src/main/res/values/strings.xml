@@ -207,6 +207,8 @@
     <string name="control_appearance">Control Appearance</string>
     <string name="button_color">Control Color</string>
     <string name="button_color_subtitle">Hex color for the control outline, icon, and text</string>
+    <string name="button_fill_color">Button background color</string>
+    <string name="button_fill_color_subtitle">Hex fill behind the button outline (clear the field for none; #000000 is a black fill)</string>
     <string name="button_active_color">Pressed Color</string>
     <string name="button_active_color_subtitle">Color while pressed or active</string>
     <string name="button_opacity">Control Opacity</string>

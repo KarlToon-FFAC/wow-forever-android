@@ -229,6 +229,10 @@ fun ElementEditorDialog(
     val originalToggleSwitch by remember { mutableStateOf(element.isToggleSwitch) }
     var currentButtonColor by remember { mutableIntStateOf(element.buttonColor) }
     var currentButtonColorText by remember { mutableStateOf(rgbToHex(element.buttonColor)) }
+    var currentButtonFillColor by remember { mutableIntStateOf(element.buttonFillColor) }
+    var currentButtonFillColorText by remember {
+        mutableStateOf(if (element.buttonFillColor < 0) "" else rgbToHex(element.buttonFillColor))
+    }
     var currentButtonActiveColor by remember { mutableIntStateOf(element.buttonActiveColor) }
     var currentButtonActiveColorCustom by remember { mutableStateOf(element.hasCustomButtonActiveColor()) }
     var currentButtonActiveColorText by remember { mutableStateOf(rgbToHex(element.buttonActiveColor)) }
@@ -254,6 +258,7 @@ fun ElementEditorDialog(
 
     fun applyCurrentControlAppearance() {
         element.setButtonColor(currentButtonColor)
+        element.setButtonFillColor(currentButtonFillColor)
         element.setButtonActiveColor(currentButtonActiveColor, currentButtonActiveColorCustom)
         element.setButtonOpacity(
             if (currentButtonOpacityInherited) ControlElement.INHERIT_BUTTON_OPACITY else currentButtonOpacity
@@ -1023,6 +1028,28 @@ fun ElementEditorDialog(
                     )
 
                     ControlColorField(
+                        title = stringResource(R.string.button_fill_color),
+                        subtitle = stringResource(R.string.button_fill_color_subtitle),
+                        value = currentButtonFillColorText,
+                        selectedColor = if (currentButtonFillColor < 0) 0 else currentButtonFillColor,
+                        onValueChange = { value ->
+                            currentButtonFillColorText = value.uppercase(Locale.US)
+                            if (value.isBlank()) {
+                                currentButtonFillColor = ControlElement.DEFAULT_BUTTON_FILL_COLOR
+                                hasUnsavedChanges = true
+                            } else parseRgbHex(value)?.let {
+                                currentButtonFillColor = it
+                                hasUnsavedChanges = true
+                            }
+                        },
+                        onPresetSelected = {
+                            currentButtonFillColor = it
+                            currentButtonFillColorText = rgbToHex(it)
+                            hasUnsavedChanges = true
+                        }
+                    )
+
+                    ControlColorField(
                         title = stringResource(R.string.button_active_color),
                         subtitle = stringResource(R.string.button_active_color_subtitle),
                         value = currentButtonActiveColorText,
@@ -1205,6 +1232,8 @@ fun ElementEditorDialog(
                             onClick = {
                                 currentButtonColor = ControlElement.DEFAULT_BUTTON_COLOR
                                 currentButtonColorText = rgbToHex(ControlElement.DEFAULT_BUTTON_COLOR)
+                                currentButtonFillColor = ControlElement.DEFAULT_BUTTON_FILL_COLOR
+                                currentButtonFillColorText = ""
                                 currentButtonActiveColor = ControlElement.DEFAULT_BUTTON_ACTIVE_COLOR
                                 currentButtonActiveColorCustom = false
                                 currentButtonActiveColorText = rgbToHex(ControlElement.DEFAULT_BUTTON_ACTIVE_COLOR)
