@@ -233,6 +233,11 @@ if partyEnabled then rows = partyBarRow + math.ceil(PARTY_ENTRIES/4) end
 local TH = {row = partyBarRow + math.ceil(PARTY_ENTRIES/4)}
 TH.start, TH.stripRow, TH.holderRow = TH.row * cols, TH.row + 3, TH.row + 6
 if threatEnabled then rows = math.max(rows, TH.row + 8) end
+-- Enemy level/name trailer sits below the threat holder cells (stable even when threat is off).
+local EL = {row = TH.row + 8, NAME_BYTES = 24, ENTRIES = 12}
+EL.start = EL.row * cols
+EL.CELLS = 4 + EL.ENTRIES * (2 + EL.NAME_BYTES) + 1
+rows = math.max(rows, EL.row + math.ceil(EL.CELLS / cols))
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
 local function scale()
@@ -931,6 +936,7 @@ end
 local targetSeq, targetUrgent = 0, false
 -- Version 5: each number's value word also carries its threat (see "Threat") above its low four
 -- bits: 16*threat code (0..6) + 128*attacked by the player + 256*holder code (0..13).
+
 local function publishEnemies()
     local pos,sum=enemyStart,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
@@ -983,6 +989,29 @@ end
 -- (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
 -- A secret answer is never compared, formatted or used as a key: such a member is relayed as
 -- "unknown" in the trailer and its health is read from the pixel strip below instead.
+-- Enemy level + name trailer for the nearby-enemies radial menu (below threat holder cells).
+local function publishEnemyLabels()
+    local pos,sum=EL.start,0
+    local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
+    emit(0xE4C); emit(1); emit(EL.ENTRIES); emit(0)
+    for k=1,EL.ENTRIES do
+        local level, name = 0, ""
+        local u = unitOf[k]
+        if enemies[k] and u then
+            local unit = "nameplate"..u
+            local lv = readable(UnitLevel, unit)
+            if type(lv) == "number" and lv > 0 then level = math.min(255, math.floor(lv)) end
+            local ok, n = pcall(unitDisplayName, unit)
+            if ok and type(n) == "string" and n ~= "" then name = utf8Clip(n, EL.NAME_BYTES) end
+        end
+        emit(level); emit(#name)
+        for i=1,EL.NAME_BYTES do
+            local b = name:byte(i) or 0
+            emit(b)
+        end
+    end
+    put(pos,sum)
+end
 local function healthPercent(unit)
     local cur, max = readable(UnitHealth, unit), readable(UnitHealthMax, unit)
     if type(cur) == "number" and type(max) == "number" and max > 0 then
@@ -1272,7 +1301,7 @@ local function publish()
     barsDirty=false
     if #slots>0 then publishBars(beat) end
     if threatEnabled then TH.publishThreat() end
-    if enemyCount>0 then publishEnemies() end
+    if enemyCount>0 then publishEnemies(); publishEnemyLabels() end
     if partyEnabled then
         if now >= partyDue then partyDue = now + .25; pcall(updateParty) end
         publishParty()

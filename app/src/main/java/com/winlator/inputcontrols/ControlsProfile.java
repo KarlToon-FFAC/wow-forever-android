@@ -511,6 +511,9 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 if (elementJSONObject.has("buttonColor")) {
                     element.setButtonColor(ControlElement.parseRgbColor(elementJSONObject.get("buttonColor"), ControlElement.DEFAULT_BUTTON_COLOR));
                 }
+                if (elementJSONObject.has("buttonFillColor")) {
+                    element.setButtonFillColor(ControlElement.parseRgbColor(elementJSONObject.get("buttonFillColor"), ControlElement.DEFAULT_BUTTON_FILL_COLOR));
+                }
                 if (elementJSONObject.has("buttonActiveColor")) {
                     element.setButtonActiveColor(ControlElement.parseRgbColor(elementJSONObject.get("buttonActiveColor"), ControlElement.DEFAULT_BUTTON_ACTIVE_COLOR), true);
                 }

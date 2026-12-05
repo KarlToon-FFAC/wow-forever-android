@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import app.gamenative.R
 import app.gamenative.actionbar.EnemyBadge
+import app.gamenative.actionbar.RaidMarkIcons
 import app.gamenative.actionbar.EnemyPalette
 import app.gamenative.actionbar.EnemySync
 import app.gamenative.actionbar.EnemyThreatLook
@@ -238,6 +239,47 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.color = oldColor
     }
 
+
+    /** Level + name under an enemy badge; colour matches the number. Allows wrap/truncation. */
+    private fun drawEnemySubtitle(canvas: Canvas, enemy: Int, x: Float, top: Float, maxWidth: Float, maxHeight: Float) {
+        val slot = EnemySync.slot(enemy) ?: return
+        val level = slot.level
+        val name = slot.unitName.trim()
+        if (level <= 0 && name.isEmpty()) return
+        val line = buildString {
+            if (level > 0) append(level)
+            if (level > 0 && name.isNotEmpty()) append(' ')
+            append(name)
+        }
+        if (line.isEmpty()) return
+        val oldSize = textPaint.textSize
+        val oldBold = textPaint.isFakeBoldText
+        val oldColor = textPaint.color
+        val oldAlign = textPaint.textAlign
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.isFakeBoldText = false
+        textPaint.textSize = min(textSizePx * 0.72f, maxHeight * 0.45f).coerceAtLeast(8f * density)
+        textPaint.color = enemyColor(enemy)
+        val width = maxWidth.coerceAtLeast(1f)
+        // Prefer two lines: first "Lv.N", second truncated name when both present and wide.
+        if (level > 0 && name.isNotEmpty() && textPaint.measureText(line) > width) {
+            val lv = "Lv.$level"
+            val nameFitted = fitLabel(name, width)
+            val lineH = -textPaint.ascent() + textPaint.descent()
+            canvas.drawText(lv, x, top - textPaint.ascent(), textPaint)
+            if (nameFitted.isNotEmpty() && lineH * 2 <= maxHeight * 1.15f) {
+                canvas.drawText(nameFitted, x, top - textPaint.ascent() + lineH * 1.05f, textPaint)
+            }
+        } else {
+            val fitted = fitLabel(line, width)
+            if (fitted.isNotEmpty()) canvas.drawText(fitted, x, top - textPaint.ascent(), textPaint)
+        }
+        textPaint.textSize = oldSize
+        textPaint.isFakeBoldText = oldBold
+        textPaint.color = oldColor
+        textPaint.textAlign = oldAlign
+    }
+
     /** A party cell shows the teammate's name (or 自己 / 队友N while unknown); a typed label still wins. */
     private fun labelOf(slot: RadialMenu.Slot): String =
         if (slot.partyIndex > 0 && slot.label.isEmpty()) PartySync.view(slot.partyIndex).label else slot.displayLabel
@@ -390,13 +432,23 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 return
             }
         }
+        if (slot.enemyIndex > 0) {
+            val side = min(iconSize, 30f * density)
+            val subH = textSizePx * 1.5f
+            val iconY = textY - subH * 0.35f
+            if (drawIcon(canvas, index, textX, iconY, side)) {
+                drawEnemySubtitle(canvas, slot.enemyIndex, textX, iconY + side / 2f + 2f * density,
+                    maxLabelWidth, subH)
+                return
+            }
+        }
         if (drawIconAndLabel(canvas, index, textX, textY, iconSize, maxLabelWidth)) return
         val label = fitLabel(labelOf(slot).take(if (look != null) 24 else 14), maxLabelWidth)
         drawLabelText(canvas, label, textX, centeredTextBaseline(textY, textPaint), look)
     }
 
     private fun drawIconAndLabel(canvas: Canvas, index: Int, x: Float, y: Float, side: Float, width: Float): Boolean {
-        if (slots[index].actionBarSlot == 0 && slots[index].enemyIndex == 0 && icons.getOrNull(index) == null) return false
+        if (slots[index].actionBarSlot == 0 && slots[index].enemyIndex == 0 && slots[index].raidMark == 0 && icons.getOrNull(index) == null) return false
         if (menu?.showIconLabels != true) return drawIcon(canvas, index, x, y, side)
         val imageSize = min(side, width * .4f)
         val gap = min(3f * density, width * .05f)
@@ -409,6 +461,11 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
     private fun drawIcon(canvas: Canvas, index: Int, x: Float, y: Float, side: Float): Boolean {
+        val mark = slots[index].raidMark
+        if (mark > 0) {
+            RaidMarkIcons.draw(canvas, mark, x, y, side, index == selectedIndex)
+            return true
+        }
         val enemy = slots[index].enemyIndex
         if (enemy > 0) {
             EnemyBadge.draw(canvas, enemy, x, y, side, EnemySync.slot(enemy))
@@ -507,6 +564,16 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 if (drawIconAndLabel(canvas, index, cellBounds.centerX(), iconY, side, grid.cellWidth * .9f)) {
                     drawCaption(canvas, caption, cellBounds.centerX(), iconY + side / 2f + captionSize * 1.05f,
                         grid.cellWidth - 6f * density, captionSize)
+                    continue
+                }
+            }
+            if (slot.enemyIndex > 0) {
+                val subH = min(textSizePx * 1.45f, grid.cellHeight * .32f)
+                val side = min(iconSize, (grid.cellHeight - subH * 1.2f).coerceAtLeast(grid.cellHeight * .35f))
+                val iconY = cellBounds.centerY() - subH * 0.35f
+                if (drawIcon(canvas, index, cellBounds.centerX(), iconY, side)) {
+                    drawEnemySubtitle(canvas, slot.enemyIndex, cellBounds.centerX(),
+                        iconY + side / 2f + 1.5f * density, grid.cellWidth - 6f * density, subH)
                     continue
                 }
             }

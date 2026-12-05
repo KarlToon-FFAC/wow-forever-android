@@ -34,6 +34,8 @@ public class ControlElement {
     public static final byte TRACKPAD_ACCELERATION_THRESHOLD = 4;
     public static final short BUTTON_MIN_TIME_TO_KEEP_PRESSED = 300;
     public static final int DEFAULT_BUTTON_COLOR = 0x00ffffff;
+    /** Negative sentinel: no filled background (outline-only buttons, historical default). */
+    public static final int DEFAULT_BUTTON_FILL_COLOR = -1;
     public static final int DEFAULT_BUTTON_ACTIVE_COLOR = 0x00ffffff;
     public static final float INHERIT_BUTTON_OPACITY = -1.0f;
     public static final float DEFAULT_BUTTON_STROKE_SCALE = 1.0f;
@@ -501,6 +503,8 @@ public class ControlElement {
     private float shooterLookSensitivity = 1.0f;
     private float shooterJoystickSize = 1.0f;
     private int buttonColor = DEFAULT_BUTTON_COLOR;
+    /** RGB fill behind the outline; [DEFAULT_BUTTON_FILL_COLOR] (-1) means no fill. */
+    private int buttonFillColor = DEFAULT_BUTTON_FILL_COLOR;
     private int buttonActiveColor = DEFAULT_BUTTON_ACTIVE_COLOR;
     private boolean buttonActiveColorCustom = false;
     private float buttonOpacity = INHERIT_BUTTON_OPACITY;
@@ -805,6 +809,14 @@ public class ControlElement {
         this.buttonColor = buttonColor & 0x00ffffff;
     }
 
+    public int getButtonFillColor() {
+        return buttonFillColor;
+    }
+
+    public void setButtonFillColor(int buttonFillColor) {
+        this.buttonFillColor = buttonFillColor < 0 ? DEFAULT_BUTTON_FILL_COLOR : (buttonFillColor & 0x00ffffff);
+    }
+
     public int getButtonActiveColor() {
         return buttonActiveColor;
     }
@@ -913,6 +925,7 @@ public class ControlElement {
 
     public void copyButtonAppearanceFrom(ControlElement element) {
         buttonColor = element.buttonColor;
+        buttonFillColor = element.buttonFillColor;
         buttonActiveColor = element.buttonActiveColor;
         buttonActiveColorCustom = element.buttonActiveColorCustom;
         buttonOpacity = element.buttonOpacity;
@@ -1352,6 +1365,35 @@ public class ControlElement {
                 float cy = boundingBox.centerY();
 
                 if (!usesActionBar() || inputControlsView.isEditMode()) {
+                    if (buttonFillColor != DEFAULT_BUTTON_FILL_COLOR && !pressedFace) {
+                        int fillAlpha = (int)(getEffectiveButtonOpacity(inputControlsView.getOverlayOpacity()) * 180);
+                        int savedStyle = paint.getStyle() == Paint.Style.FILL_AND_STROKE ? 2
+                                : paint.getStyle() == Paint.Style.FILL ? 1 : 0;
+                        int savedColor = paint.getColor();
+                        paint.setStyle(Paint.Style.FILL);
+                        paint.setColor(ColorUtils.setAlphaComponent(0xff000000 | buttonFillColor, fillAlpha));
+                        switch (shape) {
+                            case CIRCLE:
+                                canvas.drawCircle(cx, cy, boundingBox.width() * 0.5f, paint);
+                                break;
+                            case RECT:
+                                canvas.drawRect(boundingBox, paint);
+                                break;
+                            case ROUND_RECT: {
+                                float radius = boundingBox.height() * 0.5f;
+                                canvas.drawRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, paint);
+                                break;
+                            }
+                            case SQUARE: {
+                                float radius = snappingSize * 0.75f * scale;
+                                canvas.drawRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, paint);
+                                break;
+                            }
+                        }
+                        paint.setColor(savedColor);
+                        paint.setStyle(savedStyle == 2 ? Paint.Style.FILL_AND_STROKE
+                                : savedStyle == 1 ? Paint.Style.FILL : Paint.Style.STROKE);
+                    }
                     switch (shape) {
                         case CIRCLE:
                             canvas.drawCircle(cx, cy, boundingBox.width() * 0.5f, paint);
@@ -1753,6 +1795,7 @@ public class ControlElement {
             }
 
             if (buttonColor != DEFAULT_BUTTON_COLOR) elementJSONObject.put("buttonColor", formatRgbColor(buttonColor));
+            if (buttonFillColor != DEFAULT_BUTTON_FILL_COLOR) elementJSONObject.put("buttonFillColor", formatRgbColor(buttonFillColor));
             if (buttonActiveColorCustom || buttonActiveColor != DEFAULT_BUTTON_ACTIVE_COLOR) elementJSONObject.put("buttonActiveColor", formatRgbColor(buttonActiveColor));
             if (buttonOpacity >= 0) elementJSONObject.put("buttonOpacity", (double)buttonOpacity);
             if (buttonStrokeScale != DEFAULT_BUTTON_STROKE_SCALE) elementJSONObject.put("buttonStrokeScale", (double)buttonStrokeScale);

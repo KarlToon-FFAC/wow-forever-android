@@ -79,9 +79,10 @@ local function onFocusChanged(focused, focus)
     end
 end
 
-local last, acc = nil, 0
+local last, acc, forceAcc = nil, 0, 0
 strip:SetScript("OnUpdate", function(_, elapsed)
     acc = acc + elapsed
+    forceAcc = forceAcc + elapsed
     if acc < 0.05 then return end
     acc = 0
     local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
@@ -92,7 +93,13 @@ strip:SetScript("OnUpdate", function(_, elapsed)
     elseif not focus then
         lastFocus = nil
     end
-    if on == last then return end
+    -- Re-paint periodically so SoftKeyboardAssist cannot miss a falling focus edge.
+    if on == last and forceAcc < 0.4 then return end
+    forceAcc = 0
+    if on == last then
+        if on then paint(true) else paint(false) end
+        return
+    end
     last = on
     onFocusChanged(on, focus)
 end)

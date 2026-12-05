@@ -192,7 +192,11 @@ internal object ActionBarWire {
         } else null
         val enemyStart = tail + 1 + IDENTITY_CELLS
         if (count > 0) decodeBars(grid, enemyStart + EnemyWire.CELLS, beat, order, readings)
-        return BarFrame(beat, readings, dismissKey, identity, EnemyThreat.resolve(grid, count, EnemyWire.decode(grid, enemyStart)),
+        val enemies = EnemyLabelWire.apply(
+            EnemyThreat.resolve(grid, count, EnemyWire.decode(grid, enemyStart)),
+            EnemyLabelWire.decode(grid, EnemyLabelWire.start(count)),
+        )
+        return BarFrame(beat, readings, dismissKey, identity, enemies,
             PartyWire.decode(grid, PartyWire.start(count)))
     }
 
