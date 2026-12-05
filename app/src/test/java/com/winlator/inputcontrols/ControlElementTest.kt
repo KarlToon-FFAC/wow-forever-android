@@ -143,14 +143,16 @@ class ControlElementTest {
     fun `button fill color round-trips in JSON and defaults to none`() {
         val view = mock<InputControlsView>()
         whenever(view.snappingSize).thenReturn(10)
+        whenever(view.maxWidth).thenReturn(1000)
+        whenever(view.maxHeight).thenReturn(1000)
         val element = ControlElement(view).apply {
             setX(40)
             setY(40)
             setButtonFillColor(0x112233)
         }
-        val json = element.toJSONObject()
+        val json = checkNotNull(element.toJSONObject())
         assertEquals("#112233", json.getString("buttonFillColor"))
-        val plain = ControlElement(view).apply { setX(40); setY(40) }.toJSONObject()
+        val plain = checkNotNull(ControlElement(view).apply { setX(40); setY(40) }.toJSONObject())
         assertFalse(plain.has("buttonFillColor"))
         assertEquals(ControlElement.DEFAULT_BUTTON_FILL_COLOR, ControlElement(view).buttonFillColor)
     }
