@@ -62,6 +62,9 @@ flowchart TD
 顺序有依赖：`recover` 可能把方案里的 `Config.wtf` 换进来，随后 `ensureGameConfig` 才能把分辨率/区域/语言写到正确的那份文件上；
 最后 `applyLaunchPolicy` 写入同步开关。`Config.wtf` 的 `gxApi`、`agentUID`、`portal`、分辨率、国服语言每次启动都被强制覆盖，不属于方案可自由改动的部分。
 
+启动加速（安全重叠，非重写）：`BundledComponentsWarmup` 在启动页就绪时后台预解压 Proton/DXVK/驱动；
+`prepareLaunch` 把该解压与 Config/插件准备并行，两边都结束后再创建/更新容器。Wine/客户端进程本身仍是串行瓶颈。
+
 ## 4. 插件与整套配置方案
 
 插件内部配置只存在于文件里，外部无法接管。因此「配置方案」直接整套替换
