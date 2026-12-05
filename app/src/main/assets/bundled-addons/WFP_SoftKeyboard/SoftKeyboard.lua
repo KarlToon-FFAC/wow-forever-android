@@ -1,11 +1,12 @@
--- Installed by the portrait APK. Paints a 4x2-cell strip at physical x=288 (just past the
--- navigation request strip at x=256) while an EditBox has keyboard focus. SoftKeyboardFocusWire
--- on the Android side shows or hides the soft keyboard on the rising/falling edge.
--- Preedit stays on the phone IME; only committed text reaches the game.
+-- Installed by the portrait APK. Paints a 7x2-cell strip at physical x=288 (just past the
+-- navigation request strip at x=256). SoftKeyboardFocusWire shows the Android IME on focus
+-- gain and on re-tap (seq bump) while still focused — so dismissing Gboard then tapping the
+-- same EditBox opens it again. Preedit stays on the phone IME.
 
-local CELL, CELLS, OFFSET_X = 4, 4, 72 * 4 -- 288; nav uses 64*4=256 with 8 cells
+local CELL, CELLS, OFFSET_X = 4, 7, 72 * 4 -- 288
 local SIG = { {1,0,1}, {0,1,1}, {1,1,0} } -- magenta, cyan, yellow
 local ON, OFF = {1,1,1}, {0,0,0}
+local PALETTE = { {1,0,0}, {0,1,0}, {0,0,1}, {1,1,0}, {0,1,1}, {1,0,1} }
 
 local strip = CreateFrame("Frame", "WFP_SoftKeyboardStrip", UIParent)
 strip:SetFrameStrata("TOOLTIP")
@@ -37,11 +38,45 @@ local function cell(i, rgb)
     t:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
 end
 
+local seq = 0
 local function paint(focused)
     layout()
     for i, rgb in ipairs(SIG) do cell(i, rgb) end
     cell(4, focused and ON or OFF)
+    local v = focused and ((seq - 1) % 35) or 0
+    local d1, d2 = math.floor(v / 6), v % 6
+    local check = (d1 + d2 + (focused and 1 or 0)) % 6
+    cell(5, PALETTE[d1 + 1])
+    cell(6, PALETTE[d2 + 1])
+    cell(7, PALETTE[check + 1])
     strip:Show()
+end
+
+local function bumpAndPaint()
+    seq = seq % 35 + 1
+    paint(true)
+end
+
+local hooked = {}
+local function hookEditBox(eb)
+    if not eb or hooked[eb] then return end
+    if not eb.HookScript then return end
+    hooked[eb] = true
+    eb:HookScript("OnMouseDown", function()
+        if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() == eb then
+            bumpAndPaint()
+        end
+    end)
+end
+
+local lastFocus = nil
+local function onFocusChanged(focused, focus)
+    if focused then
+        if focus then hookEditBox(focus) end
+        bumpAndPaint()
+    else
+        paint(false)
+    end
 end
 
 local last, acc = nil, 0
@@ -51,15 +86,23 @@ strip:SetScript("OnUpdate", function(_, elapsed)
     acc = 0
     local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
     local on = focus and true or false
+    if focus and focus ~= lastFocus then
+        hookEditBox(focus)
+        lastFocus = focus
+    elseif not focus then
+        lastFocus = nil
+    end
     if on == last then return end
     last = on
-    paint(on)
+    onFocusChanged(on, focus)
 end)
 
 strip:RegisterEvent("PLAYER_LOGIN")
 strip:RegisterEvent("PLAYER_ENTERING_WORLD")
 strip:SetScript("OnEvent", function()
     last = nil
+    lastFocus = nil
+    seq = 0
     paint(false)
 end)
 paint(false)

@@ -5,14 +5,18 @@ import java.nio.IntBuffer
 /**
  * Tiny color strip [WFP_SoftKeyboard] paints when an EditBox has keyboard focus.
  * Sits just to the right of the navigation request strip ([NavRequestWire.OFFSET_X] + 8 cells).
+ *
+ * Cells 0–2 signature, 3 focused, 4–5 seq digits, 6 checksum. [seq] bumps when the player
+ * taps an already-focused EditBox so the launcher can re-show the Android IME after dismiss.
  */
 internal object SoftKeyboardFocusWire {
     const val CELL = 4
-    const val CELLS = 4
+    const val CELLS = 7
     /** Physical x of cell 0: nav strip ends at OFFSET_X + 8*CELL = 288. */
     const val OFFSET_X = NavRequestWire.OFFSET_X + NavRequestWire.CELLS * NavRequestWire.CELL
+    const val SEQ_MOD = 35
 
-    data class State(val focused: Boolean)
+    data class State(val focused: Boolean, val seq: Int)
 
     fun decode(
         pixels: IntBuffer,
@@ -58,7 +62,14 @@ internal object SoftKeyboardFocusWire {
         if (signature(color(pixels, width, height, stride, ox + CELL + 1, oy, swapped)) != 3) return null
         if (signature(color(pixels, width, height, stride, ox + 2 * CELL + 1, oy, swapped)) != 6) return null
         val focused = signature(color(pixels, width, height, stride, ox + 3 * CELL + 1, oy, swapped)) == 7
-        return State(focused)
+        val d1 = paletteIndex(signature(color(pixels, width, height, stride, ox + 4 * CELL + 1, oy, swapped))) ?: return null
+        val d2 = paletteIndex(signature(color(pixels, width, height, stride, ox + 5 * CELL + 1, oy, swapped))) ?: return null
+        val check = paletteIndex(signature(color(pixels, width, height, stride, ox + 6 * CELL + 1, oy, swapped))) ?: return null
+        val focusBit = if (focused) 1 else 0
+        if (check != (d1 + d2 + focusBit) % 6) return null
+        val seq = if (!focused) 0 else d1 * 6 + d2 + 1
+        if (focused && seq !in 1..SEQ_MOD) return null
+        return State(focused, seq)
     }
 
     internal fun paintCell(pixels: IntArray, stride: Int, ox: Int, oy: Int, cell: Int, rgb: Int) {
@@ -67,6 +78,16 @@ internal object SoftKeyboardFocusWire {
             pixels[y * stride + x] = rgb or 0xFF000000.toInt()
         }
     }
+
+    /** Palette matching Navigation.lua / SoftKeyboard.lua (R,G,B as 0x00RRGGBB). */
+    internal val PALETTE = intArrayOf(
+        0x00FF0000, // red
+        0x0000FF00, // green
+        0x000000FF, // blue
+        0x00FFFF00, // yellow
+        0x0000FFFF, // cyan
+        0x00FF00FF, // magenta
+    )
 
     private fun color(
         pixels: IntBuffer,
@@ -87,4 +108,14 @@ internal object SoftKeyboardFocusWire {
         (if (c shr 16 and 255 > 127) 4 else 0) +
             (if (c shr 8 and 255 > 127) 2 else 0) +
             (if (c and 255 > 127) 1 else 0)
+
+    private fun paletteIndex(signature: Int): Int? = when (signature) {
+        4 -> 0
+        2 -> 1
+        1 -> 2
+        6 -> 3
+        3 -> 4
+        5 -> 5
+        else -> null
+    }
 }
