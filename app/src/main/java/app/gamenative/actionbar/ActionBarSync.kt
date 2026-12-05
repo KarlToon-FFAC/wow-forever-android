@@ -157,6 +157,7 @@ object ActionBarSync {
             val ints = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).also { it.clear() }.asIntBuffer()
             val grid = WireGrid.locate(ints, w, h, stride)
             NavigationAutoRun.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped)
+            SoftKeyboardAssist.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped)
         }
     }
 

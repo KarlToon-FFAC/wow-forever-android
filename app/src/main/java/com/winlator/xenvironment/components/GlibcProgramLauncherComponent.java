@@ -339,4 +339,49 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         return ProcessHelper.execWithOutput(finalCommand, envVars.toStringArray(),
                 workingDir != null ? workingDir : imageFs.getRootDir(), includeStderr);
     }
+
+    @Override
+    public boolean execShellCommandDetached(String command) {
+        // Same env as execShellCommand, but do not wait for exit (wow-ime --watch).
+        Context context = environment.getContext();
+        ImageFs imageFs = ImageFs.find(context);
+        File rootDir = imageFs.getRootDir();
+        PrefManager.init(context);
+        EnvVars envVars = new EnvVars();
+        envVars.put("HOME", imageFs.home_path);
+        envVars.put("USER", ImageFs.USER);
+        envVars.put("TMPDIR", imageFs.getRootDir().getPath() + "/tmp");
+        envVars.put("DISPLAY", ":0");
+        String winePath = wineProfile == null ? imageFs.getWinePath() + "/bin"
+                : ContentsManager.getSourceFile(context, wineProfile, wineProfile.wineBinPath).getAbsolutePath();
+        envVars.put("PATH", winePath + ":" +
+                imageFs.getRootDir().getPath() + "/usr/bin:" +
+                imageFs.getRootDir().getPath() + "/usr/local/bin");
+        if (BuildConfig.MODERN_ANDROID) envVars.put("REDIRECT_EXEC__PROC_SELF_EXE", winePath + "/wine");
+        envVars.put("LD_LIBRARY_PATH", imageFs.getRootDir().getPath() + "/usr/lib"
+                + (BuildConfig.MODERN_ANDROID ? ":" + imageFs.getWinePath() + "/lib" : ""));
+        envVars.put("BOX64_LD_LIBRARY_PATH", imageFs.getRootDir().getPath() + "/usr/lib/x86_64-linux-gnu");
+        envVars.put("ANDROID_SYSVSHM_SERVER", imageFs.getRootDir().getPath() + UnixSocketConfig.SYSVSHM_SERVER_PATH);
+        envVars.put("FONTCONFIG_PATH", imageFs.getRootDir().getPath() + "/usr/etc/fonts");
+        File glibc64Dir = imageFs.getGlibc64Dir();
+        File sysvshm64 = new File(glibc64Dir, "libandroid-sysvshm.so");
+        File libredirect64 = new File(glibc64Dir, "libredirect.so");
+        if (sysvshm64.exists() || libredirect64.exists()) {
+            StringBuilder ldPreload = new StringBuilder();
+            if (libredirect64.exists()) ldPreload.append(libredirect64.getPath());
+            if (sysvshm64.exists()) {
+                if (ldPreload.length() > 0) ldPreload.append(" ");
+                ldPreload.append(sysvshm64.getPath());
+            }
+            envVars.put("LD_PRELOAD", ldPreload.toString());
+        }
+        envVars.put("WINEESYNC_WINLATOR", "1");
+        if (this.envVars != null) envVars.putAll(this.envVars);
+        String box64Path = rootDir.getPath() + "/usr/local/bin/box64";
+        String finalCommand = box64Path + " " + command;
+        Log.d("GlibcProgramLauncherComponent", "Detached shell command is " + finalCommand);
+        int pid = ProcessHelper.exec(finalCommand, envVars.toStringArray(),
+                workingDir != null ? workingDir : imageFs.getRootDir(), null);
+        return pid > 0;
+    }
 }

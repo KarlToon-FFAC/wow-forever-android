@@ -626,4 +626,49 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         Log.d("BionicProgramLauncherComponent", "Wine restarted successfully");
 
     }
+
+    @Override
+    public boolean execShellCommandDetached(String command) {
+        Context context = environment.getContext();
+        ImageFs imageFs = ImageFs.find(context);
+        File rootDir = imageFs.getRootDir();
+        EnvVars envVars = new EnvVars();
+        addBox64EnvVars(envVars, false);
+        envVars.put("HOME", imageFs.home_path);
+        envVars.put("USER", ImageFs.USER);
+        envVars.put("TMPDIR", imageFs.getRootDir().getPath() + "/tmp");
+        envVars.put("DISPLAY", ":0");
+        String winePath = imageFs.getWinePath() + "/bin";
+        envVars.put("PATH", winePath + ":" + rootDir.getPath() + "/usr/bin");
+        if (BuildConfig.MODERN_ANDROID) envVars.put("REDIRECT_EXEC__PROC_SELF_EXE", winePath + "/wine");
+        String ldLibraryPath = rootDir.getPath() + "/usr/lib" + ":" + "/system/lib64";
+        if (BuildConfig.MODERN_ANDROID) ldLibraryPath += ":" + imageFs.getWinePath() + "/lib";
+        envVars.put("LD_LIBRARY_PATH", ldLibraryPath);
+        envVars.put("ANDROID_SYSVSHM_SERVER", rootDir.getPath() + UnixSocketConfig.SYSVSHM_SERVER_PATH);
+        envVars.put("WINE_NO_DUPLICATE_EXPLORER", "1");
+        envVars.put("PREFIX", rootDir.getPath() + "/usr");
+        envVars.put("WINE_DISABLE_FULLSCREEN_HACK", "1");
+        envVars.put("SteamGameId", "0");
+        String ld_preload = "";
+        String sysvPath = imageFs.getLibDir() + "/libandroid-sysvshm.so";
+        String replacePath = resolveLibredirectPreload(imageFs);
+        if (new File(sysvPath).exists()) ld_preload += sysvPath;
+        if (replacePath != null) ld_preload += ":" + replacePath;
+        envVars.put("LD_PRELOAD", ld_preload);
+        String emulator = container.getEmulator();
+        if (this.envVars != null) envVars.putAll(this.envVars);
+        try {
+            ContainerOverlay.applyBionicLaunchEnv(context, container, envVars);
+        } catch (IllegalStateException e) {
+            Log.e("BionicProgramLauncherComponent", e.getMessage());
+            return false;
+        }
+        String finalCommand = getFinalCommand(winePath, emulator, envVars, imageFs.getBinDir(), command);
+        File box64File = new File(rootDir, "/usr/bin/box64");
+        if (box64File.exists()) FileUtils.chmod(box64File, 0755);
+        Log.d("BionicProgramLauncherComponent", "Detached shell command is " + finalCommand);
+        int pid = ProcessHelper.exec(finalCommand, envVars.toStringArray(),
+                workingDir != null ? workingDir : imageFs.getRootDir(), null);
+        return pid > 0;
+    }
 }

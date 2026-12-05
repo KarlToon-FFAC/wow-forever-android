@@ -96,6 +96,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.gamenative.actionbar.SoftKeyboardAssist
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.data.GyroSettings
@@ -1553,6 +1554,7 @@ fun XServerScreen(
             imeInputReceiver?.hideKeyboard()
             if (PluviaApp.imeInputReceiver === imeInputReceiver) PluviaApp.imeInputReceiver = null
             imeInputReceiver = null
+            SoftKeyboardAssist.listener = null
             if (!PluviaApp.keepAlive) {
                 PluviaApp.clearActiveSuspendState()
             } else if (!manualResumeMode) {
@@ -2058,16 +2060,31 @@ fun XServerScreen(
                     context.createDisplayContext(display)
                 } ?: context
 
+                val gameTextInput = if (container.id == CONTAINER_ID) {
+                    app.gamenative.externaldisplay.GameTextInput(context, container) {
+                        val env = PluviaApp.xEnvironment
+                        env?.getComponent(BionicProgramLauncherComponent::class.java)
+                            ?: env?.getComponent(GlibcProgramLauncherComponent::class.java)
+                    }
+                } else null
+                if (container.id == CONTAINER_ID) {
+                    SoftKeyboardAssist.listener = SoftKeyboardAssist.Listener { focused ->
+                        val anchor = PluviaApp.touchpadView ?: frameLayout
+                        anchor.post {
+                            val ime = PluviaApp.imeInputReceiver
+                            if (focused) {
+                                ime?.showKeyboard()
+                                scope.launch(Dispatchers.IO) { gameTextInput?.prepare() }
+                            } else {
+                                ime?.hideKeyboard()
+                            }
+                        }
+                    }
+                }
                 val imeReceiver = app.gamenative.externaldisplay.IMEInputReceiver(
                     context = context,
                     displayContext = imeDisplayContext,
-                    unicodeInput = if (container.id == CONTAINER_ID) {
-                        app.gamenative.externaldisplay.GameTextInput(context, container) {
-                            val env = PluviaApp.xEnvironment
-                            env?.getComponent(BionicProgramLauncherComponent::class.java)
-                                ?: env?.getComponent(GlibcProgramLauncherComponent::class.java)
-                        }::insert
-                    } else null,
+                    unicodeInput = gameTextInput?.let { it::insert },
                     inputScope = scope,
                     xServer = getxServer(),
                 ).apply {

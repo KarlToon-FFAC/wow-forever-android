@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: 竖屏软键盘
+## Notes: 点击聊天/邮件/宏等输入框时自动弹出手机键盘；失去焦点时收起。
+## Version: 1.0.0
+SoftKeyboard.lua

@@ -1,0 +1,90 @@
+package app.gamenative.actionbar
+
+import java.nio.IntBuffer
+
+/**
+ * Tiny color strip [WFP_SoftKeyboard] paints when an EditBox has keyboard focus.
+ * Sits just to the right of the navigation request strip ([NavRequestWire.OFFSET_X] + 8 cells).
+ */
+internal object SoftKeyboardFocusWire {
+    const val CELL = 4
+    const val CELLS = 4
+    /** Physical x of cell 0: nav strip ends at OFFSET_X + 8*CELL = 288. */
+    const val OFFSET_X = NavRequestWire.OFFSET_X + NavRequestWire.CELLS * NavRequestWire.CELL
+
+    data class State(val focused: Boolean)
+
+    fun decode(
+        pixels: IntBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        hintOx: Int? = null,
+        hintOy: Int? = null,
+        swappedHint: Boolean? = null,
+    ): State? {
+        if (width < OFFSET_X + CELLS * CELL || height < 2 || stride < width) return null
+        if (hintOx != null && hintOy != null) {
+            val swaps = if (swappedHint != null) listOf(swappedHint) else listOf(false, true)
+            for (swapped in swaps) {
+                for (dy in -2..3) for (dx in -3..3) {
+                    read(pixels, width, height, stride, hintOx + OFFSET_X + dx, hintOy + dy, swapped)
+                        ?.let { return it }
+                }
+            }
+        }
+        for (swapped in listOf(false, true)) {
+            for (y in 0..5) {
+                for (x in (OFFSET_X - 8)..(OFFSET_X + 8)) {
+                    read(pixels, width, height, stride, x, y, swapped)?.let { return it }
+                }
+            }
+        }
+        return null
+    }
+
+    internal fun read(
+        pixels: IntBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        ox: Int,
+        oy: Int,
+        swapped: Boolean,
+    ): State? {
+        if (ox < 0 || oy < 0 || ox + CELLS * CELL > width || oy + 2 > height) return null
+        // Signature: magenta, cyan, yellow
+        if (signature(color(pixels, width, height, stride, ox + 1, oy, swapped)) != 5) return null
+        if (signature(color(pixels, width, height, stride, ox + CELL + 1, oy, swapped)) != 3) return null
+        if (signature(color(pixels, width, height, stride, ox + 2 * CELL + 1, oy, swapped)) != 6) return null
+        val focused = signature(color(pixels, width, height, stride, ox + 3 * CELL + 1, oy, swapped)) == 7
+        return State(focused)
+    }
+
+    internal fun paintCell(pixels: IntArray, stride: Int, ox: Int, oy: Int, cell: Int, rgb: Int) {
+        val x0 = ox + cell * CELL
+        for (y in oy until oy + 2) for (x in x0 until x0 + CELL) {
+            pixels[y * stride + x] = rgb or 0xFF000000.toInt()
+        }
+    }
+
+    private fun color(
+        pixels: IntBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        x: Int,
+        y: Int,
+        swapped: Boolean,
+    ): Int {
+        val offset = y.toLong() * stride + x
+        if (x !in 0 until width || y !in 0 until height || offset >= pixels.limit()) return 0
+        val c = pixels.get(offset.toInt())
+        return if (swapped) ((c and 255) shl 16) or (c and 0xff00) or (c ushr 16 and 255) else c
+    }
+
+    private fun signature(c: Int): Int =
+        (if (c shr 16 and 255 > 127) 4 else 0) +
+            (if (c shr 8 and 255 > 127) 2 else 0) +
+            (if (c and 255 > 127) 1 else 0)
+}
