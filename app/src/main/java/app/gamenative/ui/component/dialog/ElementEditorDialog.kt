@@ -973,7 +973,8 @@ fun ElementEditorDialog(
                         color = currentButtonColor,
                         activeColor = currentButtonActiveColor,
                         opacity = currentButtonOpacity,
-                        strokeScale = currentButtonStrokeScale
+                        strokeScale = currentButtonStrokeScale,
+                        fillColor = currentButtonFillColor,
                     )
 
                     if (types[currentTypeIndex] == ControlElement.Type.BUTTON) {

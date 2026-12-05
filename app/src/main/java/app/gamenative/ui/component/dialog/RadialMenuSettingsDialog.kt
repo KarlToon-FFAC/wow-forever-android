@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -178,7 +180,7 @@ internal const val NEARBY_ENEMIES_TITLE = "绑定到周围非友方（敌对 + �
 internal const val NEARBY_PARTY_TITLE = "绑定到当前队伍（自己 + 队友）"
 internal const val RAID_MARKERS_TITLE = "团队标记（星星 / 月亮等）"
 internal const val RAID_MARKERS_HINT =
-    "打开后九格固定为清除 + 八个游戏内置团队标记，点选后对当前目标调用 SetRaidTarget；与周围敌人 / 队伍互斥"
+    "打开后九格固定为清除 + 八个游戏内置团队标记，点选后对当前目标打标记（安全宏 /tm）；与周围敌人 / 队伍互斥"
 internal const val NEARBY_PARTY_HINT =
     "打开时按当前队伍里实际存在的成员数自动生成 1–5 格（单人 1 格），显示队友姓名；整格按职业着色，并按当前血量百分比填充，无需逐格绑定队友"
 internal const val NEARBY_ENEMIES_HINT =
@@ -831,6 +833,11 @@ private fun MenuOrderButtons(index: Int, count: Int, onMove: (Int) -> Unit) {
     }
 }
 
+internal const val SLOT_BIND_ACTION = "绑定游戏动作条"
+internal const val SLOT_BIND_ENEMY = "绑定敌方姓名板"
+internal const val SLOT_BIND_PARTY = "绑定队友"
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SlotSetting(
     index: Int,
@@ -856,37 +863,64 @@ private fun SlotSetting(
         binding.isEmpty -> stringResource(R.string.not_set)
         else -> binding.toString()
     }
-    SettingsMenuLink(
-        colors = if (index % 2 == 0) settingsTileColorsAlt() else settingsTileColors(),
-        title = { Text(stringResource(R.string.radial_menu_slot_title, index + 1)) },
-        subtitle = { Text(stringResource(R.string.radial_menu_slot_binding_summary, bindingText)) },
-        action = {
-            NoExtractOutlinedTextField(
-                value = label,
-                onValueChange = onLabelChange,
-                modifier = Modifier.width(128.dp),
-                placeholder = { Text(stringResource(R.string.radial_menu_slot_label_hint)) },
-                textStyle = MaterialTheme.typography.bodySmall,
-                singleLine = true,
-            )
-        },
-        onClick = onEditBinding,
-    )
+    val tileColors = if (index % 2 == 0) settingsTileColorsAlt() else settingsTileColors()
     val context = LocalContext.current
     val image = remember(context, iconKey) {
         if (iconKey.isEmpty()) null else WowButtonIcons.bitmap(context, iconKey)?.asImageBitmap()
     }
-    Row(modifier = Modifier.padding(start = 16.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onEditAction) { Text("绑定游戏动作条") }
-        TextButton(onClick = onEditEnemy) { Text("绑定敌方姓名版") }
-        TextButton(onClick = onEditParty) { Text("绑定队友") }
-        if (actionSlot == 0 && enemyIndex == 0 && partyIndex == 0) TextButton(onClick = onEditIcon) {
-            if (image != null) {
-                Image(image, null, Modifier.size(30.dp))
-                Spacer(Modifier.width(8.dp))
+    // One Column per slot so the binding row is never covered by the next SettingsMenuLink tile,
+    // and reorder arrows stay on-screen (not trapped past a horizontalScroll edge).
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        SettingsMenuLink(
+            colors = tileColors,
+            title = { Text(stringResource(R.string.radial_menu_slot_title, index + 1)) },
+            subtitle = { Text(stringResource(R.string.radial_menu_slot_binding_summary, bindingText)) },
+            action = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NoExtractOutlinedTextField(
+                        value = label,
+                        onValueChange = onLabelChange,
+                        modifier = Modifier.width(96.dp),
+                        placeholder = { Text(stringResource(R.string.radial_menu_slot_label_hint)) },
+                        textStyle = MaterialTheme.typography.bodySmall,
+                        singleLine = true,
+                    )
+                    MenuOrderButtons(index, count, onMove)
+                }
+            },
+            onClick = onEditBinding,
+        )
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            TextButton(
+                onClick = onEditAction,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) { Text(SLOT_BIND_ACTION, style = MaterialTheme.typography.bodyMedium) }
+            TextButton(
+                onClick = onEditEnemy,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) { Text(SLOT_BIND_ENEMY, style = MaterialTheme.typography.bodyMedium) }
+            TextButton(
+                onClick = onEditParty,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) { Text(SLOT_BIND_PARTY, style = MaterialTheme.typography.bodyMedium) }
+            if (actionSlot == 0 && enemyIndex == 0 && partyIndex == 0) {
+                TextButton(
+                    onClick = onEditIcon,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    if (image != null) {
+                        Image(image, null, Modifier.size(30.dp))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(stringResource(R.string.wow_button_icon), style = MaterialTheme.typography.bodyMedium)
+                }
             }
-            Text(stringResource(R.string.wow_button_icon))
         }
-        MenuOrderButtons(index, count, onMove)
     }
 }
