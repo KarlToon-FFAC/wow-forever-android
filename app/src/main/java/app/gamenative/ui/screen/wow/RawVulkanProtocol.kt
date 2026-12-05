@@ -7,6 +7,7 @@ internal data class RawVulkanReport(
     val issue: String? = null,
 ) {
     val physicalApi: Int? get() = fields["physical_api"]?.toIntOrNull()?.takeIf { it >= (1 shl 22) }
+    fun sampleStatus(format: String): String = fields["sample_$format"] ?: "UNKNOWN"
     fun evidence(): CapabilityEvidence = CapabilityEvidence(
         rawPhysicalApi = physicalApi,
         rawDevice = status,
@@ -14,6 +15,7 @@ internal data class RawVulkanReport(
     fun display(): String = buildString {
         appendLine("真实系统 Vulkan 探针（非 Guest / 非 DXVK）: $status")
         appendLine("物理 API: ${WowGraphicsBackends.versionLabel(physicalApi)}")
+        appendLine("实际采样: RGBA8=${sampleStatus("rgba8")}, BC1=${sampleStatus("bc1")}, BC2=${sampleStatus("bc2")}, BC3=${sampleStatus("bc3")}")
         issue?.let { appendLine(it) }
         fields.forEach { (k, v) -> appendLine("$k=$v") }
     }

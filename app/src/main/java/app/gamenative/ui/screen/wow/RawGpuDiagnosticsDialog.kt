@@ -35,7 +35,7 @@ internal fun RawGpuDiagnosticsDialog(identity: GpuIdentity, onDismiss: () -> Uni
                         finally { running=false }
                     }
                 }) { Text(if(running) "探测中…" else "测试真实系统 Vulkan") }
-                Text("PASS 仅说明原生设备创建及 GPU buffer 回读通过，不代表可以运行魔兽。")
+                Text("原生测试覆盖 GPU buffer 回读及 RGBA8、BC1/2/3 采样。SKIP 表示缺少对应能力；不代表 DXVK 或游戏兼容。")
             }
         },
         confirmButton = { TextButton(enabled = !running, onClick = onDismiss) { Text("关闭") } },

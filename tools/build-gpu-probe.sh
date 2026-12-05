@@ -12,6 +12,10 @@ cc="$ndk/toolchains/llvm/prebuilt/$host/bin/clang"
 if [[ "$host" == windows-* ]]; then cc="$cc.exe"; fi
 out="$root/app/src/main/jniLibs/arm64-v8a/libwfp_vulkan_probe.so"
 mkdir -p "$(dirname "$out")"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+glslang="${GLSLANG_VALIDATOR:-glslangValidator}"
+"$glslang" -V --target-env vulkan1.0 --vn wfp_texture_shader -o "$tmp/texture_shader_spv.h" "$root/app/src/main/cpp/wow_gpu/texture.comp"
 "$cc" --target=aarch64-linux-android29 -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie \
-  -Wl,-z,max-page-size=16384 "$root/app/src/main/cpp/wow_gpu/raw_vulkan_probe.c" -lvulkan -o "$out"
+  -I"$tmp" -Wl,-z,max-page-size=16384 "$root/app/src/main/cpp/wow_gpu/raw_vulkan_probe.c" -lvulkan -o "$out"
 sha256sum "$out"

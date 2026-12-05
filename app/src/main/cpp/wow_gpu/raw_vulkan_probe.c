@@ -33,9 +33,15 @@ static const char *dtype(VkPhysicalDeviceType t) {
         default: return "other";
     }
 }
+#include "texture_probe.h"
+
 int main(void) {
     setvbuf(stdout,NULL,_IONBF,0);
+    #ifdef WFP_HOST_TEST
+    puts("schema=1\nscope=host-software-test");
+#else
     puts("schema=1\nscope=android-system");
+#endif
     uint32_t loader=VK_API_VERSION_1_0;
     PFN_vkEnumerateInstanceVersion enumerate_version =
         (PFN_vkEnumerateInstanceVersion)vkGetInstanceProcAddr(VK_NULL_HANDLE,"vkEnumerateInstanceVersion");
@@ -75,8 +81,10 @@ int main(void) {
     OUT_U("max_bound_descriptor_sets",props.limits.maxBoundDescriptorSets);
     OUT_U("max_per_stage_sampled_images",props.limits.maxPerStageDescriptorSampledImages);
     OUT_U("max_draw_indirect_count",props.limits.maxDrawIndirectCount);
+#ifndef WFP_HOST_TEST
     if(props.deviceType==VK_PHYSICAL_DEVICE_TYPE_CPU)
         return fail("software_device",VK_ERROR_FEATURE_NOT_PRESENT);
+#endif
     VkPhysicalDeviceFeatures f; vkGetPhysicalDeviceFeatures(physical,&f);
     OUT_U("feature_robustBufferAccess",f.robustBufferAccess);
     OUT_U("feature_textureCompressionBC",f.textureCompressionBC);
@@ -134,14 +142,18 @@ int main(void) {
     if(qn==0 || qn>MAX_QUEUES) return fail("queue_count",VK_ERROR_INITIALIZATION_FAILED);
     VkQueueFamilyProperties qs[MAX_QUEUES]; vkGetPhysicalDeviceQueueFamilyProperties(physical,&qn,qs);
     OUT_U("queue_count",qn);
-    uint32_t graphics=UINT32_MAX;
+    uint32_t graphics=UINT32_MAX, graphics_compute=UINT32_MAX;
     for(uint32_t i=0;i<qn;++i) {
         printf("queue_%u_flags=0x%x\n",i,(unsigned)qs[i].queueFlags);
         printf("queue_%u_count=%u\n",i,qs[i].queueCount);
         if(graphics==UINT32_MAX && qs[i].queueCount && (qs[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)) graphics=i;
+        if(graphics_compute==UINT32_MAX && qs[i].queueCount &&
+            (qs[i].queueFlags&(VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT))==(VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT)) graphics_compute=i;
     }
     if(graphics==UINT32_MAX) return fail("no_graphics_queue",VK_ERROR_FEATURE_NOT_PRESENT);
+    if(graphics_compute!=UINT32_MAX) graphics=graphics_compute;
     OUT_U("graphics_queue",graphics);
+    OUT_U("graphics_queue_compute",(qs[graphics].queueFlags&VK_QUEUE_COMPUTE_BIT)!=0);
     VkPhysicalDeviceMemoryProperties mp;vkGetPhysicalDeviceMemoryProperties(physical,&mp);
     OUT_U("memory_heap_count",mp.memoryHeapCount);
     for(uint32_t i=0;i<mp.memoryHeapCount;++i)
@@ -149,7 +161,8 @@ int main(void) {
     float priority=1.0f;
     VkDeviceQueueCreateInfo qi={.sType=VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
         .queueFamilyIndex=graphics,.queueCount=1,.pQueuePriorities=&priority};
-    VkDeviceCreateInfo di={.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,.queueCreateInfoCount=1,.pQueueCreateInfos=&qi};
+    VkPhysicalDeviceFeatures enabled={.textureCompressionBC=f.textureCompressionBC};
+    VkDeviceCreateInfo di={.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,.queueCreateInfoCount=1,.pQueueCreateInfos=&qi,.pEnabledFeatures=&enabled};
     VkDevice dev=VK_NULL_HANDLE;CHECK("create_device",vkCreateDevice(physical,&di,NULL,&dev));
     VkQueue queue=VK_NULL_HANDLE;vkGetDeviceQueue(dev,graphics,0,&queue);
     if(!queue) return fail("null_graphics_queue",VK_ERROR_INITIALIZATION_FAILED);
@@ -194,7 +207,15 @@ int main(void) {
     for(unsigned i=0;i<1024;++i) if(words[i]!=0x5a17c0deu)
         return fail("readback_mismatch",VK_ERROR_UNKNOWN);
     vkUnmapMemory(dev,mem);vkDestroyFence(dev,fence,NULL);vkDestroyCommandPool(dev,pool,NULL);
-    vkDestroyBuffer(dev,buffer,NULL);vkFreeMemory(dev,mem,NULL);vkDestroyDevice(dev,NULL);vkDestroyInstance(instance,NULL);
-    puts("transfer_readback=PASS\nstatus=PASS");
+    vkDestroyBuffer(dev,buffer,NULL);vkFreeMemory(dev,mem,NULL);
+    puts("transfer_readback=PASS");
+    if(qs[graphics].queueFlags&VK_QUEUE_COMPUTE_BIT) {
+        if(texture_suite(physical,dev,queue,graphics,&mp,enabled.textureCompressionBC))
+            return fail("texture_suite",VK_ERROR_UNKNOWN);
+    } else {
+        puts("sample_rgba8=SKIP_QUEUE\nsample_bc1=SKIP_QUEUE\nsample_bc2=SKIP_QUEUE\nsample_bc3=SKIP_QUEUE");
+    }
+    vkDestroyDevice(dev,NULL);vkDestroyInstance(instance,NULL);
+    puts("status=PASS");
     return 0;
 }
