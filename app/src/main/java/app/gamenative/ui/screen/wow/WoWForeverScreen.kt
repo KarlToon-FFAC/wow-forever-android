@@ -99,7 +99,15 @@ fun WoWForeverScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val gpu = remember { GpuProfile.detect(context) }
+    val gpuState by produceState<GpuProfile?>(null, context) {
+        value = withContext(Dispatchers.IO) { GpuProfile.detect(context.applicationContext) }
+    }
+    val gpu = gpuState ?: run {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("正在识别 GPU…")
+        }
+        return
+    }
 
     var gamePath by remember { mutableStateOf(GamePath.load(context)) }
     var files by remember { mutableStateOf(GamePath.Status()) }
@@ -860,6 +868,13 @@ fun WoWForeverScreen(
             title = { Text("GPU 后端诊断") },
             text = { Text(WowGraphicsBackends.describe(gpu.identity, gpu.decision)) },
             confirmButton = { TextButton(onClick = { showGpuDiagnostics = false }) { Text("关闭") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText(
+                            "WFP GPU diagnostics", WowGraphicsBackends.describe(gpu.identity, gpu.decision)))
+                }) { Text("复制报告") }
+            },
         )
     }
     val activeDriver = driverChoice
