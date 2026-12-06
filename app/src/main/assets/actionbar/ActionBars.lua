@@ -334,6 +334,7 @@ local function driveBar(i, getDuration, arg, start, duration, rate, readable, le
     return 0
 end
 -- Bit 2 marks charges that are still available, bit 3 marks readable numbers.
+-- Bits 4..11 carry GetActionCount (item stack / usable qty), 0 when not an item.
 local function refreshBar(i, getDuration, arg, start, duration, rate, readable, left, total, suppressed)
     local mode = barModes[i] and barModes[i] % 4
     if barsDirty or mode == nil or mode == 2 then
@@ -407,6 +408,14 @@ local function sample(id,now,i)
         total=lastDuration[slot]; left=math.max(0,lastEnd[slot]-now)
     end
     if suppressed then left=0 end
+    -- Item stack / usable quantity (GetActionCount). Packed above the low barMode nibble so
+    -- the Android overlay can draw WoW-style corner counts without a protocol bump.
+    local itemCount = 0
+    if GetActionCount then
+        local c = GetActionCount(slot)
+        if public(c) and type(c)=="number" and c > 0 then itemCount = math.min(255, math.floor(c)) end
+    end
+    barModes[i] = (barModes[i] or 0) % 16 + itemCount * 16
     local timeCode,fraction = encodeCooldown(left,total)
     return tex%16777216,timeCode,fraction,slot
 end

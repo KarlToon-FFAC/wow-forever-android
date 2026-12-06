@@ -16,11 +16,12 @@ object ActionBarSlot {
 
 /**
  * [bar] is the measured pixel progress-bar fill (remaining fraction) or -1 when absent.
- * [barMode] carries the Lua mode word: bits 0-1 source (1 timer, 2 readable, 3 swipe dial),
+ * [barMode] carries the Lua mode nibble: bits 0-1 source (1 timer, 2 readable, 3 swipe dial),
  * bit 2 charges still available, bit 3 numeric fields are readable and authoritative.
+ * [count] is GetActionCount (item stack / usable quantity); 0 means do not draw a corner number.
  */
 internal data class SlotReading(val key: Int, val icon: Int, val seconds: Float, val remaining: Float, val flags: Int = 0,
-                                val previewKey: Int = 0, val bar: Float = -1f, val barMode: Int = 0) {
+                                val previewKey: Int = 0, val bar: Float = -1f, val barMode: Int = 0, val count: Int = 0) {
     val usesBar: Boolean get() = bar >= 0f && barMode and 3 != 0 && barMode and 8 == 0
 }
 internal data class WowCharacter(val name: String, val realm: String, val playerId: String = "")
@@ -215,14 +216,17 @@ internal object ActionBarWire {
         val dialRow = stripRow + (count + 3) / 4
         for (i in 0 until count) {
             val mode = grid.word(start + 3 + i)
-            if (mode > 15) return
-            val fill = when (mode and 3) {
+            // Low nibble = bar source flags; high bits = item GetActionCount (0..255).
+            if (mode > 4095) return
+            val barMode = mode and 15
+            val itemCount = mode ushr 4
+            val fill = when (barMode and 3) {
                 1, 2 -> grid.stripFill(stripRow + i / 4, i % 4 * 16)
                 3 -> grid.dialArea(dialRow + i / 16 * 8, i % 16 * 4).let { if (it < 0f) it else swipeRemaining(it) }
                 else -> -1f
             }
             val id = order[i]
-            readings[id] = readings[id]?.copy(bar = fill, barMode = mode)
+            readings[id] = readings[id]?.copy(bar = fill, barMode = barMode, count = itemCount)
         }
     }
 
