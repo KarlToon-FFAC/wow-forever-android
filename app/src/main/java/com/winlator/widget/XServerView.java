@@ -24,6 +24,8 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
     private final ExecutorService eventExecutor = Executors.newSingleThreadExecutor();
     private int frameRateLimit = 0;
     private boolean surfaceWasDestroyed;
+    /** Set when Android tore down our Surface while backgrounded; cleared after a resume refresh. */
+    private boolean needsSurfaceRefreshAfterResume;
 
     public boolean hasRecreatedSurface() {
         return surfaceWasDestroyed;
@@ -82,6 +84,7 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
     @Override
     public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
         surfaceWasDestroyed = true;
+        needsSurfaceRefreshAfterResume = true;
         if (renderer instanceof VulkanRenderer vkRenderer) {
             vkRenderer.onSurfaceDestroyed();
         }
@@ -95,7 +98,19 @@ public class XServerView extends SurfaceView implements SurfaceHolder.Callback, 
     }
 
     public void onPause() {}
-    public void onResume() {}
+
+    /**
+     * WoW Forever uses suspendPolicy=never, so Wine keeps running while backgrounded. Android may
+     * still destroy this SurfaceView's Surface (and Vulkan detaches). Without a kick, resume can
+     * leave a black frame until the next full surface cycle — refresh when we know it was torn down.
+     */
+    public void onResume() {
+        if (!needsSurfaceRefreshAfterResume) return;
+        if (!isAttachedToWindow()) return;
+        needsSurfaceRefreshAfterResume = false;
+        post(this::refreshPresentationSurface);
+        requestRender();
+    }
 
     public int getFrameRateLimit() {
         return frameRateLimit;

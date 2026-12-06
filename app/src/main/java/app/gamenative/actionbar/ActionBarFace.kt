@@ -135,6 +135,8 @@ object ActionBarFace {
             canvas.drawRect(inset, paint)
             paint.style = Paint.Style.FILL
         }
+        // WoW-style item stack / usable quantity in the lower-right corner (items only; count==0 skips).
+        if (reading != null && reading.count > 0) drawCornerCount(canvas, inset, reading.count, alpha)
         val delay = if (reading != null && reading.remaining > 0f) 40L else 160L
         val now = SystemClock.uptimeMillis()
         val pending = nextRefresh[view] ?: 0
@@ -168,5 +170,27 @@ object ActionBarFace {
         paint.style = Paint.Style.STROKE; paint.strokeWidth = (size*.13f).coerceAtLeast(1f); paint.strokeJoin = Paint.Join.ROUND
         paint.color = Color.BLACK; paint.alpha = alpha; c.drawText(text, x, baseline, paint)
         paint.style = Paint.Style.FILL; paint.color = Color.WHITE; paint.alpha = alpha; c.drawText(text, x, baseline, paint)
+    }
+    /** Lower-right stack count, matching Blizzard action-button Count text placement. */
+    internal fun drawCornerCount(c: Canvas, bounds: RectF, count: Int, alpha: Int) {
+        if (count <= 0) return
+        val text = if (count > 999) "999+" else count.toString()
+        val size = minOf(bounds.width(), bounds.height()) * .34f
+        paint.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        paint.textSize = size
+        paint.textAlign = Paint.Align.RIGHT
+        val x = bounds.right - size * .08f
+        val y = bounds.bottom - size * .12f
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = (size * .14f).coerceAtLeast(1f)
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = Color.BLACK
+        paint.alpha = alpha
+        c.drawText(text, x, y, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(255, 236, 140)
+        paint.alpha = alpha
+        c.drawText(text, x, y, paint)
+        paint.textAlign = Paint.Align.CENTER
     }
 }
