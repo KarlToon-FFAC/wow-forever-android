@@ -35,17 +35,21 @@ internal object EnemyLabelWire {
             if (level > 255 || size > NAME_BYTES) return null
             sum = wireSum(wireSum(sum, level), size)
             val bytes = ByteArray(size)
+            var nameOk = size == 0 || size <= NAME_BYTES
             for (i in 0 until NAME_BYTES) {
                 val v = grid.word(base + 2 + i)
                 if (v > 255) return null
                 if (i < size) {
-                    if (v == 0) return null
-                    bytes[i] = v.toByte()
+                    // A zero inside the claimed name bytes used to abort the whole trailer (every
+                    // enemy lost its label). Keep the level and drop only this entry's name.
+                    if (v == 0) nameOk = false else if (nameOk) bytes[i] = v.toByte()
                 } else if (v != 0) return null
                 sum = wireSum(sum, v)
             }
             if (e < count) {
-                val name = try { bytes.decodeToString(0, size, true) } catch (_: java.nio.charset.CharacterCodingException) { "" }
+                val name = if (!nameOk || size == 0) "" else try {
+                    bytes.decodeToString(0, size, true)
+                } catch (_: java.nio.charset.CharacterCodingException) { "" }
                 out[e + 1] = Label(level, name)
             }
         }

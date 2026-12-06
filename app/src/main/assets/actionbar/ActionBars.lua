@@ -516,6 +516,10 @@ local circle = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local badges, plates, enemies, markers, badgeMarks, bars = {}, {}, {}, {}, {}, {}
 local threatOf = {} -- Per number, see "Threat"; dropped with the number so a newcomer never inherits it.
 local numberOf, unitOf, freedAt = {}, {}, {}
+-- Last readable level/name per enemy number. UnitName is often restricted in instances while
+-- UnitLevel still answers; keep the last good name and fall back to the plate's painted title.
+-- nameByGuid survives number reuse so the same trash mob keeps its name across plate blinks.
+local labelCache, nameByGuid = {}, {}
 local REUSE_DELAY = .75
 -- A mob whose GUID is readable keeps its number for this long after its plate goes away (turning
 -- the camera, a tree trunk, distance): the same GUID on any plate token gets the same number back.
@@ -622,7 +626,7 @@ local function release(u, reserve)
     local k = numberOf[u]
     if not k then return end
     unmount(k)
-    enemies[k], unitOf[k], numberOf[u], threatOf[k] = nil, nil, nil, nil
+    enemies[k], unitOf[k], numberOf[u], threatOf[k], labelCache[k] = nil, nil, nil, nil, nil
     local now = GetTime()
     freedAt[k] = now
     if reserve ~= false and guidOf[k] then reservedAt[k] = now else forget(k) end
@@ -998,6 +1002,68 @@ end
 -- (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
 -- A secret answer is never compared, formatted or used as a key: such a member is relayed as
 -- "unknown" in the trailer and its health is read from the pixel strip below instead.
+-- Readable string from a FontString GetText or a plain string field (Plater stores either).
+local function regionText(parent, key)
+    if type(parent) ~= "table" or type(key) ~= "string" then return end
+    local ok, region = pcall(function() return parent[key] end)
+    if not ok or region == nil then return end
+    if type(region) == "string" then
+        if region == "" or #region > maxNameBytes then return end
+        if issecretvalue and issecretvalue(region) then return end
+        return region
+    end
+    if type(region) ~= "table" then return end
+    local okText, text = pcall(function() return region.GetText and region:GetText() end)
+    if not okText or type(text) ~= "string" or text == "" or #text > maxNameBytes then return end
+    if issecretvalue and issecretvalue(text) then return end
+    return text
+end
+local function plateUnitFrame(plate)
+    if type(plate) ~= "table" then return end
+    local ok, v = pcall(function() return plate.UnitFrame or plate.unitFrame end)
+    if ok and type(v) == "table" then return v end
+end
+-- Prefer UnitName/GetUnitName; if those are blank (common for instance trash — UnitLevel still
+-- answers while the name is secret), read the title already painted on the plate / Plater frame.
+-- Never invent a name when nothing readable is available.
+local function enemyUnitName(unit)
+    local ok, n = pcall(unitDisplayName, unit)
+    if ok and type(n) == "string" and n ~= "" then return n end
+    -- Direct UnitName first return (skips Forever surname stitching when GetUnitName is blank).
+    local direct = readable(UnitName, unit)
+    if type(direct) == "string" and direct ~= "" and #direct <= maxNameBytes then return direct end
+    if GetUnitName then
+        local g = readable(GetUnitName, unit, false)
+        if type(g) == "string" and g ~= "" and #g <= maxNameBytes then return g end
+    end
+    if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return "" end
+    local pok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+    if not pok or type(plate) ~= "table" then return "" end
+    local uf = plateUnitFrame(plate)
+    local keys = {"name", "Name", "DisplayedName", "CurrentName", "namePlateUnitName"}
+    for _, key in ipairs(keys) do
+        local t = regionText(uf, key) or regionText(plate, key)
+        if t then return t end
+    end
+    if uf then
+        local okA, anchor = pcall(function() return uf.NameAnchor or uf.nameAnchor end)
+        if okA and type(anchor) == "table" then
+            for _, key in ipairs({"name", "Name", "DisplayedName"}) do
+                local t = regionText(anchor, key)
+                if t then return t end
+            end
+        end
+        -- Plater sometimes nests the title under healthBar.
+        local okH, bar = pcall(function() return uf.healthBar or uf.HealthBar end)
+        if okH and type(bar) == "table" then
+            for _, key in ipairs({"name", "Name", "DisplayedName"}) do
+                local t = regionText(bar, key)
+                if t then return t end
+            end
+        end
+    end
+    return ""
+end
 -- Enemy level + name trailer for the nearby-enemies radial menu (below threat holder cells).
 local function publishEnemyLabels()
     local pos,sum=EL.start,0
@@ -1010,8 +1076,25 @@ local function publishEnemyLabels()
             local unit = "nameplate"..u
             local lv = readable(UnitLevel, unit)
             if type(lv) == "number" and lv > 0 then level = math.min(255, math.floor(lv)) end
-            local ok, n = pcall(unitDisplayName, unit)
+            local ok, n = pcall(enemyUnitName, unit)
             if ok and type(n) == "string" and n ~= "" then name = utf8Clip(n, EL.NAME_BYTES) end
+            local guid = guidOf[k]
+            local cached = labelCache[k]
+            if name ~= "" then
+                labelCache[k] = {level = level > 0 and level or (cached and cached.level or 0), name = name}
+                if type(guid) == "string" then nameByGuid[guid] = name end
+            else
+                -- Sticky number cache, then GUID cache: instance trash often loses UnitName while
+                -- the plate still shows (or previously showed) a readable title.
+                if cached and type(cached.name) == "string" and cached.name ~= "" then
+                    name = cached.name
+                    if level == 0 and type(cached.level) == "number" then level = cached.level end
+                elseif type(guid) == "string" and type(nameByGuid[guid]) == "string" and nameByGuid[guid] ~= "" then
+                    name = nameByGuid[guid]
+                    labelCache[k] = {level = level, name = name}
+                end
+            end
+            if level > 0 and labelCache[k] then labelCache[k].level = level end
         end
         emit(level); emit(#name)
         for i=1,EL.NAME_BYTES do
