@@ -1,0 +1,59 @@
+package app.gamenative.ui.screen.wow.auth
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class WhpRuntimeStoreTest {
+    @get:Rule val temp = TemporaryFolder()
+    private fun manifest(bytes: ByteArray, path: String = "runtime.wcp"): String {
+        val payload = temp.newFile().apply { writeBytes(bytes) }
+        return JSONObject().put("schema", 1).put("runtime", "p10-ge34")
+            .put("wineVersion", "proton-10.0-34-arm64ec").put("launchAllowed", false)
+            .put("files", JSONArray().put(JSONObject().put("path", path)
+                .put("bytes", bytes.size).put("sha256", OfficialBnetFex.sha(payload)))).toString()
+    }
+
+    @Test fun stagingPreservesExistingCandidateAndRejectsTampering() {
+        val root = temp.newFolder("store")
+        val bytes = "candidate".toByteArray()
+        val raw = manifest(bytes)
+        val target = WhpRuntimeStore.install(root, raw) { bytes.inputStream() }
+        assertEquals(target, WhpRuntimeStore.install(root, raw) { error("must not reread asset") })
+        File(target, "runtime.wcp").writeText("tampered")
+        assertThrows(IllegalStateException::class.java) {
+            WhpRuntimeStore.install(root, raw) { bytes.inputStream() }
+        }
+        assertEquals("tampered", File(target, "runtime.wcp").readText())
+    }
+
+    @Test fun failedHashDoesNotPublishCandidate() {
+        val root = temp.newFolder("failed")
+        assertThrows(IllegalStateException::class.java) {
+            WhpRuntimeStore.install(root, manifest("abc".toByteArray())) { "xyz".byteInputStream() }
+        }
+        assertFalse(File(root, "p10-ge34").exists())
+        assertEquals(0, root.listFiles()!!.size)
+    }
+
+    @Test fun onlyExplicitNewPrefixesCanReceiveOverlay() {
+        assertThrows(IllegalStateException::class.java) {
+            WhpRuntimeStore.applyFreshPrefixOverlay(temp.root, "wow_forever", temp.root)
+        }
+    }
+
+    @Test fun loaderPathsAndVersionGate() {
+        assertTrue(WhpLoaderProbe.validPath("wine/bin/wine"))
+        assertFalse(WhpLoaderProbe.validPath("wine/../runtime"))
+        assertFalse(WhpLoaderProbe.validPath("host-lib//libc.so"))
+        assertFalse(WhpLoaderProbe.validPath("/wine/bin/wine"))
+        assertTrue(WhpLoaderProbe.Result(0, false, "wine-10.0").passed)
+        assertFalse(WhpLoaderProbe.Result(0, false, "wine-11.0").passed)
+        assertFalse(WhpLoaderProbe.Result(1, false, "wine-10.0").passed)
+        assertFalse(WhpLoaderProbe.Result(null, true, "wine-10.0").passed)
+    }
+}

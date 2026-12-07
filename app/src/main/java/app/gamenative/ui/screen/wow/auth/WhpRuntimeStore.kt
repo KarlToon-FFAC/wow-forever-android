@@ -89,7 +89,7 @@ internal object WhpRuntimeStore {
     @Synchronized
     fun applyFreshPrefixOverlay(candidate: File, containerId: String, containerDir: File) {
         check(containerId in setOf("wow_forever_whp_official", "wow_forever_whp_browser"))
-        check(containerDir.name == containerId) { "WHP overlay requires its own container directory" }
+        check(containerDir.name == "xuser-$containerId") { "WHP overlay requires its own container directory" }
         val prefix = child(containerDir, ".wine")
         check(prefix.isDirectory)
         val marker = child(prefix, ".whp-p10-overlay")
