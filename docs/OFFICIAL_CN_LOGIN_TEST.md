@@ -1,0 +1,19 @@
+# 国服官方战网登录实验（P0）
+基线 562a5812702f1128ea3761fb82c74818adc99473（feat/portrait-handheld）。独立预发布，不合并正式分支。
+
+## 边界
+- 两种登录使用同一 Android 应用、wow_forever 容器、G: 游戏根目录、Wow-ARM64.exe、原 GPU/分辨率/性能/触控/插件/角色布局。保留原浏览器及原直接登录配置。只有官方模式改变启动命令。官方战网自行管理登录凭据；不复制 WebView cookie/token，不依赖 WeHavePhones。
+- 同一 Proton 11.0-90624 ARM64EC。实验 APK 额外附上原 WCP 被裁剪的 i386 文件，只有选择官方模式才恢复到现有运行时与 prefix，跳过已有文件；不更换 Wine/FEX/Box64，不创建第二套容器。
+- 按需 HTTPS 下载国服官方安装器，检查大小与 PE 文件头、缓存私有目录。Windows 安装器及登录/MFA 由用户完成。安装器不进行魔兽安装。
+- ARM64 helper 通过 Windows 官方 Agent 本地接口登记 G:，只 GET /agent、GET /game/wowf、POST /register，拒绝覆盖不明已有安装，校验 HTTP/业务错误、登记路径，失败停止，无安装/更新/修复/卸载回退。公开 macOS Agent 资料：https://us.forums.blizzard.com/en/wow/t/2395842 。国服 Windows Agent 的 register 行为未经实机验证。
+- 复用 WeHavePhones 公开国服安装器地址及启动参数思路，不引用其运行时或已安装数据。参考 https://github.com/ashmerra/wehavephones 。官方战网本身可能修改/更新游戏数据，非只读沙箱；不自动点击 Play，不自动卸载或更新游戏，不关闭官方服务以强制登录。
+- 原容器的 target executable 仍然为 Wow-ARM64.exe，官方 helper 监测是否出现 ARM64 游戏进程并记录；若发现单独 x64 Wow.exe，提示退出而非继续游戏。不替换原游戏程序、认证或反作弊逻辑。
+
+## 手机验收
+0. 备份 WTF、Interface、.build.info；停止原游戏。不删除原 APP，不卸载游戏。使用同 package 签名覆盖（失败则停止，不能卸载原版）。解除版本锁定，确认 CN。
+1. 启动器的「登录方式」切换到官方国服战网，然后点击「官方战网登录」；按需恢复 32 位组件并下载国服安装器。
+2. 首次安装按官方窗口提示完成；若战网安装后自动打开，登录账号后退出战网，再次点击官方登录（同一容器继续）。无需输入新游戏路径。
+3. helper 自动尝试登记 G:；成功后打开 wowf 游戏页。若登记失败，停止并导出诊断；禁止点击游戏安装/卸载或使用会卡死的文件选择器。官方 UI 若要求大量下载，取消。
+4. 手动确认官方 Play（必须显示 ARM64），选择角色，观察是否出现 243。游戏画面、竖屏布局与原模式比较。退出后切回原登录方式，验证无需重新配置。
+5. 正常返回启动器后，日志在 Download/WoWForever/logs/official-bnet.log、official-bnet-helper.log、official-bnet-Connection.log，失败时发这三份。若日志尚未导出，可再返回启动器；发送前删除账号或其他敏感字段。
+6. 第一次启动官方战网仍需手工完成安装/MFA，可能需二次启动；未实现自动 Play、自动登录凭据转移、官方进程自动关闭或自动跨账号识别。Agent 登记、32 位组件恢复、输入和游戏生命周期都需实机验证，不能保证解决 243。

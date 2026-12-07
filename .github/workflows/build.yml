@@ -3,14 +3,14 @@ name: Publish portrait APK
 on:
   workflow_dispatch: {}
   push:
-    branches: [ feat/portrait-handheld ]
+    branches: [ feat/portrait-handheld, feat/official-battlenet-login ]
 
 permissions:
   contents: write
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feat/portrait-handheld'
+    if: github.ref == 'refs/heads/feat/portrait-handheld' || github.ref == 'refs/heads/feat/official-battlenet-login'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -36,7 +36,12 @@ jobs:
       - name: Remove 32-bit Windows files from Proton
         run: |
           command -v zstd > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zstd > /dev/null; }
-          python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp
+          python3 tools/test_trim_proton_i386.py
+          if [ "$GITHUB_REF" = refs/heads/feat/official-battlenet-login ]; then
+            python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp app/src/main/assets/bundled_components/official-bnet-i386.wcp
+          else
+            python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp
+          fi
 
       # Secrets Gradle 插件没有 local.properties 不配置项目
       - name: Write local.properties
@@ -56,6 +61,9 @@ jobs:
           tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP"
           sh tools/wow-session-bridge/build.sh "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" \
             app/src/main/assets/wow-session-bridge.exe
+          if [ "$GITHUB_REF" = refs/heads/feat/official-battlenet-login ]; then
+            "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" -std=c11 -Os -Wall -Wextra -municode -mwindows -static -s -Wl,--no-insert-timestamp tools/wow-official-login/official.c -lwinhttp -luser32 -ladvapi32 -o app/src/main/assets/wow-official-arm64.exe
+          fi
           sha256sum app/src/main/assets/wow-session-bridge.exe app/src/main/assets/wow-ime.exe
 
       - name: Build DNS shim (aarch64)
@@ -105,6 +113,9 @@ jobs:
           grep -F "package: name='app.wowforever.portrait' versionCode='$PORTRAIT_CODE'" badging.txt
           sha256sum "$apk" > SHA256SUMS.txt
           tag="portrait-vc$PORTRAIT_CODE"
+          if [ "$GITHUB_REF" = refs/heads/feat/official-battlenet-login ]; then
+            tag="portrait-official-bnet-test-vc$PORTRAIT_CODE"
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release download "$tag" -p "$apk" --dir "$RUNNER_TEMP/check-release"
             "$tools/apksigner" verify "$RUNNER_TEMP/check-release/$apk"
@@ -112,7 +123,7 @@ jobs:
           fi
           release_flags=(--prerelease)
           notes="竖屏分支提交 $GITHUB_SHA"
-          if git log -1 --format=%s | grep -Fq '[stable]'; then
+          if [ "$GITHUB_REF" = refs/heads/feat/portrait-handheld ] && git log -1 --format=%s | grep -Fq '[stable]'; then
             release_flags=(--latest)
             notes="$(git log -1 --format=%b)"
           fi

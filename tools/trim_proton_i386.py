@@ -32,7 +32,7 @@ def is_i386_pe(data: bytes) -> bool:
     return struct.unpack_from("<H", data, offset + 4)[0] == IMAGE_FILE_MACHINE_I386
 
 
-def trim_prefix_pack(data: bytes) -> tuple[bytes, int]:
+def trim_prefix_pack(data: bytes, supplement=None) -> tuple[bytes, int]:
     removed = 0
     output = io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:xz") as source, \
@@ -41,27 +41,45 @@ def trim_prefix_pack(data: bytes) -> tuple[bytes, int]:
             payload = source.extractfile(member).read() if member.isfile() else None
             if payload is not None and is_i386_pe(payload):
                 removed += 1
+                if supplement is not None:
+                    import copy
+                    extra = copy.copy(member)
+                    extra.name = "prefix/" + member.name.removeprefix("./")
+                    supplement.addfile(extra, io.BytesIO(payload))
                 continue
             target.addfile(member, io.BytesIO(payload) if payload is not None else None)
     return output.getvalue(), removed
 
 
-def main(path: str) -> None:
+def main(path: str, supplement_path=None) -> None:
     raw = subprocess.run(["zstd", "-dc", path], check=True, stdout=subprocess.PIPE).stdout
     removed_files = removed_prefix = 0
     output = io.BytesIO()
+    extra_output = io.BytesIO()
+    supplement = tarfile.open(fileobj=extra_output, mode="w:") if supplement_path else None
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as source, \
             tarfile.open(fileobj=output, mode="w:", format=source.format) as target:
         for member in source:
             name = member.name.lstrip("./")
             if name.startswith(I386_DIR) and not member.isdir():
                 removed_files += 1
+                if supplement is not None:
+                    import copy
+                    extra = copy.copy(member)
+                    extra.name = "runtime/" + name
+                    payload = source.extractfile(member).read() if member.isfile() else None
+                    supplement.addfile(extra, io.BytesIO(payload) if payload is not None else None)
                 continue
             payload = source.extractfile(member).read() if member.isfile() else None
             if name == "prefixPack.txz":
-                payload, removed_prefix = trim_prefix_pack(payload)
+                payload, removed_prefix = trim_prefix_pack(payload, supplement)
                 member.size = len(payload)
             target.addfile(member, io.BytesIO(payload) if payload is not None else None)
+    if supplement is not None:
+        supplement.close()
+        if removed_files == 0 or removed_prefix == 0:
+            raise RuntimeError("Expected original Proton i386 files and prefix files")
+        subprocess.run(["zstd", "-q", "-f", "-19", "-o", supplement_path], input=extra_output.getvalue(), check=True)
     directory = os.path.dirname(os.path.abspath(path))
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temporary:
         temporary.write(output.getvalue())
@@ -74,6 +92,6 @@ def main(path: str) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None)

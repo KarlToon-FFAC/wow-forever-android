@@ -51,6 +51,7 @@ import app.gamenative.BuildConfig
 import app.gamenative.PluviaApp
 import app.gamenative.events.AndroidEvent
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
+import app.gamenative.ui.screen.wow.auth.OfficialBattleNetLogin
 import app.gamenative.ui.screen.wow.auth.WowLoginProfiles
 import app.gamenative.ui.screen.wow.WowClientDownloader.BUILD_INFO
 import app.gamenative.ui.screen.wow.WowClientDownloader.EXE_NAME
@@ -110,6 +111,7 @@ fun WoWForeverScreen(
     var isLaunching by remember { mutableStateOf(false) }
     var launchJob by remember { mutableStateOf<Job?>(null) }
     var browserLogin by remember { mutableStateOf(BattleNetBrowserLogin.enabled(context)) }
+    var officialLogin by remember { mutableStateOf(OfficialBattleNetLogin.enabled(context)) }
     var perfMode by remember { mutableStateOf(PerfMode.load(context)) }
     var identity by remember { mutableStateOf(WowMachineIdentity.load(context)) }
     var showIdentityDialog by remember { mutableStateOf(false) }
@@ -272,6 +274,11 @@ fun WoWForeverScreen(
 
     LifecycleResumeEffect(gamePath) {
         mouseButton = showWowMouseButton(context)
+        if (officialLogin) scope.launch(Dispatchers.IO) {
+            ContainerManager(context).getContainerById(CONTAINER_ID)?.let {
+                OfficialBattleNetLogin.export(context, it)
+            }
+        }
         // Storage access may have just been granted, which can reveal an install that was invisible before.
         if (!isUpdating && !isLaunching) gamePath = GamePath.load(context)
         val ready = checkFiles()
@@ -495,8 +502,8 @@ fun WoWForeverScreen(
                         )
                         CheckItem(label = "所有文件访问权限", ready = files.hasStorageAccess)
                         CheckItem(
-                            label = if (browserLogin) "战网登录（浏览器登录已开启）" else "战网登录（请在下方开启浏览器登录）",
-                            ready = browserLogin,
+                            label = if (officialLogin) "战网登录（官方国服战网）" else if (browserLogin) "战网登录（浏览器登录已开启）" else "战网登录（请在下方开启浏览器登录）",
+                            ready = officialLogin || browserLogin,
                         )
                         appUpdate?.let {
                             CheckItem(
@@ -724,7 +731,7 @@ fun WoWForeverScreen(
                             }
                         }
                         else -> PrimaryButton(
-                            text = if (files.isWrongGame) "需要 WoW Forever" else "开始游戏",
+                            text = if (files.isWrongGame) "需要 WoW Forever" else if (officialLogin) "官方战网登录" else "开始游戏",
                             icon = Icons.Default.PlayArrow,
                             enabled = canPlay,
                             onClick = ::launchGame,
@@ -750,8 +757,22 @@ fun WoWForeverScreen(
                             }
                         }
                         LinkButton(
+                            text = if (officialLogin) "登录方式：官方国服战网" else "登录方式：现有登录",
+                            icon = Icons.Default.Key,
+                            enabled = !isLaunching && !isUpdating && !signingOut,
+                        ) {
+                            if (!officialLogin && region != GameRegion.CN) {
+                                SnackbarManager.show("官方战网实验模式仅支持中国大陆 CN。请先选择国服区域。")
+                            } else {
+                                officialLogin = !officialLogin
+                                OfficialBattleNetLogin.setEnabled(context, officialLogin)
+                                SnackbarManager.show(if (officialLogin) "下次开始游戏时自动准备并打开官方战网。首次请完成安装/登录，勿重新安装魔兽。" else "已恢复现有登录方式")
+                            }
+                        }
+                        LinkButton(
                             text = if (browserLogin) "浏览器登录：开" else "浏览器登录：关",
                             icon = Icons.Default.Key,
+                            enabled = !officialLogin && !isLaunching && !isUpdating,
                         ) {
                             if (WowLoginProfiles.hasTwoAccounts(context)) {
                                 SnackbarManager.show("双账号切换需要浏览器登录。可在「切换账号」中恢复单账号启动。")
@@ -763,7 +784,7 @@ fun WoWForeverScreen(
                         LinkButton("切换账号 · 账号 $loginSlot", Icons.Default.Key, enabled = !isLaunching && !isUpdating && !signingOut) {
                             showAccounts = true
                         }
-                        LinkButton("重新登录", Icons.Default.Delete, enabled = !isLaunching && !isUpdating && !signingOut) {
+                        LinkButton("重新登录", Icons.Default.Delete, enabled = !officialLogin && !isLaunching && !isUpdating && !signingOut) {
                             if (loginSlot == 2 && !WowLoginProfiles.supportsSecond()) {
                                 showAccounts = true
                             } else {
@@ -829,6 +850,7 @@ fun WoWForeverScreen(
             title = { Text("切换战网账号") },
             text = {
                 Column {
+                    if (officialLogin) Text("官方战网账号由战网管理；这里仍选用同一套本地账号槽、配置和角色布局。请选与实际账号对应的槽。")
                     Text(if (supportsSecond) "两个账号共用游戏文件，各自保留浏览器登录状态。首次使用账号 2 时，请登录另一个战网账号。"
                          else "当前 WebView 只支持一个登录档案。请更新 Android System WebView，或用「重新登录」更换战网账号。")
                     for (slot in 1..2) {
@@ -1464,6 +1486,11 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     // Proton/DXVK/drivers are independent of Config.wtf / addon installs. Overlap them so a cold
     // extract does not sit in front of file prep (and so a screen prewarm can finish in parallel).
     val appContext = context.applicationContext
+    val official = OfficialBattleNetLogin.enabled(context)
+    if (official) {
+        check(GameRegion.current(context, gameRoot.path) == GameRegion.CN) { "官方战网登录仅支持国服 CN" }
+        check(BuildPin.load(context) == null) { "官方战网可能更新游戏。请先解除版本锁定，或使用原有登录方式。" }
+    }
     val pool = Executors.newSingleThreadExecutor()
     val components = pool.submit<Unit> {
         BundledComponentsWarmup.ensure(appContext, onStatus)
@@ -1519,7 +1546,11 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     }
     WowFrameGeneration.prepare(context, container)
     container.saveData()
-    if (BattleNetBrowserLogin.enabled(context)) {
+    if (official) {
+        OfficialBattleNetLogin.prepare(context, container, gameRoot,
+            File(ImageFs.getSharedProtonDir(context), PROTON_VERSION), onStatus)
+    }
+    if (official || BattleNetBrowserLogin.enabled(context)) {
         // Even an empty login.txt can select the password path instead of the launcher session.
         File(gameRoot, "${FLAVOR_DIR}/login.txt").delete()
     }
