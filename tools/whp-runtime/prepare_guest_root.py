@@ -156,6 +156,23 @@ def main(apk, candidate, reference, prefix, output):
                             ("assets/graphics_driver/extra_libs.tzst", "graphics-extra"),
                             ("assets/layers.tzst", "layers")]:
             merge(entries, archive(asset(name), "zstd", label), label=label)
+        driver = "opt/whp-drivers/turnip26.3.0-devel-1b51639c20"
+        merge(entries, archive(asset("assets/graphics_driver/adrenotools-turnip26.3.0-devel-1b51639c20.tzst"), "zstd", "turnip"), base=driver, label="turnip")
+        need(driver + "/meta.json" in entries, "missing Turnip meta.json")
+        entry, source, original = entries[driver + "/meta.json"]
+        meta = json.loads(source.extractfile(original).read())
+        lib = meta["libraryName"]
+        need(isinstance(lib, str) and "/" not in lib and "\\" not in lib and lib.endswith(".so")
+             and driver + "/" + lib in entries, "invalid Turnip driver library")
+        # Guest-native helpers from this exact APK, not a host version.
+        for name, dest in [("lib/arm64-v8a/libfakeinput.so", "usr/lib/libfakeinput.so"),
+                           ("lib/arm64-v8a/libwehavephones_fdsan.so", "usr/lib/libwehavephones_fdsan.so")]:
+            if name in expected:
+                helper = asset(name)
+                raw_helper = tmp / (helper.name + ".tar")
+                with tarfile.open(raw_helper, "w") as tar:
+                    tar.add(helper, arcname=dest)
+                merge(entries, stack.enter_context(tarfile.open(raw_helper, "r:")), label=helper.name)
         wine = "opt/proton-10.0-34-arm64ec"
         need(not any(n == wine or n.startswith(wine + "/") for n in entries), "runtime destination not clean")
         merge(entries, archive(runtime, "zstd", "wine"), base=wine, label="wine")

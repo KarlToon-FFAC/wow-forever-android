@@ -110,6 +110,22 @@ internal object WhpProductSession {
             put("MESA_VK_WSI_PRESENT_MODE", "mailbox")
             put("MESA_SHADER_CACHE_DISABLE", "false")
             put("FEX_MULTIBLOCK", "1")
+            put("WINEESYNC", "1")
+            val shim = File(guest.root, "usr/lib/libwehavephones_fdsan.so")
+            if (shim.isFile) {
+                put("LD_PRELOAD", listOfNotNull(get("LD_PRELOAD"), shim.absolutePath).filter { it.isNotBlank() }.joinToString(":"))
+                put("WINE_FDSAN_LEVEL", "off")
+            }
+            val driver = File(guest.root, "opt/whp-drivers/turnip26.3.0-devel-1b51639c20")
+            // Match the upstream profile on Adreno. System driver remains explicit fallback.
+            val meta = File(driver, "meta.json")
+            if (meta.isFile && context.getSharedPreferences("whp_engine", Context.MODE_PRIVATE).getBoolean("turnip", true)) {
+                val name = JSONObject(meta.readText()).getString("libraryName")
+                check(name.endsWith(".so") && name.matches(Regex("[A-Za-z0-9_.-]+")) && File(driver, name).isFile)
+                put("ADRENOTOOLS_DRIVER_PATH", driver.absolutePath + "/")
+                put("ADRENOTOOLS_DRIVER_NAME", name)
+                put("ADRENOTOOLS_HOOKS_PATH", File(guest.root, "usr/lib").absolutePath)
+            }
             put("WINE_ESYNC_RECYCLE", "wow-arm64.exe,wowt-arm64.exe,wowb-arm64.exe,wowclassic-arm64.exe,wowclassict-arm64.exe,wowclassicb-arm64.exe")
             put("WINEDLLOVERRIDES", "dxgi,d3d11=n,b")
             put("ANDROID_ASERVER_USE_SHM", "true")

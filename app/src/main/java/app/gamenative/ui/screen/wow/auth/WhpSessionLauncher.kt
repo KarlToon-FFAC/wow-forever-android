@@ -47,6 +47,7 @@ internal class WhpSessionLauncher(
                     }
                 } finally {
                     val notify = synchronized(lock) { running }
+                    android.util.Log.i("WHP", "Private native session exit=$status")
                     if (notify) onExit(status)
                 }
             }

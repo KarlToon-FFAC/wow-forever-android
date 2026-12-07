@@ -87,6 +87,7 @@ jobs:
           cp app/build/outputs/apk/modern/debug/app-modern-debug.apk "$RUNNER_TEMP/whp-product/WoWForever-WHP-experimental.apk"
           cp "$RUNNER_TEMP/whp-guest/manifest.json" "$RUNNER_TEMP/whp-product/runtime-manifest.json"
           cp docs/WHP_RUNTIME_PORT_PRODUCT.md "$RUNNER_TEMP/whp-product/"
+          cp upstream-whp/LICENSE "$RUNNER_TEMP/whp-product/WEHAVEPHONES-LICENSE.txt"
           cp tools/whp-runtime/reference-lock.json "$RUNNER_TEMP/whp-product/"
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
           "$aapt" dump badging "$RUNNER_TEMP/whp-product/WoWForever-WHP-experimental.apk" > "$RUNNER_TEMP/whp-product-badging.txt"

@@ -91,10 +91,27 @@ def main(candidate,out):
             fex=apply("companions/fexcore/fexcore-2508.tzst","fex","system32",{"system32"})
             dxvk=apply("companions/dxwrapper/dxvk-2.3.1-arm64ec-gplasync.tzst","dxvk","system32",{"system32","syswow64"})
             arm=apply("companions/dxwrapper/aarch64/dxvk-2.3.1.tzst","dxvk-arm64","system32",{"system32"})
+            # Common-template helpers only: no unrelated registry, core DLL or account overlay.
+            common_helpers = []
+            with archive(verified("companions/container_pattern_common.tzst"), "common") as common:
+                for x in common:
+                    n = key(x.name)
+                    if n.startswith("home/xuser/.wine/drive_c/") and x.isfile():
+                        dst = n.removeprefix("home/xuser/")
+                        if pathlib.PurePosixPath(dst).name.lower() in {"winhandler.exe", "wfm.exe", "explorer.exe"}:
+                            data = common.extractfile(x).read()
+                            machine(data)
+                            put(dst, data, "common-helper")
+                            common_helpers.append(dst)
             for row in m["prefixOverlay"]:
                 p=verified(row["path"])
                 need(sha(p)==row["sha256"],"overlay mismatch")
                 put(".wine/"+row["target"],p.read_bytes(),"whp-overlay")
+            # Upstream bnet.bat/wow.bat copy native D3D12 support into system32.
+            for src, dst in (("arm64-vkd3d.dll", "d3d12.dll"), ("arm64-libc++.dll", "libc++.dll"), ("arm64-libunwind.dll", "libunwind.dll")):
+                b = entries[".wine/drive_c/" + src][1]
+                need(b is not None and machine(b) in {0xaa64, 0xa641, 0xa64e}, "invalid native D3D12 component")
+                put(win + "system32/" + dst, b, "whp-native-d3d12")
             essential=["system32/ntdll.dll","system32/user32.dll","system32/libwow64fex.dll","system32/libarm64ecfex.dll","system32/d3d11.dll","system32/dxgi.dll","syswow64/ntdll.dll","syswow64/cmd.exe"]
             for n in essential: need(win+n in entries and entries[win+n][1] is not None,"missing "+n)
             links={n for n,(x,_) in entries.items() if x.issym()}
@@ -109,7 +126,7 @@ def main(candidate,out):
             subprocess.run(["zstd","-q","-5",str(raw),"-o",str(pack)],check=True)
             report={"schema":1,"runtime":"p10-ge34","sha256":sha(pack),"bytes":pack.stat().st_size,
                     "entries":len(entries),"installed":installed,"fex":fex,"dxvk":dxvk,"dxvkArm64Overlay":arm,
-                    "removedHostLinks":sorted(skipped),"launchAllowed":False,
+                    "removedHostLinks":sorted(skipped),"commonHelpers":sorted(common_helpers),"launchAllowed":False,
                     "pending":["common template and d8vk review","drive mapping","native D3D12 launch step","Android device ABI"]}
             (stage/"manifest.json").write_text(json.dumps(report,indent=2)+"\n")
             out.mkdir(parents=True)
