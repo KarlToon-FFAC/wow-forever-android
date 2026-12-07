@@ -48,7 +48,10 @@ jobs:
           command -v zstd > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zstd > /dev/null; }
           python3 tools/test_trim_proton_i386.py
           if [ "$GITHUB_REF" = refs/heads/feat/official-battlenet-login ]; then
-            python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp app/src/main/assets/bundled_components/official-bnet-i386.wcp
+            # Keep the original runtime for browser login; generate the Battle.net supplement
+            # from the exact GameNative runtime used in official mode.
+            python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp
+            python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/official-proton-11.0-3-arm64ec.wcp app/src/main/assets/bundled_components/official-bnet-i386.wcp
             python3 tools/verify_official_bnet_supplement.py app/src/main/assets/bundled_components/official-bnet-i386.wcp
           else
             python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp
@@ -142,9 +145,9 @@ jobs:
           gh release create "$tag" "$apk" SHA256SUMS.txt --target "$GITHUB_SHA" \
             --title "魔兽竖屏版 $PORTRAIT_CODE" --notes "$notes" "${release_flags[@]}"
 
-      # One-time user-requested cleanup; only the explicitly enumerated obsolete releases.
-      # Keep tags and source history. No deletion unless the replacement APK was published.
-      - name: Clean obsolete prereleases after successful replacement
+      # Keep only the newest portrait test prerelease. Delete obsolete release records after
+      # the replacement APK has been verified and published; retain tags and all formal releases.
+      - name: Clean obsolete portrait prereleases after successful replacement
         if: github.ref == 'refs/heads/feat/official-battlenet-login'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -152,29 +155,13 @@ jobs:
           set -euo pipefail
           new_tag="portrait-official-bnet-test-vc$PORTRAIT_CODE"
           gh release view "$new_tag" --json isPrerelease,assets --jq '.isPrerelease and any(.assets[]; .name == "WoW-Forever-Portrait-arm64.apk")' | grep -Fx true
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.draft | not)) | "\(.id) \(.tag_name)"' > "$RUNNER_TEMP/current-prereleases.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.draft | not) and (.tag_name | startswith("portrait-"))) | "\(.id) \(.tag_name)"' > "$RUNNER_TEMP/portrait-prereleases.txt"
           while read -r id tag; do
-            if grep -Fxq "$id $tag" "$RUNNER_TEMP/current-prereleases.txt"; then
-              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
-              echo "Deleted prerelease $tag (tag retained)"
-            else
-              echo "Skip $tag (absent or no longer a prerelease)"
+            [ -n "$id" ] || continue
+            if [ "$tag" = "$new_tag" ]; then
+              echo "Keep current test release $tag"
+              continue
             fi
-          done <<'OLD_RELEASES'
-          471712809 portrait-realm-auth-test-vc1089
-          471795782 portrait-official-bnet-test-vc1092
-          471779273 portrait-official-bnet-test-vc1091
-          471766690 portrait-official-bnet-test-vc1090
-          468967155 portrait-vc1065
-          468872507 portrait-vc1064
-          466249191 portrait-vc1051
-          464140293 portrait-vc1014
-          463587241 portrait-vc1009
-          463552451 portrait-vc1008
-          463536028 portrait-vc1007
-          463516962 portrait-vc1006
-          463498070 portrait-vc1005
-          463393076 portrait-vc1004
-          463383117 portrait-vc1003
-          463366565 portrait-vc1001
-          OLD_RELEASES
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            echo "Deleted obsolete portrait prerelease $tag (tag retained)"
+          done < "$RUNNER_TEMP/portrait-prereleases.txt"

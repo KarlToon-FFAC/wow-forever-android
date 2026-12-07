@@ -57,14 +57,14 @@ internal object OfficialBattleNetLogin {
     @Synchronized
     fun prepare(context: Context, container: Container, root: File, proton: File, onStatus: (String) -> Unit) {
         // Diagnostics must exist even if Wine never starts.
-        log(context, "prepare begin: official CN mode")
+        log(context, "prepare begin: official CN mode; runtime=${proton.name}")
         try {
             validate(context, root)
             val prefix = File(container.rootDir, ".wine")
             val runtime = File(proton, "lib/wine/i386-windows")
             val syswow64 = File(prefix, "drive_c/windows/syswow64")
-            val runtimeMarker = File(proton, ".official-bnet-i386-90624-v2")
-            val prefixMarker = File(prefix, ".official-bnet-i386-90624-v2")
+            val runtimeMarker = File(proton, ".official-bnet-i386-11.0-3-v1")
+            val prefixMarker = File(prefix, ".official-bnet-i386-11.0-3-v1")
             fun report(stage: String) {
                 log(context, "$stage runtimeFiles=${runtime.listFiles()?.count { it.isFile } ?: 0} " +
                     "prefixFiles=${syswow64.listFiles()?.count { it.isFile } ?: 0} " +
@@ -121,8 +121,8 @@ internal object OfficialBattleNetLogin {
                 check(OfficialBnetComponents.ready(runtime, syswow64)) {
                     "官方战网 32 位组件准备失败：" + OfficialBnetComponents.describe(runtime, syswow64)
                 }
-                runtimeMarker.writeText("90624-v2")
-                prefixMarker.writeText("90624-v2")
+                runtimeMarker.writeText("11.0-3-v1")
+                prefixMarker.writeText("11.0-3-v1")
             }
             onStatus("检查现有 FEXCore 2609 WoW64 模块…")
             OfficialBnetFex.ensure(context, container, proton) { log(context, it) }

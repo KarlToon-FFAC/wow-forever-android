@@ -92,7 +92,6 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val CONTAINER_ID = "wow_forever"
 private const val READY_STATUS = "就绪，可启动"
@@ -289,7 +288,7 @@ fun WoWForeverScreen(
         if (ready) {
             // Overlap Proton/DXVK/driver extract with the time the player spends on this screen.
             scope.launch(Dispatchers.IO) {
-                BundledComponentsWarmup.ensure(context.applicationContext)
+                BundledComponentsWarmup.ensure(context.applicationContext, officialLogin)
             }
         }
         if (ready && versionStatus == null) {
@@ -1446,6 +1445,8 @@ private fun Throwable.isPermissionDenied() =
     message?.let { "EPERM" in it || "Operation not permitted" in it } == true
 
 private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
+// Battle.net's separate-process CEF windows need GameNative's Android Vulkan readback/X11 patches.
+private const val OFFICIAL_PROTON_VERSION = "proton-11.0-3-arm64ec"
 private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
 
 private data class GpuProfile(val screenSize: String, val label: String, val family: String) {
@@ -1488,13 +1489,14 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     // extract does not sit in front of file prep (and so a screen prewarm can finish in parallel).
     val appContext = context.applicationContext
     val official = OfficialBattleNetLogin.enabled(context)
+    val protonVersion = if (official) OFFICIAL_PROTON_VERSION else PROTON_VERSION
     if (official) {
         check(GameRegion.current(context, gameRoot.path) == GameRegion.CN) { "官方战网登录仅支持国服 CN" }
         check(BuildPin.load(context) == null) { "官方战网可能更新游戏。请先解除版本锁定，或使用原有登录方式。" }
     }
     val pool = Executors.newSingleThreadExecutor()
     val components = pool.submit<Unit> {
-        BundledComponentsWarmup.ensure(appContext, onStatus)
+        BundledComponentsWarmup.ensure(appContext, official, onStatus)
     }
 
     try {
@@ -1539,7 +1541,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
 
     onStatus("正在配置容器（${gpu.label}）…")
     val containerManager = ContainerManager(context)
-    val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context), PerfMode.load(context), driver)
+    val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context), PerfMode.load(context), driver, protonVersion)
     config.put("portraitMode", portrait)
     val container = containerManager.getContainerById(CONTAINER_ID)?.apply { loadData(config) } ?: run {
         onStatus("首次创建运行环境…")
@@ -1549,7 +1551,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     container.saveData()
     if (official) {
         OfficialBattleNetLogin.prepare(context, container, gameRoot,
-            File(ImageFs.getSharedProtonDir(context), PROTON_VERSION), onStatus)
+            File(ImageFs.getSharedProtonDir(context), protonVersion), onStatus)
     }
     if (official || BattleNetBrowserLogin.enabled(context)) {
         // Even an empty login.txt can select the password path instead of the launcher session.
@@ -1573,7 +1575,7 @@ private enum class PerfMode(val pref: String) {
     }
 }
 
-private fun containerConfig(gameRoot: File, gpu: GpuProfile, screenSize: String, identity: WowMachineIdentity, perfMode: PerfMode, driver: DriverEntry): JSONObject {
+private fun containerConfig(gameRoot: File, gpu: GpuProfile, screenSize: String, identity: WowMachineIdentity, perfMode: PerfMode, driver: DriverEntry, protonVersion: String): JSONObject {
     val samsungEnv = if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) " FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1" else ""
     // Max (cooler): DXVK caches dynamic resources and shortens the frame queue. Esync stays off in both
     // profiles: this Proton build hangs prefix initialization with WINEESYNC=1 (observed on-device).
@@ -1594,7 +1596,7 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, screenSize: String,
         put("displayRenderer", "vulkan")
         put("dxwrapper", "dxvk-$DXVK_VERSION-1")
         put("dxwrapperConfig", "version=$DXVK_VERSION-1")
-        put("wineVersion", "$PROTON_VERSION-1")
+        put("wineVersion", "$protonVersion-1")
         put("containerVariant", "bionic")
         put("fexcoreVersion", "2609-0")
         put("drives", "D:/storage/emulated/0/DownloadE:/data/data/${BuildConfig.APPLICATION_ID}/storageG:${gameRoot.path}")
@@ -1725,17 +1727,28 @@ private fun portalOf(root: File) =
  */
 private object BundledComponentsWarmup {
     private val lock = Any()
-    private val ready = AtomicBoolean(false)
+    private var baseReady = false
+    private var officialReady = false
 
-    fun ensure(context: Context, onStatus: (String) -> Unit = {}) {
-        if (ready.get()) return
+    fun ensure(context: Context, official: Boolean = false, onStatus: (String) -> Unit = {}) {
         synchronized(lock) {
-            if (ready.get()) return
-            installBundledComponents(context, onStatus)
-            ready.set(true)
+            if (!baseReady) {
+                installBundledComponents(context, onStatus)
+                baseReady = true
+            }
+            if (official && !officialReady) {
+                installProton(
+                    context,
+                    OFFICIAL_PROTON_VERSION,
+                    "official-proton-11.0-3-arm64ec.wcp",
+                    "安装官方战网专用 Proton 11.0-3（约 10 秒）…",
+                    onStatus,
+                )
+                ContentsManager(context).syncContents()
+                officialReady = true
+            }
         }
     }
-
 }
 
 private fun installBundledComponents(context: Context, onStatus: (String) -> Unit) {
@@ -1743,15 +1756,7 @@ private fun installBundledComponents(context: Context, onStatus: (String) -> Uni
         installDriver(context, name, asset, onStatus)
     }
 
-    val protonDir = File(ImageFs.getSharedProtonDir(context), PROTON_VERSION)
-    if (!File(protonDir, "profile.json").exists() || !File(protonDir, "bin/wine").exists()) {
-        onStatus("解压 Proton 11 ARM64EC（约 10 秒）…")
-        check(extractBundledWcp(context, "$PROTON_VERSION.wcp", protonDir)) { "Failed to extract Proton or graphics components." }
-        File(protonDir, "bin").listFiles()?.forEach {
-            it.setExecutable(true, false)
-            it.setReadable(true, false)
-        }
-    }
+    installProton(context, PROTON_VERSION, "$PROTON_VERSION.wcp", "解压原版 Proton 11 ARM64EC（约 10 秒）…", onStatus)
 
     val dxvkDir = File(ContentsManager.getContentTypeDir(context, ContentProfile.ContentType.CONTENT_TYPE_DXVK), DXVK_VERSION)
     if (!File(dxvkDir, "profile.json").exists()) {
@@ -1761,6 +1766,18 @@ private fun installBundledComponents(context: Context, onStatus: (String) -> Uni
 
     ImageFsInstaller.ensureBionicLib(context, ImageFs.find(context).rootDir)
     ContentsManager(context).syncContents()
+}
+
+private fun installProton(context: Context, version: String, assetName: String, status: String, onStatus: (String) -> Unit) {
+    val protonDir = File(ImageFs.getSharedProtonDir(context), version)
+    if (!File(protonDir, "profile.json").exists() || !File(protonDir, "bin/wine").exists()) {
+        onStatus(status)
+        check(extractBundledWcp(context, assetName, protonDir)) { "Failed to extract $version." }
+        File(protonDir, "bin").listFiles()?.forEach {
+            it.setExecutable(true, false)
+            it.setReadable(true, false)
+        }
+    }
 }
 
 private fun installDriver(context: Context, driverName: String, assetZip: String, onStatus: (String) -> Unit) {

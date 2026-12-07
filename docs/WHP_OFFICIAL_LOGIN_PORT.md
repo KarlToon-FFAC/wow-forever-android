@@ -15,7 +15,7 @@
 登记已有 CN wowf 的 POST /register 是先前本项目 WHP fork 的扩展，不是 upstream 原生已有游戏定位功能，尚待国服 Agent 实测。安全门禁：只允许读取 /agent、/game/wowf、product.db 以及一次 /register；已有其他 wowf 路径立即停止；要求 product.db 路径确认；不自动安装、更新、修复、卸载，不覆盖其他游戏登记。官方战网自身可能修改共享文件。
 
 ## 运行时前置条件
-VC1092 实机 32 位 cmd.exe 退出 0xc0000135，怀疑 FEX 64 位 WoW64 模块缺失。VC1093 CI 下载原选定的 GameNative FEXCore-2609.wcp 后，libarm64ecfex.dll PE 头检查失败，尚无 APK。移植版锁定此前 CI 实际下载的 SHA256（不是上游签名验证），允许原包的 ARM64EC 混合 PE 头类型 0x8664，记录实际类型。仍须通过 32 位 cmd 运行探针才能启动战网。继续现有 Proton 11.0-90624 / FEXCore 2609-0，不将 WHP 的 GE-Proton 10.0-34 或配套 ntdll/win32u/user32 补丁混入现有环境。若探针仍失败，优先根据 DLL 加载日志排查；不得擅自更换兼容层。
+VC1092 实机 32 位 cmd.exe 退出 0xc0000135，原配置 FEXCore 2609-0 是当时的最强假设，现已通过原定 FEXCore 2609-0 补充资产和 32 位 cmd.exe 探针。官方战网绘制 A/B 不更换 FEXCore：浏览器登录仍用原 Proton 11.0-90624；官方模式选择 GameNative Proton 11.0-3 ARM64EC（release proton-11.0-3-20261203，源码 commit 4e69a3f34c9346413f864108fe83e39688c3ca04，WCP SHA256 c4be4fd1e883ee67b4a73fecc1fbc6e74d96e8869e2d4ed8febad092121d8a78）。该构建脚本包含 PR #122 的跨进程 Vulkan readback、Android X11 窗口层级补丁和 ARM64EC syscall patch。官方 32 位补充包由同一 11.0-3 WCP 生成，避免把 90624 runtime 的 i386 文件混入新 runtime；补齐 prefix 时只写缺失文件，不覆盖现有 DLL。两种模式仍共用同一个 wow_forever 容器与 .wine prefix、G: 游戏数据、DXVK 和 FEXCore 2609-0，不创建第二容器。现有 prefix 中已存在的 90624 syswow64 文件不会被覆盖，因此其与 11.0-3 runtime 的兼容性是本轮实机验证风险，不能宣称已解决。
 
 ## 验收
 CI 编译 ARM64 helper、AgentPipe、检查补充组件及固定哈希、运行 JVM/Python 回归。手机覆盖升级，不清理 Data、容器或配置；首装横屏 1280x800，先通过 32 位执行探针；安装战网后重启，AgentPipe 登记并确认 G:，通过官方 Play 启动原 Wow-ARM64.exe。原登录方式回归。日志 official-bnet.log、official-bnet-helper.log、last-run.log。未实机验证，不保证解决 243。

@@ -3,7 +3,7 @@
 
 ## 边界
 - 两种登录使用同一 Android 应用、wow_forever 容器、G: 游戏根目录、Wow-ARM64.exe、原 GPU/分辨率/性能/触控/插件/角色布局。保留原浏览器及原直接登录配置。只有官方模式改变启动命令。官方战网自行管理登录凭据；不复制 WebView cookie/token，不依赖 WeHavePhones。
-- 同一 Proton 11.0-90624 ARM64EC。实验 APK 额外附上原 WCP 被裁剪的 i386 文件，只有选择官方模式才恢复到现有运行时与 prefix，跳过已有文件；不更换 Wine/FEX/Box64，不创建第二套容器。
+- 浏览器登录继续使用原 Proton 11.0-90624 ARM64EC；官方战网登录单独选择 GameNative Proton 11.0-3 ARM64EC（2026-12-03 release，源码 commit 4e69a3f34c9346413f864108fe83e39688c3ca04），其构建脚本包含 GameNative/proton-wine PR #122 的跨进程 Vulkan readback、Android X11 窗口层级补丁及 ARM64EC syscall 修复。两种登录共用同一个 wow_forever 容器、同一个 .wine prefix、G: 游戏根目录、Wow-ARM64.exe、DXVK 与 FEXCore 2609；只按登录模式切换 wineVersion，不创建第二个容器。官方运行时的 i386 补充包由同一 11.0-3 WCP 生成，只补缺失文件，不覆盖现有 prefix 文件。由于旧 prefix 中已有的 90624 内置 DLL 不会被覆盖，11.0-3 与 prefix 内置 DLL 的版本一致性仍需实机验证。
 - 按需 HTTPS 下载国服官方安装器，检查大小与 PE 文件头、缓存私有目录。Windows 安装器及登录/MFA 由用户完成。安装器不进行魔兽安装。
 - ARM64 helper 通过 Windows 官方 Agent 本地接口登记 G:，只 GET /agent、GET /game/wowf、POST /register，拒绝覆盖不明已有安装，校验 HTTP/业务错误、登记路径，失败停止，无安装/更新/修复/卸载回退。公开 macOS Agent 资料：https://us.forums.blizzard.com/en/wow/t/2395842 。国服 Windows Agent 的 register 行为未经实机验证。
 - 复用 WeHavePhones 公开国服安装器地址及启动参数思路，不引用其运行时或已安装数据。参考 https://github.com/ashmerra/wehavephones 。官方战网本身可能修改/更新游戏数据，非只读沙箱；不自动点击 Play，不自动卸载或更新游戏，不关闭官方服务以强制登录。
@@ -29,3 +29,10 @@ VC1092 手机探针 cmd.exe PE=332，退出 3221225781（0xc0000135），Wine �
 
 ## 修订 5：WHP 源码移植
 详见 [WHP 源码移植记录](WHP_OFFICIAL_LOGIN_PORT.md)。VC1093 构建失败，不发布；此版继续原运行时并使用真实 WHP AgentPipe/Java 协议客户端。上游 /register 扩展尚待实机验证。
+
+
+## 2026-12-07：官方战网绘制运行时 A/B
+- 官方模式选择独立目录 `proton-11.0-3-arm64ec`，来自 GameNative 发布 `proton-11.0-3-20261203`，SHA256 `c4be4fd1e883ee67b4a73fecc1fbc6e74d96e8869e2d4ed8febad092121d8a78`；源码提交 `4e69a3f34c9346413f864108fe83e39688c3ca04`。上游构建脚本确认包含 PR #122 的 `dlls_win32u_vulkan_c_other_process_readback.patch`、`dlls_winex11_drv_init_c.patch` 与 ARM64EC copyable syscall patch。
+- 浏览器登录仍选择原 `proton-11.0-90624-arm64ec`，不删除旧 runtime。官方模式只切换容器的 Wine runtime 版本，继续使用同一容器与 .wine prefix；官方模式 32 位补充包来自 11.0-3 自身，已有 prefix 文件不覆盖。旧 prefix DLL 与新 runtime 的混合兼容性是本轮明确测试项。
+- 安装新版 APK 时覆盖安装，不卸载旧 APK、不清理容器、不清理游戏目录。先测官方模式：战网窗口是否正常绘制、输入是否可用、登录是否完成；不要点击魔兽安装/更新/修复/卸载。再切回浏览器模式，确认旧登录仍可启动。
+- 若仍为空白/重复齿轮，退出并导出 `official-bnet.log`、`official-bnet-helper.log`、`last-run.log`；同时记录手机型号、Android 版本、GPU/驱动名称、官方模式首次/二次启动结果。此 APK 只验证上游补丁是否适配本机，不预先宣称 2800、243 或 CEF 故障已解决。
