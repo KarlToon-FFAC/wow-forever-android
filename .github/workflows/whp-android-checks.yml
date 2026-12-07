@@ -21,6 +21,8 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.22.1" >/dev/null
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - name: Test private probe staging and fail-closed result handling
+        run: python3 tools/whp-runtime/test_run_device_probe.py
       - name: Compile Android adapter and run focused unit tests
         run: |
           chmod +x gradlew
@@ -31,6 +33,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/whp-device-probe"
           cp app/build/outputs/apk/modern/debug/app-modern-debug.apk "$RUNNER_TEMP/whp-device-probe/probe-app.apk"
           cp app/build/outputs/apk/androidTest/modern/debug/app-modern-debug-androidTest.apk "$RUNNER_TEMP/whp-device-probe/probe-test.apk"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump badging "$RUNNER_TEMP/whp-device-probe/probe-app.apk" > "$RUNNER_TEMP/probe-app-badging.txt"
+          "$aapt" dump badging "$RUNNER_TEMP/whp-device-probe/probe-test.apk" > "$RUNNER_TEMP/probe-test-badging.txt"
+          "$aapt" dump xmltree "$RUNNER_TEMP/whp-device-probe/probe-test.apk" AndroidManifest.xml > "$RUNNER_TEMP/probe-test-manifest.txt"
+          grep -F "package: name='app.wowforever.portrait.whpprobe'" "$RUNNER_TEMP/probe-app-badging.txt"
+          grep -F "package: name='app.wowforever.portrait.whpprobe.test'" "$RUNNER_TEMP/probe-test-badging.txt"
+          grep -E 'android:targetPackage.*="app\.wowforever\.portrait\.whpprobe"' "$RUNNER_TEMP/probe-test-manifest.txt"
           (cd "$RUNNER_TEMP/whp-device-probe" && sha256sum *.apk > SHA256SUMS)
           cp tools/whp-runtime/run_device_probe.py "$RUNNER_TEMP/whp-device-probe/"
           cp docs/WHP_RUNTIME_PORT_PHASE2D.md "$RUNNER_TEMP/whp-device-probe/"
