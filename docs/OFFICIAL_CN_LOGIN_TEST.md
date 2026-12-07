@@ -20,3 +20,6 @@
 
 ## P0 修订 2：旧 prefix 的 32 位组件恢复
 VC1090 的准备失败发生于 Wine 启动之前，原日志只在准备完成后生成。CI 证明补充包包含 1012 个 i386 runtime 条目及 49 个 prefix PE 文件。旧容器的 syswow64 缺少 ContainerManager 创建新 prefix 时从 i386-windows 补齐的内置库，这是目前的首要假设，手机端未证实。修订版增加幂等的缺失库补齐、不替换已有文件，校验 4 个核心 DLL 的 PE machine=0x014c，真实构建包预检与两个 JVM 回归测试。任何准备失败都在 official-bnet.log 记录准备开始、解压计数、关键文件长度/架构和异常。保留 VC1090 已恢复的组件，覆盖安装后无需清除缓存或游戏文件。若再次失败只需先提交 official-bnet.log；后两个日志仅在 Wine/helper/游戏实际运行后才可能生成。
+
+## P0 修订 3：安装器生命周期与临时桌面
+VC1091 实机日志已确认 syswow64 从12到1023个文件，核心4个 DLL 架构通过，安装器下载正常，ARM64 helper 已运行。但截图显示 helper 判定战网未安装；旧代码未记录 bootstrapper exit code，也未等待其可能派生的子进程，无法确认是 32-bit 执行失败还是异步安装未完成。修订版仅在官方战网未安装时使用 1280x800 临时横屏桌面，仍用同一容器，不写回游戏分辨率或 portraitMode。安装阶段记录 i386 cmd.exe PE machine/等待结果/退出码、安装器 PE machine/退出码/耗时、安装相关进程计数，启动子进程后给45秒发现窗口或安装完成的宽限，总限时20分钟。仅首次安装启用 Wine process/seh 调试日志。首次安装结束后退出并重新启动，恢复原游戏画面。已安装战网的竖屏登录显示优化仍需单独实机验证。禁止在安装阶段点击游戏安装或开始游戏。日志仍为 official-bnet.log、official-bnet-helper.log、last-run.log；helper 保留阶段历史。未引入新兼容层，不删除游戏或用户数据。

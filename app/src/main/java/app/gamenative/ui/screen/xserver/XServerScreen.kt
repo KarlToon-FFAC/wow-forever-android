@@ -463,6 +463,11 @@ fun XServerScreen(
         ContainerUtils.getContainer(context, appId)
     }
     val activity = remember(context) { BrightnessManager.findActivity(context) }
+    // Only first-time official installer uses a temporary desktop. Game preferences remain untouched.
+    val officialSetup = remember(container) {
+        container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsSetup(container)
+    }
+    val sessionScreenSize = if (officialSetup) "1280x800" else container.screenSize
 
     DisposableEffect(activity) {
         onDispose {
@@ -482,7 +487,8 @@ fun XServerScreen(
 
     PluviaApp.events.emit(
         AndroidEvent.SetAllowedOrientation(
-            if (container.isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
+            if (officialSetup) EnumSet.of(Orientation.LANDSCAPE, Orientation.REVERSE_LANDSCAPE)
+            else if (container.isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
             else PrefManager.allowedOrientation,
         ),
     )
@@ -495,7 +501,7 @@ fun XServerScreen(
                 audioDriver = container.audioDriver,
                 dxwrapper = container.dxWrapper,
                 dxwrapperConfig = DXVKHelper.parseConfig(container.dxWrapperConfig),
-                screenSize = container.screenSize,
+                screenSize = sessionScreenSize,
             ),
         )
     }
@@ -1832,7 +1838,7 @@ fun XServerScreen(
         }
     }
 
-    val isPortrait = container.isPortraitMode
+    val isPortrait = container.isPortraitMode && !officialSetup
     val splitHud = isPortrait && SPLIT_HUD_ENABLED
     // var launchedView by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1965,7 +1971,7 @@ fun XServerScreen(
                     ?.getComponent<XServerComponent>(XServerComponent::class.java)
                     ?.xServer
             val xServerToUse = existingXServer ?: XServer(
-                ScreenInfo(container.screenSize),
+                ScreenInfo(sessionScreenSize),
                 usrGlibc,
                 false,
             )
@@ -2012,7 +2018,7 @@ fun XServerScreen(
                     setPortraitHoldDragEnabled(isPortrait && container.id == CONTAINER_ID)
                     if (container.isDisableMouseInput()) {
                         setTouchscreenMouseDisabled(true)
-                    } else if (isPortrait || container.isTouchscreenMode()) {
+                    } else if (officialSetup || isPortrait || container.isTouchscreenMode()) {
                         setTouchscreenMode(true)
                         setGestureConfig(currentGestureConfig)
                     }
@@ -3940,7 +3946,8 @@ private fun setupXEnvironment(
         // Wine logging costs CPU on every FIXME/ERR. Keep it off for play; the preference turns it back on.
         // +debugstr forwards the client's own OutputDebugString diagnostics to last-run.log; unlike +seh it is
         // cheap and does not trip the anti-cheat timing check. The client reports a refused session only there.
-        envVars.put("WINEDEBUG", if (enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
+        val officialInstaller = container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsSetup(container)
+        envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+process,+seh" else if (enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
         envVars.remove("DXVK_FRAME_RATE")
         envVars.remove("VKD3D_FRAME_RATE")
         if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1")

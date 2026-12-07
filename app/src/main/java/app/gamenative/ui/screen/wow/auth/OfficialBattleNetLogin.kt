@@ -26,6 +26,8 @@ internal object OfficialBattleNetLogin {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply()
     }
 
+    fun needsSetup(container: Container): Boolean = !installed(File(container.rootDir, ".wine"))
+
     private fun installed(prefix: File): Boolean =
         listOf("Program Files (x86)", "Program Files").any {
             File(prefix, "drive_c/$it/Battle.net/Battle.net.exe").isFile
@@ -196,7 +198,7 @@ internal object OfficialBattleNetLogin {
             check(isPe(installer)) { "国服战网安装器尚未准备" }
             installer.copyTo(File(directory, INSTALLER), overwrite = true)
         }
-        log(context, "start: official mode; same container; game executable unchanged")
+        log(context, "start: official mode; same container; game executable unchanged; setup=" + needsSetup(container))
         return "C:\\wow-official\\$HELPER"
     }
 

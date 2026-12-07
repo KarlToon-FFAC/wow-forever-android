@@ -11,6 +11,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <ctype.h>
+#include <shellapi.h>
 
 #define LOGFILE L"C:\\wow-official\\official.log"
 #define AGENT_DIR L"C:\\ProgramData\\Battle.net\\Agent"
@@ -208,6 +209,85 @@ done:
 static void warn(const wchar_t *message) {
     MessageBoxW(NULL,message,L"WoW Forever - Official CN login",MB_OK|MB_ICONINFORMATION);
 }
+/* The bootstrapper may exit while its setup child and Agent continue. */
+static int setup_processes(void) {
+    HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+    if(snap==INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W p={0}; p.dwSize=sizeof(p);
+    int found=0;
+    if(Process32FirstW(snap,&p)) do {
+        wchar_t lower[MAX_PATH];
+        wcsncpy(lower,p.szExeFile,MAX_PATH-1); lower[MAX_PATH-1]=0;
+        CharLowerBuffW(lower,(DWORD)wcslen(lower));
+        if(wcsstr(lower,L"battle.net") || wcsstr(lower,L"battlenet") ||
+           !wcscmp(lower,L"agent.exe") || wcsstr(lower,L"blizzard")) {
+            found++;
+        }
+    }while(Process32NextW(snap,&p));
+    CloseHandle(snap); return found;
+}
+static void seed_bnet_config(void) {
+    wchar_t appdata[1024], folder[1200], path[1400];
+    DWORD n=GetEnvironmentVariableW(L"APPDATA",appdata,1024);
+    if(!n || n>=1024) { note("APPDATA unavailable",0,0); return; }
+    swprintf(folder,1200,L"%ls\\Battle.net",appdata);
+    CreateDirectoryW(folder,NULL);
+    swprintf(path,1400,L"%ls\\Battle.net.config",folder);
+    if(file_exists(path)) return;
+    HANDLE f=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(f==INVALID_HANDLE_VALUE) { note("seed config error",GetLastError(),0); return; }
+    const char json[]="{\"Client\":{\"HardwareAcceleration\":\"false\",\"AutoLogin\":\"true\"}}\r\n";
+    DWORD wrote=0; WriteFile(f,json,sizeof(json)-1,&wrote,NULL); CloseHandle(f);
+    note("seed config bytes",wrote,0);
+}
+static int pe_machine(const wchar_t *path) {
+    FILE *f=_wfopen(path,L"rb");
+    if(!f) return 0;
+    unsigned char hdr[64], pe[6]; unsigned long offset=0; int machine=0;
+    if(fread(hdr,1,64,f)==64 && hdr[0]=='M' && hdr[1]=='Z') {
+        offset=(unsigned long)hdr[60] | ((unsigned long)hdr[61]<<8) |
+            ((unsigned long)hdr[62]<<16) | ((unsigned long)hdr[63]<<24);
+        if(offset<=16*1024*1024 && fseek(f,(long)offset,SEEK_SET)==0 &&
+           fread(pe,1,6,f)==6 && !memcmp(pe,"PE\0\0",4)) machine=pe[4]|(pe[5]<<8);
+    }
+    fclose(f); return machine;
+}
+static int probe_i386(void) {
+    const wchar_t *cmd=L"C:\\windows\\syswow64\\cmd.exe";
+    int machine=pe_machine(cmd);
+    note("i386 cmd machine",machine,0);
+    if(machine!=0x14c) return 0;
+    HANDLE h=launch(cmd,L"/d /c exit 0");
+    if(!h) return 0;
+    DWORD wait=WaitForSingleObject(h,30000), code=0xffffffff;
+    GetExitCodeProcess(h,&code); CloseHandle(h);
+    note("i386 cmd wait / exit",wait,code);
+    return wait==WAIT_OBJECT_0 && code==0;
+}
+static int wait_setup(HANDLE install) {
+    DWORD started=GetTickCount(), exit_code=0xffffffff, ended=0;
+    int exited=0, last=-1;
+    for(;;) {
+        if(!exited && WaitForSingleObject(install,0)==WAIT_OBJECT_0) {
+            GetExitCodeProcess(install,&exit_code);
+            exited=1; ended=GetTickCount();
+            note("installer exit code / elapsed ms",exit_code,ended-started);
+        }
+        int count=setup_processes();
+        if(count!=last) { note("setup family count",count,GetTickCount()-started); last=count; }
+        if(bnet_path() && exited) {
+            note("installed executable detected",GetTickCount()-started,0); return 1;
+        }
+        /* Give asynchronous children time to create their window / install. */
+        if(exited && GetTickCount()-ended>=45000 && count==0) {
+            note("setup exited without installed client",exit_code,0); return 0;
+        }
+        if(GetTickCount()-started>=20*60*1000UL) {
+            note("installer wait timeout",exit_code,count); return 0;
+        }
+        Sleep(1000);
+    }
+}
 static void monitor(void) {
     int seen=0,empty=0;
     for (;;) {
@@ -227,7 +307,7 @@ static void monitor(void) {
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) {
     (void)instance; (void)previous; (void)args; (void)show;
-    FILE *f=_wfopen(LOGFILE,L"w"); if(f) fclose(f);
+    FILE *f=_wfopen(LOGFILE,L"a"); if(f) { fputs("\n--- official session ---\n",f); fclose(f); }
     note("official launcher start",0,0);
     if(!dir_exists(L"G:\\Data") || !file_exists(L"G:\\.build.info") ||
        !file_exists(L"G:\\_forever_\\Wow-ARM64.exe")) {
@@ -244,11 +324,25 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
             RegSetValueExW(key,L"ClientSideGraphics",0,REG_SZ,(const BYTE*)value,sizeof(value));
             RegCloseKey(key);
         }
+        seed_bnet_config();
+        note("installer PE machine",pe_machine(INSTALLER),0);
+        if(!probe_i386()) {
+            warn(L"32-bit Windows execution test failed. Return to the Android launcher and send the official helper and last-run logs.");
+            return 1;
+        }
+        note("installer launching",0,0);
         HANDLE install=launch(INSTALLER,L"--disable-gpu --enable-features=NetworkServiceInProcess2 --js-flags=--no-opt");
         if(!install) { warn(L"Cannot launch CN Battle.net installer."); return 1; }
-        WaitForSingleObject(install,20*60*1000); CloseHandle(install);
-        if(!bnet_path()) { warn(L"Complete Battle.net installation, then exit and start again."); return 1; }
+        int installed=wait_setup(install);
+        CloseHandle(install);
+        if(!installed || !bnet_path()) {
+            warn(L"Battle.net installer did not finish. Return to Android and send official-bnet-helper.log and last-run.log. Do not reinstall WoW.");
+            return 1;
+        }
         note("official launcher installed",0,0);
+        warn(L"Battle.net is installed. Close this setup session and launch again to use your normal game display and register the existing G: game. Do not install WoW.");
+        if(process_exists(L"Battle.net.exe")) monitor();
+        return 0;
     }
     if(process_exists(L"Battle.net.exe")) {
         warn(L"First installation complete. Sign in to CN Battle.net if needed, then close it and return to the Android launcher. Start again to register the existing game. Do not install or uninstall WoW.");
