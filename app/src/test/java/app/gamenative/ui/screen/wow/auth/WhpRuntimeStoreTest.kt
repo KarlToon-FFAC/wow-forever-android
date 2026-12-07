@@ -59,4 +59,30 @@ class WhpRuntimeStoreTest {
         assertFalse(WhpLoaderProbe.Result(1, false, "wine-10.0").passed)
         assertFalse(WhpLoaderProbe.Result(null, true, "wine-10.0").passed)
     }
+
+    @Test fun whpSocketsArePrivateAndIdempotent() {
+        val port = temp.newFolder("whp-runtime-port")
+        val guest = File(port, "guest").apply { mkdir() }
+        val host = temp.newFolder("host")
+        val keep = File(host, "tmp/.X11-unix/keep").apply { parentFile!!.mkdirs(); writeText("keep") }
+        val env = WhpHostSockets.connect(port, guest, host)
+        assertEquals(File(host, "tmp/.sysvshm/SM0").absolutePath, env["ANDROID_SYSVSHM_SERVER"])
+        assertEquals(File(host, "tmp/.sound/AS0").absolutePath, env["ANDROID_ALSA_SERVER"])
+        assertEquals(File(host, "tmp/.X11-unix").absolutePath,
+            java.nio.file.Files.readSymbolicLink(File(guest, "usr/tmp/.X11-unix").toPath()).toString())
+        assertEquals(env, WhpHostSockets.connect(port, guest, host))
+        assertEquals("keep", keep.readText())
+        assertFalse(File(host, "usr/tmp").exists())
+    }
+
+    @Test fun whpSocketConflictsDoNotOverwriteDirectories() {
+        val port = temp.newFolder("whp-runtime-port")
+        val guest = File(port, "guest").apply { mkdir() }
+        val host = temp.newFolder("host")
+        val keep = File(guest, "usr/tmp/.sound/keep").apply { parentFile!!.mkdirs(); writeText("keep") }
+        assertThrows(IllegalStateException::class.java) { WhpHostSockets.connect(port, guest, host) }
+        assertEquals("keep", keep.readText())
+        assertFalse(java.nio.file.Files.isSymbolicLink(File(guest, "usr/tmp/.X11-unix").toPath()))
+        assertThrows(IllegalStateException::class.java) { WhpHostSockets.connect(port, host, guest) }
+    }
 }
