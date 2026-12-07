@@ -23,3 +23,6 @@ VC1090 的准备失败发生于 Wine 启动之前，原日志只在准备完成�
 
 ## P0 修订 3：安装器生命周期与临时桌面
 VC1091 实机日志已确认 syswow64 从12到1023个文件，核心4个 DLL 架构通过，安装器下载正常，ARM64 helper 已运行。但截图显示 helper 判定战网未安装；旧代码未记录 bootstrapper exit code，也未等待其可能派生的子进程，无法确认是 32-bit 执行失败还是异步安装未完成。修订版仅在官方战网未安装时使用 1280x800 临时横屏桌面，仍用同一容器，不写回游戏分辨率或 portraitMode。安装阶段记录 i386 cmd.exe PE machine/等待结果/退出码、安装器 PE machine/退出码/耗时、安装相关进程计数，启动子进程后给45秒发现窗口或安装完成的宽限，总限时20分钟。仅首次安装启用 Wine process/seh 调试日志。首次安装结束后退出并重新启动，恢复原游戏画面。已安装战网的竖屏登录显示优化仍需单独实机验证。禁止在安装阶段点击游戏安装或开始游戏。日志仍为 official-bnet.log、official-bnet-helper.log、last-run.log；helper 保留阶段历史。未引入新兼容层，不删除游戏或用户数据。
+
+## P0 修订 4：恢复原先配置的 FEXCore 2609-0
+VC1092 手机探针 cmd.exe PE=332，退出 3221225781（0xc0000135），Wine 报 wow:load_64bit_module failed to load dll。32 位库完整，故障位于 64 位 WoW64 模块加载。仓库默认 FEXCore，容器指定 2609-0，Bionic 启动时 HODLL=libwow64fex.dll；APK 没有 fexcore/ 对应资产，旧 extractEmulatorsDlls 未检查返回值即写入 appliedFexcoreVersion。此为最强假设，具体缺失模块仍待探针验证。使用 GameNative 官方 manifest 中 FEXCore 2609-0 的下载地址 https://downloads.gamenative.app/FEXCore-2609.wcp，CI 只提取白名单 DLL/可选 ARM64 Unix 模块并校验架构、记录源包及文件 SHA256（上游 manifest 没有固定哈希，不声称已独立验证发布者签名）。仅官方模式补齐原配置组件，不换模拟器、不覆盖不一致的原文件、不复制或删除游戏资源。新增 helper 对四个 64 位模块和 HODLL 的可见性诊断、Wine loaddll/wow 诊断；32 位探针仍为硬门禁。CI 预检、实机 32 位执行和战网安装仍需通过。

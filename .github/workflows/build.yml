@@ -44,6 +44,14 @@ jobs:
             python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp
           fi
 
+      - name: Restore upstream configured FEXCore 2609 assets (official mode only)
+        if: github.ref == 'refs/heads/feat/official-battlenet-login'
+        run: |
+          curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "$RUNNER_TEMP/FEXCore-2609.wcp" https://downloads.gamenative.app/FEXCore-2609.wcp
+          sha256sum "$RUNNER_TEMP/FEXCore-2609.wcp"
+          python3 tools/prepare_official_bnet_fex.py "$RUNNER_TEMP/FEXCore-2609.wcp" app/src/main/assets/bundled_components/official-fex-2609
+          python3 tools/test_prepare_official_bnet_fex.py
+
       # Secrets Gradle 插件没有 local.properties 不配置项目
       - name: Write local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties

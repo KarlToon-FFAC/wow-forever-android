@@ -122,6 +122,8 @@ internal object OfficialBattleNetLogin {
                 runtimeMarker.writeText("90624-v2")
                 prefixMarker.writeText("90624-v2")
             }
+            onStatus("检查现有 FEXCore 2609 WoW64 模块…")
+            OfficialBnetFex.ensure(context, container, proton) { log(context, it) }
             if (!installed(prefix)) {
                 onStatus("下载官方国服战网安装器…")
                 log(context, "installer download begin")

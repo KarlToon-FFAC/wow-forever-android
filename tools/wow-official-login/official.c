@@ -254,6 +254,16 @@ static int pe_machine(const wchar_t *path) {
 }
 static int probe_i386(void) {
     const wchar_t *cmd=L"C:\\windows\\syswow64\\cmd.exe";
+    const wchar_t *modules[] = {L"C:\\windows\\system32\\wow64.dll",
+        L"C:\\windows\\system32\\wow64win.dll", L"C:\\windows\\system32\\libwow64fex.dll",
+        L"C:\\windows\\system32\\libarm64ecfex.dll"};
+    const char *labels[] = {"wow64 PE machine", "wow64win PE machine",
+        "libwow64fex PE machine", "libarm64ecfex PE machine"};
+    for(unsigned i=0;i<sizeof(modules)/sizeof(modules[0]);++i)
+        note(labels[i],pe_machine(modules[i]),file_exists(modules[i]));
+    wchar_t hodll[256]={0};
+    DWORD length=GetEnvironmentVariableW(L"HODLL",hodll,256);
+    note("HODLL selects libwow64fex",length>0&&length<256&&!_wcsicmp(hodll,L"libwow64fex.dll"),length);
     int machine=pe_machine(cmd);
     note("i386 cmd machine",machine,0);
     if(machine!=0x14c) return 0;

@@ -3947,7 +3947,7 @@ private fun setupXEnvironment(
         // +debugstr forwards the client's own OutputDebugString diagnostics to last-run.log; unlike +seh it is
         // cheap and does not trip the anti-cheat timing check. The client reports a refused session only there.
         val officialInstaller = container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsSetup(container)
-        envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+process,+seh" else if (enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
+        envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+process,+seh,+loaddll,+wow" else if (enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
         envVars.remove("DXVK_FRAME_RATE")
         envVars.remove("VKD3D_FRAME_RATE")
         if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1")
