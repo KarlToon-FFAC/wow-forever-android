@@ -152,11 +152,16 @@ def main(apk, candidate, reference, prefix, output):
         entries = {}
         merge(entries, archive(asset("assets/imagefs.txz"), "xz", "base"), label="base")
         merge(entries, archive(asset("assets/imagefs_patches.tzst"), "zstd", "patch"), label="patch")
+        for name, label in [("assets/graphics_driver/wrapper.tzst", "wrapper"),
+                            ("assets/graphics_driver/extra_libs.tzst", "graphics-extra"),
+                            ("assets/layers.tzst", "layers")]:
+            merge(entries, archive(asset(name), "zstd", label), label=label)
         wine = "opt/proton-10.0-34-arm64ec"
         need(not any(n == wine or n.startswith(wine + "/") for n in entries), "runtime destination not clean")
         merge(entries, archive(runtime, "zstd", "wine"), base=wine, label="wine")
         essential = [wine + "/bin/wine", wine + "/bin/wineserver",
-                     wine + "/lib/wine/aarch64-unix/ntdll.so", "usr/lib/libandroid-sysvshm.so"]
+                     wine + "/lib/wine/aarch64-unix/ntdll.so", "usr/lib/libandroid-sysvshm.so",
+                     "usr/lib/libvulkan_wrapper.so", "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json"]
         need(all(n in entries for n in essential), "missing essential guest files")
         # Account/container homes are constructed separately from the verified prefix.
         need(not any(n.startswith("home/xuser-") for n in entries), "unexpected pre-existing container")

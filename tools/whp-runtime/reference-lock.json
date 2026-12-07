@@ -18,6 +18,7 @@
     "assets/dxwrapper/dxvk-2.3.1-arm64ec-gplasync.tzst",
     "assets/dxwrapper/aarch64/dxvk-2.3.1.tzst",
     "assets/graphics_driver/wrapper.tzst",
+    "assets/layers.tzst",
     "assets/graphics_driver/extra_libs.tzst",
     "assets/graphics_driver/adrenotools-turnip26.3.0-devel-1b51639c20.tzst",
     "assets/wehavephones/wehavephones-runtime-profiles.json",

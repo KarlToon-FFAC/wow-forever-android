@@ -45,7 +45,7 @@ internal object WhpGuestProcess {
         return env
     }
 
-    private fun execute(guest: WhpGuestRoot.Guest, binary: String, args: List<String>,
+    internal fun execute(guest: WhpGuestRoot.Guest, binary: String, args: List<String>,
                         env: Map<String, String>, seconds: Long): Result {
         check(binary == "wine" || binary == "wineserver")
         val executable = File(guest.wine, "bin/$binary")
