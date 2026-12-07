@@ -84,9 +84,23 @@ with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
     # Verify the exact final compressed artifact and its directory ordering.
     packed = subprocess.check_output(["zstd", "-dc", str(destination)])
     with tarfile.open(fileobj=io.BytesIO(packed), mode="r:") as verify:
-        names = [m.name for m in verify.getmembers()]
-        assert names[:2] == ["system32/", "syswow64/"], names[:4]
-        for path in files:
-            parent = path.rsplit("/", 1)[0] + "/"
-            assert names.index(parent) < names.index(path), (parent, path)
-    print("Verified WCP directory entries:", names[:2])
+        entries = verify.getmembers()
+        # Python's tarfile normalizes directory names by removing the trailing
+        # slash. Validate the TAR type flag, not a presentation detail in name.
+        assert len(entries) >= 2
+        directory_entries = entries[:2]
+        expected_directories = ["system32", "syswow64"]
+        actual_directories = [entry.name.rstrip("/") for entry in directory_entries]
+        assert actual_directories == expected_directories, actual_directories
+        assert all(entry.isdir() for entry in directory_entries), [
+            (entry.name, entry.type) for entry in directory_entries
+        ]
+
+        entry_positions = {entry.name.rstrip("/"): index for index, entry in enumerate(entries)}
+        dll_paths = [path for path in files if "/" in path]
+        assert dll_paths, "No DLL files were included in the output archive"
+        for path in dll_paths:
+            parent = path.split("/", 1)[0]
+            assert parent in entry_positions and path in entry_positions, (parent, path)
+            assert entry_positions[parent] < entry_positions[path], (parent, path)
+    print("Verified WCP directory entries:", actual_directories)
