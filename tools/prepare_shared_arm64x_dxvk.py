@@ -7,7 +7,7 @@ directories for regular-file entries. Explicit directory entries are required.
 import hashlib, io, json, pathlib, re, struct, subprocess, sys, tarfile
 
 source, destination = map(pathlib.Path, sys.argv[1:])
-expected = "cb5ee729c9451c6cf7efea8a877605cdb486d0b88c58e0c53fea609d9dbd21"
+expected = "cb5ee729c9451c6cf7efea8a877605cdb486d0b88c58c8e0c53fea609d9dbd21"
 assert hashlib.sha256(source.read_bytes()).hexdigest() == expected
 raw = subprocess.check_output(["zstd", "-dc", str(source)])
 with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
