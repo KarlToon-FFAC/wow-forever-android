@@ -1,0 +1,18 @@
+# 官方国服战网：上游兼容性收敛方案（2026-12-07）
+## VC1098 实机事实
+- helper 最后会话：registration deferred; UI only / Battle.net launch command started / Battle.net process observed。安装器此前 exit=0，32位 cmd exit=0，FEX 2609 六文件恢复通过。截图重复齿轮、空白 CEF 窗口，GL/Vulkan Android 显示后端切换并未改变现象。
+- 本次 last-run.log 有 4 条 handle_syscall_fault code=c0000005，均 addr=0x0 pc=0x0；没有 libcef、Mojo、80000003 文本。不能归因到 CEF 特定函数、FEX 或 WRITECOPY。X connection broken 发生在结束时，不单独证明 Android crash。
+- 登记 G: 根和 C: 具名同一目录均返回 HTTP200/error2800，VC1098 已暂停 POST。游戏根有 .build.info / _forever_/.flavor.info / Wow-ARM64.exe，未见 .product.db / .patch.result / Wow.exe / World of Warcraft Launcher.exe。缺失元数据是观察而非错误码的证明。不能伪造文件、改写 DB 或自动执行 install/update/repair/uninstall。
+## 一手上游证据
+1. https://github.com/ashmerra/wehavephones/blob/main/docs/WEHAVEPHONES_RUNTIME.md ：GE 11.0-5/7.1/7.2 与 CachyOS 11.0 的 CEF renderer Mojo 超时；选择完整 p10-ge34 + 配套 ntdll/wineserver/win32u/user32/FEX；其 flags 已移植，不等于移植运行时。禁止混装 Wine 10 DLL 到 11。WHP 也描述偶发空白冷启动及重启恢复。
+2. https://github.com/GameNative/proton-wine/pull/122 ：2026-11-09 merged 4967fba4258233624db3dcc831b560a4bd7c759d；作者报告 Galaxy Z Fold 8 / Adreno 840 / Turnip V38 从 Battle.net Play 进入 Wow Forever 游戏 60fps，单设备证据，未验证 CN/本机/243。两个直接相关的补丁 android/patches/common/dlls_win32u_vulkan_c_other_process_readback.patch、dlls_winex11_drv_init_c.patch；Android XServer 缺 XComposite，另进程的 Vulkan 图像复制回目标窗口，防止错误或陈旧画面。配套 ARM64X DXVK/VKD3D（兼容纯 ARM64 与 ARM64EC），非简单替换 exe；报告仍有偶发 spinner。
+3. 最小接近候选 GameNative/proton-wine proton-11.0-2-20261113，源 commit e4651fed55e6d7af8e430677e132f34dabe7a701：已直接读其两个 patch 与 build-step-arm64ec.sh，确认打包脚本含两 patch。官方资产 https://github.com/GameNative/proton-wine/releases/download/proton-11.0-2-20261113/proton-11.0-2-arm64ec.wcp SHA256 2cc5989b965a07c35d0eda5837e1e6fa37615e4c40dccd3773ff836b6b336b12，97845074 bytes。12月3日 11.0-3 是较新候选（非首选，需单独确认差异）。当前基础 jaredgei/components-v1 proton-11.0-90624-arm64ec.wcp SHA256 137807f4145b1b440075f83b2b1b3501d19c4eb618784b1a28418652cae3db03，当前 DXVK 2.4.1-wow-aarch64-test。不得将新旧 Proton 混装在同一路径。
+4. https://github.com/GameNative/proton-wine/pull/128：userspace ntsync wait-any 重复对象，Chromium 线程池忙等修复。现有配置 PROTON_NO_NTSYNC=1，不能认为这是本次根因。保留当前游戏同步策略，独立 A/B。
+5. https://github.com/The412Banner/proton-wine/releases：v18 11.0-14.1 有 #122 绘制实现，WINE_DISABLE_VULKAN_OPWR=0 激活，发布者注明 launcher GPU drawing 未测试。作为 Bionic 备选，不作为本机成功证明。
+6. https://github.com/metalsharp/MetalSharp-Wine/issues/50：ARM64 macOS CEF 回归，改回 --in-process-gpu 并修复 Mullion；非 Android 实现，借鉴 CEF 进程分离实验，非直接移植。
+7. https://github.com/epatnor/frostfireinstaller/blob/main/docs/technical-reference.md / https://wiki.nixos.org/wiki/Battle.net：WRITECOPY 修复、locationapi 禁用为其他平台经验。本机尚未看到 libcef 0x80000003，不能宣布同一故障。https://github.com/eliog/DeckForever：已有游戏 adopt 与缓存管理值得参考，不把 Linux x64 安装器直接用在 Android。
+## 决策与阶段门禁
+A. 优先在原 Proton 11 技术栈上验证 GameNative #122 成套 runtime。先 CI 固定资产哈希与检查完整 WCP/prefix、ELF/PE、配套 ARM64X DXVK/VKD3D；确认 FEX 配套及依赖来源。保持当前运行环境的旧版本不受影响，不能用 Wine 10/11 ABI 混装。正式分支不变。实验版更新运行时须有独立可回退的组件目录与 prefix 迁移策略；两种模式最终目标使用同一个通过验证的运行时，仅登录不同。不要默默切换用户正式运行时或引入第二种模拟器。
+B. 战网 UI 独立验证：保留同一套官方账号会话；优先收集 Battle.net 自身 Local/Roaming 日志中 CEF、renderer、Mojo、GPU process、崩溃模块及退出码，脱敏后导出。对照软件模式现有 flags 与上游 GPU 模式（不同时改多变量），明确 32bit CEF 进程、可见窗口、输入与登录闭环。可见游戏 UI 不是 Agent 登记成功的前置阻塞。无自动下载。只有证据指向 WRITECOPY 才测试对应变量，先确认 Wine 实现。不要根据截图直接宣布根因。
+C. 登记另行验证：先核对 DeckForever adopt、WHP Agent 产品发现及官方 root metadata；校验当前 wowf CN manifest 及 build info；查询只读 product state，记录 Agent 详细拒绝分类。官方支持的登记路径/必要 metadata 未查明前保持 POST 停用，禁止伪造产品数据库或自动修复/下载全量。
+D. 官方 Play 通过后检查同一 Wow-ARM64.exe PE、同一 Data，原有 GPU/1152 竖屏与布局可恢复；验证 243 与浏览器模式 A/B，明确区分官方 Realm 错误与 Wine。确认原登录方式、冷/热启动、返回、内存及 FPS 回归后才能正式发布。当前证据仅确定 UI 进程启动，不能承诺上游补丁解决本机。
