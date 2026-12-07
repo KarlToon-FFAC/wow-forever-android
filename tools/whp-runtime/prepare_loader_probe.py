@@ -68,11 +68,21 @@ def main(apk, candidate, report, out):
             for name in roots:
                 add(wine,resolve(wi,name),"wine/"+name,"runtime:"+name)
             missing=set(); handled=set()
+            android_system={"libc.so","libdl.so","libm.so","liblog.so","libandroid.so"}
+            providers={pathlib.PurePosixPath(n).name for n in entries}
+            providers.update(e["soname"] for e in entries.values() if e["soname"])
+            supplied=set(); system_needed=set()
             while queue:
                 lib=queue.pop()
                 if lib in handled: continue
                 handled.add(lib)
                 require(re.fullmatch(r"[A-Za-z0-9_.+-]+",lib) is not None,"invalid DT_NEEDED name")
+                if lib in providers:
+                    supplied.add(lib)
+                    continue
+                if lib in android_system:
+                    system_needed.add(lib)
+                    continue
                 # Use the exact upstream guest library when present, not a similarly named host lib.
                 choices=[(overlay,ov,"usr/lib/"+lib,"imagefs-patch"),(img,im,"usr/lib/"+lib,"imagefs"),
                          (wine,wi,"lib/"+lib,"runtime")]
@@ -80,12 +90,14 @@ def main(apk, candidate, report, out):
                     m=resolve(table,name)
                     if m is not None:
                         add(tar,m,"host-lib/"+lib,origin+":"+name)
+                        providers.add(lib)
+                        supplied.add(lib)
                         break
                 else: missing.add(lib)
             output={"schema":1,"source":ref["source"],"kind":"wine-version-only","files":list(entries.values()),
-                    "unresolvedNeeded":sorted(missing),"note":"Unresolved entries may be Android system libraries. Device linker is authoritative. No XServer/graphics/game execution."}
+                    "unresolvedNeeded":sorted(missing),"suppliedNeeded":sorted(supplied),"androidSystemNeeded":sorted(system_needed),"note":"Android system dependencies still require actual device linker verification. No XServer/graphics/game execution."}
             (out/"manifest.json").write_text(json.dumps(output,indent=2)+"\n")
-            print("Loader probe",len(entries),"ELFs; unresolved:",sorted(missing))
+            print("Loader probe",len(entries),"ELFs; unresolved:",sorted(missing),"; supplied:",sorted(supplied),"; Android system:",sorted(system_needed))
 
 if __name__=="__main__":
     main(*map(pathlib.Path,sys.argv[1:]))

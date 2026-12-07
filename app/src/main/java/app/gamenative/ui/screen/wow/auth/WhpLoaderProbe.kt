@@ -19,6 +19,13 @@ internal object WhpLoaderProbe {
     internal fun validPath(path: String): Boolean =
         safePath.matches(path) && path.split('/').all { it.isNotEmpty() && it != "." && it != ".." }
 
+    internal fun libraryPath(stage: File): String = listOf(
+        File(stage, "host-lib").absolutePath,
+        File(stage, "wine/lib/wine/aarch64-unix").absolutePath,
+        File(stage, "wine/lib").absolutePath,
+        "/system/lib64"
+    ).joinToString(":")
+
     /** Staging is private to this probe, never shared ImageFS or a real container. */
     @Synchronized
     fun run(context: Context, raw: String, open: (String) -> InputStream): Result {
@@ -28,6 +35,7 @@ internal object WhpLoaderProbe {
         check(root.isDirectory || root.mkdirs())
         check(!Files.isSymbolicLink(root.toPath()))
         val stage = Files.createTempDirectory(root.toPath(), ".probe-").toFile()
+        var launched: Process? = null
         try {
             val rows = manifest.getJSONArray("files")
             val paths = HashSet<String>()
@@ -55,10 +63,11 @@ internal object WhpLoaderProbe {
                 put("TMPDIR", tmp.absolutePath)
                 put("WINEPREFIX", File(home, ".wine").absolutePath)
                 put("PATH", File(stage, "wine/bin").absolutePath + ":/system/bin")
-                put("LD_LIBRARY_PATH", File(stage, "host-lib").absolutePath + ":/system/lib64")
+                put("LD_LIBRARY_PATH", libraryPath(stage))
                 put("WINEDEBUG", "-all")
             }
             val process = builder.start()
+            launched = process
             val finished = try { process.waitFor(15, TimeUnit.SECONDS) }
                 finally { if (process.isAlive) { process.destroyForcibly(); process.waitFor(3, TimeUnit.SECONDS) } }
             check(!process.isAlive) { "Probe process did not terminate" }
@@ -74,6 +83,8 @@ internal object WhpLoaderProbe {
             Files.move(reportTmp.toPath(), File(root, "last-result.json").toPath(),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             return result
-        } finally { stage.deleteRecursively() }
+        } finally {
+            if (launched?.isAlive != true) stage.deleteRecursively()
+        }
     }
 }

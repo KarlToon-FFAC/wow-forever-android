@@ -47,6 +47,9 @@ class WhpRuntimeStoreTest {
     }
 
     @Test fun loaderPathsAndVersionGate() {
+        val paths = WhpLoaderProbe.libraryPath(temp.root).split(':')
+        assertEquals(File(temp.root, "wine/lib/wine/aarch64-unix").absolutePath, paths[1])
+        assertEquals("/system/lib64", paths.last())
         assertTrue(WhpLoaderProbe.validPath("wine/bin/wine"))
         assertFalse(WhpLoaderProbe.validPath("wine/../runtime"))
         assertFalse(WhpLoaderProbe.validPath("host-lib//libc.so"))
