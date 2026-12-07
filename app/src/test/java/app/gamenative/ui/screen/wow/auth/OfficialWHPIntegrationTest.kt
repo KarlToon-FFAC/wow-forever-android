@@ -31,17 +31,30 @@ class OfficialWHPIntegrationTest {
         assertTrue(setup.contains("Battle.net-Setup-CN.exe\" --disable-gpu"))
     }
 
-    @Test fun uiProfilesKeepOnlyGraphicsVariable() {
-        val gpu = OfficialBnetUiProfile.fromId(null)
-        val software = gpu.next()
-        assertEquals(OfficialBnetUiProfile.GPU, gpu)
-        assertEquals(gpu, OfficialBnetUiProfile.fromId("jitless"))
-        assertEquals(gpu, OfficialBnetUiProfile.fromId("legacy-no-opt"))
-        assertTrue(gpu.gpu)
+    @Test fun compositorProfilesIsolateOneSwitchAndKeepGpuEngine() {
+        val def = OfficialBnetUiProfile.NO_DCOMP
+        val inProcess = OfficialBnetUiProfile.IN_PROCESS
+        val control = OfficialBnetUiProfile.GPU
+        val software = OfficialBnetUiProfile.LEGACY
+        for (id in listOf(null, "gpu-arm64x", "jitless", "legacy-no-opt", "unknown")) {
+            assertEquals(def, OfficialBnetUiProfile.fromId(id))
+        }
+        assertTrue(def.gpu)
+        assertTrue(inProcess.gpu)
+        assertTrue(control.gpu)
         assertFalse(software.gpu)
-        assertEquals(gpu.flags, software.flags.removePrefix("--disable-gpu "))
-        assertEquals(software, OfficialBnetUiProfile.fromId(software.id))
-        assertEquals(gpu, software.next())
+        assertEquals(control.flags + " --disable-direct-composition", def.flags)
+        assertEquals(control.flags + " --in-process-gpu", inProcess.flags)
+        assertEquals("--disable-gpu " + control.flags, software.flags)
+        for (profile in OfficialBnetUiProfile.values()) {
+            assertEquals(profile, OfficialBnetUiProfile.fromId(profile.id))
+            val setup = WeHavePhonesLaunchPlan.installerBat("C:\\wow-official\\Battle.net-Setup-CN.exe", true, profile.flags)
+            assertTrue(setup.contains(profile.flags))
+        }
+        assertEquals(inProcess, def.next())
+        assertEquals(control, inProcess.next())
+        assertEquals(software, control.next())
+        assertEquals(def, software.next())
     }
 
     @Test fun upstreamProductDatabaseParser() {
