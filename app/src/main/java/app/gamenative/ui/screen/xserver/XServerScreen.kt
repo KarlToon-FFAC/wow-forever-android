@@ -3,7 +3,8 @@ package app.gamenative.ui.screen.xserver
 import androidx.core.view.doOnLayout
 import app.gamenative.ui.screen.wow.PORTRAIT_GAME_PERCENT
 import app.gamenative.ui.screen.wow.PORTRAIT_CONTROLS_PERCENT
-import app.gamenative.ui.screen.wow.CONTAINER_ID
+import app.gamenative.ui.screen.wow.OFFICIAL_CONTAINER_ID
+import app.gamenative.ui.screen.wow.isWowContainer
 import app.gamenative.ui.screen.wow.effectiveShooterConfig
 import app.gamenative.ui.screen.wow.saveWowMouseButton
 import app.gamenative.ui.screen.wow.SPLIT_HUD_ENABLED
@@ -465,7 +466,7 @@ fun XServerScreen(
     val activity = remember(context) { BrightnessManager.findActivity(context) }
     // Only first-time official installer uses a temporary desktop. Game preferences remain untouched.
     val officialSetup = remember(container) {
-        container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsDesktop(container)
+        container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsDesktop(container)
     }
     val sessionScreenSize = if (officialSetup) "1280x800" else container.screenSize
 
@@ -612,7 +613,7 @@ fun XServerScreen(
     )
 
     val wowLayoutAccount = remember(container) {
-        if (container.id == CONTAINER_ID) app.gamenative.ui.screen.wow.auth.WowLoginProfiles.current(context) else null
+        if (isWowContainer(container.id)) app.gamenative.ui.screen.wow.auth.WowLoginProfiles.current(context) else null
     }
     val layoutBindings = remember(context) { CharacterLayoutBindings(context) }
     val liveCharacter by app.gamenative.actionbar.ActionBarSync.character.collectAsState()
@@ -1200,7 +1201,7 @@ fun XServerScreen(
         val surface = xServerView as? XServerView ?: return@LaunchedEffect
         val renderer = surface.renderer as? VulkanRenderer ?: return@LaunchedEffect
         val screen = surface.getxServer().screenInfo
-        if (!container.isPortraitMode || (container.id != CONTAINER_ID && screen.width != screen.height)) return@LaunchedEffect
+        if (!container.isPortraitMode || (!isWowContainer(container.id) && screen.width != screen.height)) return@LaunchedEffect
         val expected = (screen.width.toInt() shl 16) or screen.height.toInt()
         while (!surface.hasRecreatedSurface()) {
             if (renderer.lastPixmapDimensions == expected && surface.isShown && surface.hasWindowFocus() &&
@@ -2017,7 +2018,7 @@ fun XServerScreen(
                 getxServer().renderer = renderer
                 PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
                 PluviaApp.touchpadView?.apply {
-                    setPortraitHoldDragEnabled(isPortrait && container.id == CONTAINER_ID)
+                    setPortraitHoldDragEnabled(isPortrait && isWowContainer(container.id))
                     if (container.isDisableMouseInput()) {
                         setTouchscreenMouseDisabled(true)
                     } else if (officialSetup || isPortrait || container.isTouchscreenMode()) {
@@ -2070,7 +2071,7 @@ fun XServerScreen(
                     context.createDisplayContext(display)
                 } ?: context
 
-                val gameTextInput = if (container.id == CONTAINER_ID) {
+                val gameTextInput = if (isWowContainer(container.id)) {
                     app.gamenative.externaldisplay.GameTextInput(context, container) {
                         val env = PluviaApp.xEnvironment
                         env?.getComponent(BionicProgramLauncherComponent::class.java)
@@ -2093,7 +2094,7 @@ fun XServerScreen(
                 frameLayout.addView(imeReceiver)
                 imeInputReceiver = imeReceiver
                 PluviaApp.imeInputReceiver = imeReceiver
-                if (container.id == CONTAINER_ID) {
+                if (isWowContainer(container.id)) {
                     SoftKeyboardAssist.listener = SoftKeyboardAssist.Listener { focused ->
                         val anchorView = PluviaApp.touchpadView ?: frameLayout
                         // Hide on the next frame with higher priority so blur beats a late show.
@@ -2209,7 +2210,7 @@ fun XServerScreen(
                             refreshFrameRatingTracking("map-window")
                             win32AppWorkarounds?.applyWindowWorkarounds(window)
                             val targetExecutable = extractExecutableBasename(container.executablePath)
-                            val officialSession = container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context)
+                            val officialSession = container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context)
                             val isGameWindow = (targetExecutable.isNotBlank() && windowMatchesExecutable(window, targetExecutable)) ||
                                     (!officialSession && window.isApplicationWindow() && !window.name.equals("shell", ignoreCase = true) && !window.className.contains("explorer", ignoreCase = true))
                             // The boot overlay is UI readiness, not game-process identity.
@@ -2629,7 +2630,7 @@ fun XServerScreen(
                         floatingControls.addView(this, LinearLayout.LayoutParams(-2, -2))
                     }
                 }
-                if (container.id == CONTAINER_ID) {
+                if (isWowContainer(container.id)) {
                     val mouseHoldHint = PortraitMouseHoldHint(context)
                     floatingControls.addView(mouseHoldHint, LinearLayout.LayoutParams(-2, -2).apply {
                         topMargin = (4 * density).toInt()
@@ -3041,14 +3042,14 @@ fun XServerScreen(
         app.gamenative.ui.component.dialog.ShooterModeSettingsDialog(
             portrait = isPortrait,
             shooterConfig = currentShooterConfig,
-            defaultShowRuntimeToggle = container.id != CONTAINER_ID,
+            defaultShowRuntimeToggle = !isWowContainer(container.id),
             defaultJoystickOpacity = PrefManager.getFloat(
                 "controls_opacity",
                 InputControlsView.DEFAULT_OVERLAY_OPACITY,
             ),
             onDismiss = { showShooterModeDialog = false },
             onSave = { newConfig ->
-                if (container.id == CONTAINER_ID) saveWowMouseButton(context, newConfig.showRuntimeToggle)
+                if (isWowContainer(container.id)) saveWowMouseButton(context, newConfig.showRuntimeToggle)
                 currentShooterConfig = newConfig
                 container.setShooterConfig(newConfig.toJson())
                 container.saveData()
@@ -3941,7 +3942,7 @@ private fun setupXEnvironment(
         val directCommand = getWineStartCommand(context, appId, container, envVars, guestProgramLauncherComponent) +
             (if (container.execArgs.isNotEmpty()) " " + container.execArgs else "")
         val launchCommand = when {
-            container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) ->
+            container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context) ->
                 OfficialBattleNetLogin.start(context, container)
             BattleNetBrowserLogin.enabled(context) -> BattleNetBrowserLogin.start(context, container)
             else -> directCommand
@@ -3956,8 +3957,9 @@ private fun setupXEnvironment(
         // Wine logging costs CPU on every FIXME/ERR. Keep it off for play; the preference turns it back on.
         // +debugstr forwards the client's own OutputDebugString diagnostics to last-run.log; unlike +seh it is
         // cheap and does not trip the anti-cheat timing check. The client reports a refused session only there.
-        val officialInstaller = container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsDesktop(container)
-        envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+seh" else if (enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
+        val officialInstaller = container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsSetup(container)
+        // Full +seh traces amplify the observed recursive exception storm into tens of MB.
+        envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+seh" else if (container.id == OFFICIAL_CONTAINER_ID || enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
         envVars.remove("DXVK_FRAME_RATE")
         envVars.remove("VKD3D_FRAME_RATE")
         if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1")
@@ -3989,7 +3991,7 @@ private fun setupXEnvironment(
                 container.saveData()
             }
             if (!isExiting.get()) {
-                val text = if (container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context))
+                val text = if (container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context))
                     "正在打开官方国服战网…" else "Launching game..."
                 PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(text))
             }
@@ -4114,7 +4116,7 @@ private fun setupXEnvironment(
 
     try {
         environment.startEnvironmentComponents()
-        if (container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context)) {
+        if (container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context)) {
             // Do not wait for Wow-ARM64.exe: the user must first interact with Battle.net.
             // Even an empty desktop is more useful than an opaque, permanent launch splash.
             PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)

@@ -2,6 +2,8 @@ package app.gamenative.ui.screen.wow.auth
 
 import android.content.Context
 import app.gamenative.ui.screen.wow.GameRegion
+import app.gamenative.ui.screen.wow.OFFICIAL_CONTAINER_ID
+import com.winlator.xenvironment.ImageFs
 import app.gamenative.ui.screen.wow.WowClientDownloader
 import app.gamenative.utils.SharedCache
 import com.winlator.container.Container
@@ -52,13 +54,14 @@ internal object OfficialBattleNetLogin {
     }
 
     /** Restore only files previously removed from this exact Proton build.
-     * Existing runtime and prefix files are never overwritten. No extra container.
+     * Only the dedicated official test prefix may reconcile core builtins.
      */
     @Synchronized
     fun prepare(context: Context, container: Container, root: File, proton: File, onStatus: (String) -> Unit) {
         // Diagnostics must exist even if Wine never starts.
         log(context, "prepare begin: official CN mode; runtime=${proton.name}")
         try {
+            check(container.id == OFFICIAL_CONTAINER_ID) { "Official login requires isolated test prefix" }
             validate(context, root)
             val prefix = File(container.rootDir, ".wine")
             val runtime = File(proton, "lib/wine/i386-windows")
@@ -124,6 +127,10 @@ internal object OfficialBattleNetLogin {
                 runtimeMarker.writeText("11.0-3-v1")
                 prefixMarker.writeText("11.0-3-v1")
             }
+            onStatus("核对独立战网环境的 Wine 核心 DLL…")
+            OfficialBnetComponents.reconcileCore(File(proton, "lib/wine"), prefix,
+                container.basePrefix.takeIf { it.isNotBlank() }?.let { File(it) }) { log(context, it) }
+            log(context, "isolated prefix core hash verification OK; id=" + container.id)
             onStatus("检查现有 FEXCore 2609 WoW64 模块…")
             OfficialBnetFex.ensure(context, container, proton) { log(context, it) }
             if (!installed(prefix)) {
@@ -188,10 +195,15 @@ internal object OfficialBattleNetLogin {
 
     /** Executed after prefix setup. No browser tokens are exchanged with official Battle.net. */
     fun start(context: Context, container: Container): String {
+        check(container.id == OFFICIAL_CONTAINER_ID) { "Official login requires isolated test prefix" }
         val root = gameRoot(container)
         validate(context, root)
         BattleNetBrowserLogin.cancel()
         val prefix = File(container.rootDir, ".wine")
+        val runtime = File(ImageFs.getSharedProtonDir(context), container.wineVersion.removeSuffix("-1") + "/lib/wine")
+        OfficialBnetComponents.verifyCore(runtime, prefix,
+            container.basePrefix.takeIf { it.isNotBlank() }?.let { File(it) })
+        log(context, "prelaunch core hash verification OK; id=" + container.id)
         val directory = File(prefix, "drive_c/wow-official")
         check(directory.isDirectory || directory.mkdirs())
         context.assets.open(HELPER).use { input ->
@@ -205,12 +217,13 @@ internal object OfficialBattleNetLogin {
         val desktop = File(directory, "registration-desktop")
         if (needsDesktop(container)) desktop.writeText("1") else desktop.delete()
         OfficialWHPIntegration.prepare(context, container, directory, !installed(prefix)) { log(context, it) }
-        log(context, "start: WHP port; same container; game executable unchanged; setup=" + needsSetup(container))
+        log(context, "start: WHP port; isolated Windows prefix; shared game executable unchanged; setup=" + needsSetup(container))
         return "C:\\wow-official\\$HELPER"
     }
 
     fun export(context: Context, container: Container) {
         OfficialWHPIntegration.cancel()
+        summarizeBattleNetLogs(context, container)
         runCatching {
             val source = File(container.rootDir, ".wine/drive_c/wow-official/official.log")
             if (source.isFile && source.length() <= 1024 * 1024) {
@@ -225,6 +238,32 @@ internal object OfficialBattleNetLogin {
                 connection.copyTo(target, overwrite = true)
             }
         }
+    }
+
+    // Bounded keyword counts only, never raw log lines, account identifiers or tokens.
+    private fun summarizeBattleNetLogs(context: Context, container: Container) {
+        runCatching {
+            val userDir = File(container.rootDir, ".wine/drive_c/users")
+            val roots = userDir.listFiles().orEmpty().filter { it.isDirectory && !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+                .flatMap { user -> listOf(File(user, "AppData/Local/Battle.net"), File(user, "AppData/Roaming/Battle.net")) } +
+                listOf(File(container.rootDir, ".wine/drive_c/ProgramData/Battle.net"))
+            val files = roots.filter { it.isDirectory }.flatMap { root ->
+                root.walkTopDown().maxDepth(4).onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+                    .filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) &&
+                        it.name.endsWith(".log", true) }.take(100).toList()
+            }.sortedByDescending { it.lastModified() }.take(12)
+            val keys = listOf("cef", "mojo", "renderer", "gpu process", "timeout", "crash", "exception", "stack overflow", "c0000005")
+            val counts = IntArray(keys.size)
+            for (file in files) {
+                val tail = java.io.RandomAccessFile(file, "r").use { input ->
+                    val n = minOf(input.length(), 131072L).toInt()
+                    input.seek(input.length() - n)
+                    ByteArray(n).also { input.readFully(it) }.toString(Charsets.UTF_8)
+                }
+                keys.forEachIndexed { i, key -> counts[i] += Regex(Regex.escape(key), RegexOption.IGNORE_CASE).findAll(tail).count() }
+            }
+            log(context, "Battle.net log tail summary files=" + files.size + " " + keys.mapIndexed { i, key -> "$key=" + counts[i] }.joinToString(" "))
+        }.onFailure { log(context, "Battle.net log tail summary unavailable") }
     }
 
     private fun log(context: Context, message: String) {

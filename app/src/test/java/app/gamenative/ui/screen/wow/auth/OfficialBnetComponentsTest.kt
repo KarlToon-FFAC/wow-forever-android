@@ -32,6 +32,26 @@ class OfficialBnetComponentsTest {
         assertEquals(0, OfficialBnetComponents.populateSyswow64(runtime, prefix))
     }
 
+    @Test fun isolatedCoreReconciliationDoesNotWriteLowerPrefixOrOtherFiles() {
+        val runtime = temp.newFolder("wine-runtime")
+        val prefix = temp.newFolder("isolated")
+        val lower = temp.newFolder("lower")
+        val x86 = listOf("ntdll.dll", "kernel32.dll", "kernelbase.dll", "user32.dll")
+        val arm = listOf("ntdll.dll", "wow64.dll", "wow64win.dll")
+        for ((arch, dir, names) in listOf(Triple("i386-windows", "syswow64", x86), Triple("aarch64-windows", "system32", arm))) {
+            for (name in names) {
+                File(runtime, "$arch/$name").apply { parentFile!!.mkdirs(); writeText("new $name") }
+                File(lower, "drive_c/windows/$dir/$name").apply { parentFile!!.mkdirs(); writeText("old $name") }
+            }
+        }
+        val unrelated = File(prefix, "drive_c/windows/syswow64/custom.dll").apply { parentFile!!.mkdirs(); writeText("preserve") }
+        OfficialBnetComponents.reconcileCore(runtime, prefix, lower) {}
+        OfficialBnetComponents.verifyCore(runtime, prefix, lower)
+        assertEquals("old ntdll.dll", File(lower, "drive_c/windows/syswow64/ntdll.dll").readText())
+        assertEquals("new ntdll.dll", File(prefix, "drive_c/windows/syswow64/ntdll.dll").readText())
+        assertEquals("preserve", unrelated.readText())
+    }
+
     @Test fun wrongArchitectureIsNotAcceptedOrOverwritten() {
         val runtime = temp.newFolder("runtime2")
         val prefix = temp.newFolder("syswow642")

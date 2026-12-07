@@ -94,6 +94,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 internal const val CONTAINER_ID = "wow_forever"
+// Internal experimental Windows prefix only; never a second WoW installation.
+internal const val OFFICIAL_CONTAINER_ID = "wow_forever_bnet_clean"
+internal fun isWowContainer(id: String) = id == CONTAINER_ID || id == OFFICIAL_CONTAINER_ID
 private const val READY_STATUS = "就绪，可启动"
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -274,7 +277,7 @@ fun WoWForeverScreen(
     LifecycleResumeEffect(gamePath) {
         mouseButton = showWowMouseButton(context)
         if (officialLogin) scope.launch(Dispatchers.IO) {
-            ContainerManager(context).getContainerById(CONTAINER_ID)?.let {
+            ContainerManager(context).getContainerById(OFFICIAL_CONTAINER_ID)?.let {
                 OfficialBattleNetLogin.export(context, it)
             }
         }
@@ -768,7 +771,7 @@ fun WoWForeverScreen(
                                 SnackbarManager.show(if (officialLogin) "下次开始游戏时自动准备并打开官方战网。首次请完成安装/登录，勿重新安装魔兽。" else "已恢复现有登录方式")
                             }
                         }
-                        if (officialLogin) Text("战网尚未登记游戏时，本版仅打开登录界面进行诊断。请勿点击安装、更新或卸载游戏。")
+                        if (officialLogin) Text("本版使用独立 Windows 测试环境，首次需安装一次战网（复用缓存安装器）。原游戏、插件与配置共用，不重新下载魔兽。请勿点击游戏安装、更新或卸载。")
                         LinkButton(
                             text = if (browserLogin) "浏览器登录：开" else "浏览器登录：关",
                             icon = Icons.Default.Key,
@@ -1191,7 +1194,7 @@ internal fun saveWowMouseButton(context: Context, visible: Boolean) {
 
 internal fun effectiveShooterConfig(context: Context, container: Container): ShooterModeConfig {
     val config = ShooterModeConfig.fromJson(container.shooterConfig)
-    return if (container.id == CONTAINER_ID) config.copy(showRuntimeToggle = showWowMouseButton(context)) else config
+    return if (isWowContainer(container.id)) config.copy(showRuntimeToggle = showWowMouseButton(context)) else config
 }
 
 private fun prefs(context: Context) = context.getSharedPreferences("wow_forever", Context.MODE_PRIVATE)
@@ -1490,6 +1493,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     val appContext = context.applicationContext
     val official = OfficialBattleNetLogin.enabled(context)
     val protonVersion = if (official) OFFICIAL_PROTON_VERSION else PROTON_VERSION
+    val launchContainerId = if (official) OFFICIAL_CONTAINER_ID else CONTAINER_ID
     if (official) {
         check(GameRegion.current(context, gameRoot.path) == GameRegion.CN) { "官方战网登录仅支持国服 CN" }
         check(BuildPin.load(context) == null) { "官方战网可能更新游戏。请先解除版本锁定，或使用原有登录方式。" }
@@ -1543,9 +1547,10 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     val containerManager = ContainerManager(context)
     val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context), PerfMode.load(context), driver, protonVersion)
     config.put("portraitMode", portrait)
-    val container = containerManager.getContainerById(CONTAINER_ID)?.apply { loadData(config) } ?: run {
-        onStatus("首次创建运行环境…")
-        checkNotNull(containerManager.createContainer(CONTAINER_ID, config)) { "Container creation failed. Check system storage and logs." }
+    config.put("id", launchContainerId)
+    val container = containerManager.getContainerById(launchContainerId)?.apply { loadData(config) } ?: run {
+        onStatus(if (official) "创建独立战网测试环境（复用原游戏文件）…" else "首次创建运行环境…")
+        checkNotNull(containerManager.createContainer(launchContainerId, config)) { "Container creation failed. Check system storage and logs." }
     }
     WowFrameGeneration.prepare(context, container)
     container.saveData()
@@ -1557,7 +1562,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
         // Even an empty login.txt can select the password path instead of the launcher session.
         File(gameRoot, "${FLAVOR_DIR}/login.txt").delete()
     }
-    return CONTAINER_ID
+    return launchContainerId
 }
 
 /** Two container profiles: Standard for passive cooling, Max for playing on a cooler. */
