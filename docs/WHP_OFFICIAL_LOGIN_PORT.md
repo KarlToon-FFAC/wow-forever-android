@@ -1,0 +1,21 @@
+# WeHavePhones 源码移植记录（国服官方登录）
+
+上游锁定：ashmerra/wehavephones @ ebf46cf05434b5a25fb47afe4099fa96dcf31145，MIT 许可证见 THIRD_PARTY_WHP_LICENSE.txt。基线：官方登录 VC1093 尝试（构建失败，未发布）。
+
+## 直接移植
+- BattleNetAgentApi / BattleNetAgentClient：保留上游 HTTP、端口、token、Agent 回包解析。新增 registerExisting 单次登记接口，避免非幂等操作的自动重试。
+- BattleNetProductDb / WowFlavor / WowInstallLocation：使用上游 protobuf 解析及产品、路径识别，读取但不写入 Agent 数据库。仅将 normalize 改为 public。
+- WeHavePhonesBnetConfig / WeHavePhonesLaunchPlan：首次登录偏好种子及 installerBat、openFlags 使用上游实现。上游 runtime profile 原样保留为参考资产，仅读取 bnetFlags，不应用其 Proton/DLL/驱动。
+- AgentPipe C 源码：原样移植，在 CI 中用现有 llvm-mingw 编译 ARM64 版本。Android 的 Agent 客户端通过该 pipe 与 Wine 内 Agent 通信，取代自研 WinHTTP/JSON 实现。
+- 官方 ARM64 helper 只负责已有容器中的进程生命周期、安装器诊断、AgentPipe 启动及关闭、等待登记结果、启动战网页面；不再实现 Agent HTTP 协议。Java worker 与本次会话的随机标识绑定，返回启动器后取消。日志不记录 Agent token、响应体或 pipe 密钥。
+
+## 适配边界
+原 WHP 完整 BattleNetManager、BattleNetAgentJobs、OneButtonLauncher 和 RuntimeApplier 依赖其 Activity、容器与 GUI，不能直接替换本项目。保留竖屏版安装器缓存/下载、会话管理与 ARM64 游戏渲染。移植已用到的纯 Java/C 逻辑，其余 UI/进程控制由本项目适配。游戏 Play 暂时由用户确认，未移植完整自动点击和 launch ladder。
+
+登记已有 CN wowf 的 POST /register 是先前本项目 WHP fork 的扩展，不是 upstream 原生已有游戏定位功能，尚待国服 Agent 实测。安全门禁：只允许读取 /agent、/game/wowf、product.db 以及一次 /register；已有其他 wowf 路径立即停止；要求 product.db 路径确认；不自动安装、更新、修复、卸载，不覆盖其他游戏登记。官方战网自身可能修改共享文件。
+
+## 运行时前置条件
+VC1092 实机 32 位 cmd.exe 退出 0xc0000135，怀疑 FEX 64 位 WoW64 模块缺失。VC1093 CI 下载原选定的 GameNative FEXCore-2609.wcp 后，libarm64ecfex.dll PE 头检查失败，尚无 APK。移植版锁定此前 CI 实际下载的 SHA256（不是上游签名验证），允许原包的 ARM64EC 混合 PE 头类型 0x8664，记录实际类型。仍须通过 32 位 cmd 运行探针才能启动战网。继续现有 Proton 11.0-90624 / FEXCore 2609-0，不将 WHP 的 GE-Proton 10.0-34 或配套 ntdll/win32u/user32 补丁混入现有环境。若探针仍失败，优先根据 DLL 加载日志排查；不得擅自更换兼容层。
+
+## 验收
+CI 编译 ARM64 helper、AgentPipe、检查补充组件及固定哈希、运行 JVM/Python 回归。手机覆盖升级，不清理 Data、容器或配置；首装横屏 1280x800，先通过 32 位执行探针；安装战网后重启，AgentPipe 登记并确认 G:，通过官方 Play 启动原 Wow-ARM64.exe。原登录方式回归。日志 official-bnet.log、official-bnet-helper.log、last-run.log。未实机验证，不保证解决 243。

@@ -200,11 +200,13 @@ internal object OfficialBattleNetLogin {
             check(isPe(installer)) { "国服战网安装器尚未准备" }
             installer.copyTo(File(directory, INSTALLER), overwrite = true)
         }
-        log(context, "start: official mode; same container; game executable unchanged; setup=" + needsSetup(container))
+        OfficialWHPIntegration.prepare(context, container, directory, !installed(prefix)) { log(context, it) }
+        log(context, "start: WHP port; same container; game executable unchanged; setup=" + needsSetup(container))
         return "C:\\wow-official\\$HELPER"
     }
 
     fun export(context: Context, container: Container) {
+        OfficialWHPIntegration.cancel()
         runCatching {
             val source = File(container.rootDir, ".wine/drive_c/wow-official/official.log")
             if (source.isFile && source.length() <= 1024 * 1024) {

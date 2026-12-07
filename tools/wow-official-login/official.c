@@ -4,7 +4,6 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <winhttp.h>
 #include <tlhelp32.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,8 +15,6 @@
 #define LOGFILE L"C:\\wow-official\\official.log"
 #define AGENT_DIR L"C:\\ProgramData\\Battle.net\\Agent"
 #define INSTALLER L"C:\\wow-official\\Battle.net-Setup-CN.exe"
-#define MAX_BODY (512*1024)
-static char response[MAX_BODY];
 
 static void note(const char *s, unsigned long a, unsigned long b) {
     FILE *f = _wfopen(LOGFILE, L"a");
@@ -82,128 +79,46 @@ static int agent_path(wchar_t *path,size_t cap) {
     }
     return 0;
 }
-static int agent_port(void) {
-    FILE *f=_wfopen(AGENT_DIR L"\\Agent.dat",L"rb");
-    if(!f) return 0;
-    char b[64]={0}; size_t n=fread(b,1,sizeof(b)-1,f); fclose(f); b[n]=0;
-    char *end=NULL; long p=strtol(b,&end,10);
-    if(end==b || p<1 || p>65535) return 0;
-    while(*end && isspace((unsigned char)*end)) ++end;
-    return *end?0:(int)p;
-}
-static unsigned long request(const wchar_t *method,const wchar_t *path,const wchar_t *token,const char *body) {
-    int port=agent_port();
-    if(!port) return 0;
-    HINTERNET session=WinHttpOpen(L"phoenix-agent/1.0",WINHTTP_ACCESS_TYPE_NO_PROXY,NULL,NULL,0);
-    if(!session) return 0;
-    WinHttpSetTimeouts(session,3000,3000,5000,5000);
-    HINTERNET conn=WinHttpConnect(session,L"127.0.0.1",(INTERNET_PORT)port,0);
-    HINTERNET req=conn?WinHttpOpenRequest(conn,method,path,NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,0):NULL;
-    DWORD status=0, bytes=sizeof(status);
-    response[0]=0;
-    if(req) {
-        DWORD flags=WINHTTP_DISABLE_REDIRECTS;
-        WinHttpSetOption(req,WINHTTP_OPTION_DISABLE_FEATURE,&flags,sizeof(flags));
-        wchar_t header[2048]=L"Connection: close\r\n";
-        if(token&&*token) {
-            wcscat(header,L"Authorization: "); wcscat(header,token); wcscat(header,L"\r\n");
-        }
-        if(body) wcscat(header,L"Content-Type: application/json\r\n");
-        DWORD len=body?(DWORD)strlen(body):0;
-        if(WinHttpSendRequest(req,header,(DWORD)-1,(LPVOID)body,len,len,0)&&WinHttpReceiveResponse(req,NULL)&&
-           WinHttpQueryHeaders(req,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,NULL,&status,&bytes,NULL)) {
-            DWORD total=0,got=0;
-            for (;;) {
-                if(total>=MAX_BODY-1) { status=0; break; }
-                if(!WinHttpReadData(req,response+total,MAX_BODY-1-total,&got)) { status=0; break; }
-                if(!got) break;
-                total+=got;
-            }
-            response[total]=0;
-        }
-        WinHttpCloseHandle(req);
-    }
-    if(conn) WinHttpCloseHandle(conn);
-    WinHttpCloseHandle(session);
-    return status;
-}
-/* Small bounded reader for the Agent's known flat string/number fields. */
-static const char *json_field(const char *key) {
-    char needle[128]; snprintf(needle,sizeof(needle),"\"%s\"",key);
-    const char *s=strstr(response,needle);
-    if(!s) return NULL;
-    s+=strlen(needle); while(isspace((unsigned char)*s)) ++s;
-    if(*s++!=':') return NULL;
-    while(isspace((unsigned char)*s)) ++s;
-    return s;
-}
-static int json_string(const char *key,char *out,size_t cap) {
-    const char *s=json_field(key); size_t n=0;
-    if(!s || *s++!='"') return 0;
-    while(*s && *s!='"') {
-        char c=*s++;
-        if(c=='\\') {
-            c=*s++;
-            if(c!='\\' && c!='/' && c!='"') return 0;
-        }
-        if((unsigned char)c<32 || n+1>=cap) return 0;
-        out[n++]=c;
-    }
-    if(*s!='"') return 0;
-    out[n]=0; return 1;
-}
-static int same_root(void) {
-    char path[1024];
-    if(!json_string("install_dir",path,sizeof(path))) return 0;
-    for(char *p=path;*p;++p) if(*p=='/') *p='\\';
-    return _stricmp(path,"G:\\")==0 || _stricmp(path,"G:\\_forever_")==0 ||
-           _stricmp(path,"G:\\_forever_\\")==0;
-}
+/* AgentPipe is the actual upstream WHP implementation. Android owns HTTP and product.db validation. */
 static int register_game(void) {
-    wchar_t token[1024]; char token8[1024]; unsigned long status=0;
+    if(process_exists(L"Battle.net.exe")) return 0;
+    FILE *f=_wfopen(L"C:\\wow-official\\agent-session.txt",L"r");
+    if(!f) { note("agent session missing",0,0); return 0; }
+    unsigned port=0; char secret[65]={0};
+    int parsed=fscanf(f,"%u %64s",&port,secret); fclose(f);
+    if(parsed!=2 || port<47000 || port>=47900 || strlen(secret)!=64) return 0;
+    for(int n=0;n<64;++n) if(!isxdigit((unsigned char)secret[n])) return 0;
     wchar_t agent[MAX_PATH];
     HANDLE own=NULL;
-    if(process_exists(L"Battle.net.exe")) {
-        note("registration deferred: official UI running",0,0);
-        return 0;
-    }
-    if(!process_exists(L"Agent.exe") && agent_path(agent,MAX_PATH)) {
+    if(!process_exists(L"Agent.exe")) {
+        if(!agent_path(agent,MAX_PATH)) { note("Agent executable missing",0,0); return 0; }
         own=launch(agent,L"--internalclienttools");
         if(!own) return 0;
     }
+    wchar_t args[180]; swprintf(args,180,L"%u %hs 240",port,secret);
+    HANDLE pipe=launch(L"C:\\wow-official\\agentpipe-arm64.exe",args);
+    SecureZeroMemory(args,sizeof(args));
+    if(!pipe) { if(own) CloseHandle(own); return 0; }
+    wchar_t result[MAX_PATH],ready[MAX_PATH];
+    swprintf(result,MAX_PATH,L"C:\\wow-official\\agent-%hs.result",secret);
+    swprintf(ready,MAX_PATH,L"C:\\wow-official\\agent-%hs.ready",secret);
+    f=_wfopen(ready,L"w"); if(f) { fputs("ready\n",f); fclose(f); }
     int ok=0;
-    for(int i=0;i<30;++i) {
-        status=request(L"GET",L"/agent",NULL,NULL);
-        if(status==200 && json_string("authorization",token8,sizeof(token8)) && *token8 &&
-           MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,token8,-1,token,1024)>0) { ok=1; break; }
+    for(int n=0;n<180;++n) {
+        f=_wfopen(result,L"r");
+        if(f) {
+            char value[16]={0}; if(fgets(value,sizeof(value),f)) ok=!strcmp(value,"OK\n")||!strcmp(value,"OK");
+            fclose(f); break;
+        }
+        if(WaitForSingleObject(pipe,0)==WAIT_OBJECT_0) { note("WHP agentpipe exited",0,0); break; }
         Sleep(1000);
     }
-    SecureZeroMemory(token8,sizeof(token8));
-    if(!ok) { note("Agent hello failed",status,0); SecureZeroMemory(response,sizeof(response)); if(own) CloseHandle(own); return 0; }
-    status=request(L"GET",L"/game/wowf",token,NULL);
-    if(status==200 && same_root()) {
-        note("existing registration confirmed",status,0); ok=1; goto done;
-    }
-    if(status!=404) {
-        note("existing registration ambiguous: no overwrite",status,0); ok=0; goto done;
-    }
-    status=request(L"POST",L"/register",token,
-        "{\"install_dir\":\"G:\\\\\",\"instructions_product\":\"wowf\",\"patch_region_hint\":\"CN\"}");
-    const char *error=json_field("error");
-    long code=error?strtol(error,NULL,10):0;
-    note("register HTTP / error",status,(unsigned long)code);
-    ok=0;
-    if(status>=200&&status<300&&code==0) {
-        for(int i=0;i<15;++i) {
-            Sleep(1000);
-            status=request(L"GET",L"/game/wowf",token,NULL);
-            if(status==200&&same_root()) { ok=1; break; }
-        }
-    }
-    note("registration path confirmed",ok,status);
-done:
-    SecureZeroMemory(token,sizeof(token)); SecureZeroMemory(response,sizeof(response));
+    DeleteFileW(ready);
+    DeleteFileW(result);
+    TerminateProcess(pipe,0); CloseHandle(pipe);
     if(own) CloseHandle(own);
+    SecureZeroMemory(secret,sizeof(secret));
+    note("WHP Agent registration verified",ok,0);
     return ok;
 }
 static void warn(const wchar_t *message) {
@@ -225,20 +140,6 @@ static int setup_processes(void) {
         }
     }while(Process32NextW(snap,&p));
     CloseHandle(snap); return found;
-}
-static void seed_bnet_config(void) {
-    wchar_t appdata[1024], folder[1200], path[1400];
-    DWORD n=GetEnvironmentVariableW(L"APPDATA",appdata,1024);
-    if(!n || n>=1024) { note("APPDATA unavailable",0,0); return; }
-    swprintf(folder,1200,L"%ls\\Battle.net",appdata);
-    CreateDirectoryW(folder,NULL);
-    swprintf(path,1400,L"%ls\\Battle.net.config",folder);
-    if(file_exists(path)) return;
-    HANDLE f=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
-    if(f==INVALID_HANDLE_VALUE) { note("seed config error",GetLastError(),0); return; }
-    const char json[]="{\"Client\":{\"HardwareAcceleration\":\"false\",\"AutoLogin\":\"true\"}}\r\n";
-    DWORD wrote=0; WriteFile(f,json,sizeof(json)-1,&wrote,NULL); CloseHandle(f);
-    note("seed config bytes",wrote,0);
 }
 static int pe_machine(const wchar_t *path) {
     FILE *f=_wfopen(path,L"rb");
@@ -334,14 +235,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
             RegSetValueExW(key,L"ClientSideGraphics",0,REG_SZ,(const BYTE*)value,sizeof(value));
             RegCloseKey(key);
         }
-        seed_bnet_config();
         note("installer PE machine",pe_machine(INSTALLER),0);
         if(!probe_i386()) {
             warn(L"32-bit Windows execution test failed. Return to the Android launcher and send the official helper and last-run logs.");
             return 1;
         }
         note("installer launching",0,0);
-        HANDLE install=launch(INSTALLER,L"--disable-gpu --enable-features=NetworkServiceInProcess2 --js-flags=--no-opt");
+        HANDLE install=launch(L"C:\\windows\\system32\\cmd.exe",L"/d /c C:\\wow-official\\setup.bat");
         if(!install) { warn(L"Cannot launch CN Battle.net installer."); return 1; }
         int installed=wait_setup(install);
         CloseHandle(install);
@@ -362,7 +262,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
         warn(L"Agent did not confirm existing game registration on G:. No install, update, repair or uninstall was requested. Exit and send official-bnet-helper.log; do not install WoW again.");
         return 2;
     }
-    HANDLE bnet=launch(bnet_path(),L"--disable-gpu --enable-features=NetworkServiceInProcess2 --js-flags=--no-opt --game=wowf");
+    HANDLE bnet=launch(L"C:\\windows\\system32\\cmd.exe",L"/d /c C:\\wow-official\\bnet.bat");
     if(!bnet) { warn(L"Cannot start official CN Battle.net."); return 1; }
     CloseHandle(bnet);
     monitor();

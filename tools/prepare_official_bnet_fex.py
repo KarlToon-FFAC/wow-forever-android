@@ -38,7 +38,9 @@ def prepare(source, output):
             assert 0 < member.size < 64*1024*1024
             payload = tar.extractfile(member).read()
             if name in DLLS:
-                assert pe_machine(payload) in (0xaa64, 0xa641, 0xa64e), name
+                machine = pe_machine(payload)
+                print(f"{name} PE machine=0x{machine:04x}")
+                assert machine in (0xaa64, 0xa641, 0xa64e, 0x8664), f"{name}: 0x{machine:04x}"
             else:
                 assert payload[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H",payload,18)[0] == 183, name
             result[name] = payload

@@ -26,3 +26,6 @@ VC1091 实机日志已确认 syswow64 从12到1023个文件，核心4个 DLL 架
 
 ## P0 修订 4：恢复原先配置的 FEXCore 2609-0
 VC1092 手机探针 cmd.exe PE=332，退出 3221225781（0xc0000135），Wine 报 wow:load_64bit_module failed to load dll。32 位库完整，故障位于 64 位 WoW64 模块加载。仓库默认 FEXCore，容器指定 2609-0，Bionic 启动时 HODLL=libwow64fex.dll；APK 没有 fexcore/ 对应资产，旧 extractEmulatorsDlls 未检查返回值即写入 appliedFexcoreVersion。此为最强假设，具体缺失模块仍待探针验证。使用 GameNative 官方 manifest 中 FEXCore 2609-0 的下载地址 https://downloads.gamenative.app/FEXCore-2609.wcp，CI 只提取白名单 DLL/可选 ARM64 Unix 模块并校验架构、记录源包及文件 SHA256（上游 manifest 没有固定哈希，不声称已独立验证发布者签名）。仅官方模式补齐原配置组件，不换模拟器、不覆盖不一致的原文件、不复制或删除游戏资源。新增 helper 对四个 64 位模块和 HODLL 的可见性诊断、Wine loaddll/wow 诊断；32 位探针仍为硬门禁。CI 预检、实机 32 位执行和战网安装仍需通过。
+
+## 修订 5：WHP 源码移植
+详见 [WHP 源码移植记录](WHP_OFFICIAL_LOGIN_PORT.md)。VC1093 构建失败，不发布；此版继续原运行时并使用真实 WHP AgentPipe/Java 协议客户端。上游 /register 扩展尚待实机验证。

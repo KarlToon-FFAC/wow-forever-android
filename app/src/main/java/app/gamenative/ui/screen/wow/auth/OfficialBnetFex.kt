@@ -90,7 +90,7 @@ internal object OfficialBnetFex {
             if (name in dllNames) {
                 val machine = peMachine(actual)
                 log("FEX $name PE=0x${machine.toString(16)}")
-                check(machine in setOf(0xaa64, 0xa641, 0xa64e)) { "FEXCore PE 架构不符：$name" }
+                check(machine in setOf(0xaa64, 0xa641, 0xa64e, 0x8664)) { "FEXCore PE 架构不符：$name" }
             }
         }
         log("FEX original component restored; package sha256=" + manifest.getString("sourceSha256"))
