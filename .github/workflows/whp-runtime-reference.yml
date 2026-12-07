@@ -38,6 +38,8 @@ jobs:
         run: |
           python3 tools/whp-runtime/prepare_prefix.py "$RUNNER_TEMP/whp-candidate" "$RUNNER_TEMP/whp-prefix"
           cp "$RUNNER_TEMP/whp-prefix/manifest.json" "$RUNNER_TEMP/whp-prefix-manifest.json"
+      - name: Audit host transport before adapting sockets
+        run: python3 tools/whp-runtime/audit_transport.py . upstream-whp "$RUNNER_TEMP/whp-transport.json"
       - uses: actions/upload-artifact@v4
         with:
           name: whp-reference-manifest
@@ -46,6 +48,7 @@ jobs:
             ${{ runner.temp }}/whp-candidate-manifest.json
             ${{ runner.temp }}/whp-loader-manifest.json
             ${{ runner.temp }}/whp-prefix-manifest.json
+            ${{ runner.temp }}/whp-transport.json
           if-no-files-found: error
       - name: Protect existing game and pixel paths
         run: git diff --exit-code 72a72683c0179087bbc66937a00fcc39aa5db827 -- app/src/main/java/app/gamenative/actionbar app/src/main/java/com/winlator app/src/main/java/app/gamenative/ui/screen/xserver app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt app/src/main/java/app/gamenative/ui/screen/wow/auth/OfficialBattleNetLogin.kt app/src/main/cpp app/src/main/assets
