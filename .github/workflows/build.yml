@@ -84,10 +84,20 @@ jobs:
             app/src/main/assets/wow-session-bridge.exe
           if [ "$GITHUB_REF" = refs/heads/feat/official-battlenet-login ]; then
             "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" -std=c11 -Os -Wall -Wextra -municode -mwindows -static -s -Wl,--no-insert-timestamp tools/wow-official-login/official.c -luser32 -ladvapi32 -o app/src/main/assets/wow-official-arm64.exe
-            "$RUNNER_TEMP/$LLVM_MINGW/bin/i686-w64-mingw32-clang" -std=c11 -Os -Wall -Wextra -municode -mwindows -static -s tools/wow-official-login/d3d11-probe.c -o app/src/main/assets/d3d11-probe-x86.exe
+            "$RUNNER_TEMP/$LLVM_MINGW/bin/i686-w64-mingw32-clang" -std=c11 -Os -Wall -Wextra -municode -mwindows -static -s tools/wow-official-login/d3d11-probe.c -luser32 -lgdi32 -o app/src/main/assets/d3d11-probe-x86.exe
+            python3 tools/inspect_wow64_rva.py app/src/main/assets/bundled_components/official-proton-11.0-3-arm64ec.wcp "$RUNNER_TEMP/$LLVM_MINGW/bin/llvm-objdump" "$RUNNER_TEMP/wow64-rva-report.txt"
+            cat "$RUNNER_TEMP/wow64-rva-report.txt"
             "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" -Os -mwindows -static -s tools/wow-official-login/agentpipe.c -lws2_32 -o app/src/main/assets/agentpipe-arm64.exe
           fi
           sha256sum app/src/main/assets/wow-session-bridge.exe app/src/main/assets/wow-ime.exe
+
+      - name: Upload exact-runtime WoW64 diagnostic report
+        if: github.ref == 'refs/heads/feat/official-battlenet-login'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wow64-rva-report
+          path: ${{ runner.temp }}/wow64-rva-report.txt
+          if-no-files-found: error
 
       - name: Build DNS shim (aarch64)
         run: |

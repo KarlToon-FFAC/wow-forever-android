@@ -1102,6 +1102,12 @@ fun XServerScreen(
         controllerSlotStatusVersion++
         xServerView?.getxServer()?.winHandler?.refreshControllerMappingsForHotplug()
 
+        if (officialSetup) {
+            hideInputControls()
+            areControlsVisible = false
+            return
+        }
+
         if (!container.isPortraitMode && !usingScreenMirror &&
             !hasInternalTouchpad && !hasPhysicalMouse && !hasPhysicalKeyboard && !hasPhysicalController &&
             !container.isTouchscreenMode) {
@@ -1391,7 +1397,7 @@ fun XServerScreen(
 
                     // Re-evaluate whether to show on-screen controls
                     // (same logic as scanForExternalDevices startup path)
-                    if (!hasPhysicalController && !hasPhysicalKeyboard &&
+                    if (!officialSetup && !hasPhysicalController && !hasPhysicalKeyboard &&
                         !hasPhysicalMouse && !hasInternalTouchpad) {
                         val manager = PluviaApp.inputControlsManager
                         val profiles = manager?.getProfiles(false) ?: listOf()
@@ -1415,7 +1421,7 @@ fun XServerScreen(
                 container.setShooterMode(newMode)
                 container.saveData()
                 isShooterModeActive = newMode
-                if (newMode && !areControlsVisible) {
+                if (!officialSetup && newMode && !areControlsVisible) {
                     val manager = PluviaApp.inputControlsManager
                     val profiles = manager?.getProfiles(false) ?: listOf()
                     val winHandler = xServerView?.getxServer()?.winHandler

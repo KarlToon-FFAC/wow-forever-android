@@ -300,7 +300,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
     if(file_exists(L"C:\\wow-official\\gpu-probe")) {
         HANDLE probe=launch(L"C:\\wow-official\\d3d11-probe-x86.exe",L"");
         if(probe) {
-            DWORD wait=WaitForSingleObject(probe,20000), code=0xffffffff;
+            DWORD wait=WaitForSingleObject(probe,45000), code=0xffffffff;
             if(wait==WAIT_OBJECT_0) GetExitCodeProcess(probe,&code);
             else TerminateProcess(probe,124);
             note("D3D11 x86 probe wait / exit",wait,code);
