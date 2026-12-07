@@ -101,7 +101,9 @@ class WowClientDownloaderTest {
 
         assertEquals("70862", WowClientDownloader.regionRow(rows, "Region", "kr")?.get("BuildId"))
         assertEquals("eu", WowClientDownloader.regionRow(rows, "Region", "EU")?.get("Region"))
-        assertEquals("us", WowClientDownloader.regionRow(rows, "Region", "cn")?.get("Region"))
+        assertNull(WowClientDownloader.regionRow(rows, "Region", "cn"))
+        assertEquals("cn", WowClientDownloader.regionRow(rows + mapOf("Region" to "cn"), "Region", "CN")?.get("Region"))
+        assertEquals("us", WowClientDownloader.regionRow(rows, "Region", "au")?.get("Region"))
         assertNull(WowClientDownloader.regionRow(emptyList(), "Region", "us"))
     }
 

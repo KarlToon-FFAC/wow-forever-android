@@ -428,6 +428,29 @@ fun WoWForeverScreen(
         }
     }
 
+    fun performClientRepair() {
+        val repairRegion = region.cdnRegion
+        downloadGameFiles("客户端校验失败", { root, onStatus ->
+            val report = File(app.gamenative.utils.SharedCache.dir(context, "logs"), "repair-client.log")
+            runCatching { report.parentFile?.mkdirs(); report.writeText("Client repair started\n") }
+            fun record(message: String) {
+                runCatching { report.appendText(message + "\n") }
+                onStatus(message)
+            }
+            try {
+                WowClientDownloader.repairCurrentClient(root, repairRegion, ::record)
+            } catch (e: Exception) {
+                // Do not persist exception text: it may contain local paths or network URLs.
+                runCatching { report.appendText("FAILED: " + e.javaClass.simpleName + "\n") }
+                throw e
+            }
+        }) {
+            checkFiles()
+            checkVersionStatus()
+            SnackbarManager.show("客户端校验修复完成；报告：Download/WoWForever/logs/repair-client.log")
+        }
+    }
+
     fun performUpdate() {
         val target = versionStatus ?: return
         downloadGameFiles("更新失败", { root, onStatus -> WowClientDownloader.updateGame(root, target, onStatus) }) {
@@ -798,6 +821,10 @@ fun WoWForeverScreen(
                                 }
                             }
                             checkVersionStatus()
+                        }
+                        LinkButton("校验修复客户端", Icons.Default.Build,
+                            enabled = !isLaunching && !isUpdating && !signingOut && installedVersion() != null) {
+                            performClientRepair()
                         }
                         if (WowClientDownloader.KNOWN_BUILDS.any { it.version != installedVersion() }) {
                             LinkButton("版本回退", Icons.Default.Restore, enabled = !isLaunching && !isUpdating) {

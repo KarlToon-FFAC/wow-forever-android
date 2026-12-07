@@ -114,7 +114,8 @@ object WowClientDownloader {
 
         val remote = fetchRemote(region, row) ?: return null
         val isOutdated = localVersion != remote.remoteVersion ||
-            (remote.remoteBuildConfig.isNotBlank() && localBuildKey != remote.remoteBuildConfig)
+            (remote.remoteBuildConfig.isNotBlank() && localBuildKey != remote.remoteBuildConfig) ||
+            (remote.remoteCdnConfig.isNotBlank() && row["CDN Key"] != remote.remoteCdnConfig)
         Timber.i("checkVersion: localVersion=$localVersion, remoteVersion=${remote.remoteVersion}, isOutdated=$isOutdated")
         return remote.copy(localVersion = localVersion, isOutdated = isOutdated)
     }
@@ -144,6 +145,14 @@ object WowClientDownloader {
 
         val cdns = runCatching { fetchText("$patchServer/cdns") }.getOrNull()?.let(::parsePsv).orEmpty()
         val cdnsRow = regionRow(cdns, "Name", region)
+        // CN has its own patch service. Do not silently mix another region's manifest or CDN.
+        if (region.equals("cn", ignoreCase = true) &&
+            (cdnsRow == null || cdnsRow["Path"].isNullOrBlank() ||
+                (cdnsRow["Hosts"].isNullOrBlank() && cdnsRow["Servers"].isNullOrBlank()) ||
+                remoteRow["BuildConfig"].isNullOrBlank() || remoteRow["CDNConfig"].isNullOrBlank())) {
+            Timber.w("fetchRemote: incomplete CN patch metadata")
+            return null
+        }
 
         return VersionCheckResult(
             localVersion = "",
@@ -161,8 +170,8 @@ object WowClientDownloader {
     // Realms only accept their own region's build, which can lag behind or run ahead of the US one after a patch.
     internal fun regionRow(rows: List<Map<String, String>>, column: String, region: String): Map<String, String>? =
         rows.firstOrNull { it[column].equals(region, ignoreCase = true) }
-            ?: rows.firstOrNull { it[column].equals("us", ignoreCase = true) }
-            ?: rows.firstOrNull()
+            ?: if (region.equals("cn", ignoreCase = true)) null
+            else rows.firstOrNull { it[column].equals("us", ignoreCase = true) } ?: rows.firstOrNull()
 
     /**
      * Sets up the full-release client in [gameRoot]: an empty folder for a new install, or a beta install that is upgraded
@@ -217,6 +226,26 @@ object WowClientDownloader {
             ?: throw IOException("No known-good build $version to fall back to")
         onStatus("回退到 ${target.remoteVersion}…")
         updateGame(gameRoot, target, onStatus)
+    }
+
+    /**
+     * Explicit same-version repair. Re-query the official regional patch table rather than trusting
+     * the "up to date" flag or the installed build keys. No account or game settings are changed.
+     */
+    fun repairCurrentClient(gameRoot: File, region: String, onStatus: (String) -> Unit) {
+        val row = activeBuild(File(gameRoot, BUILD_INFO))
+        check(row["Product"] == TARGET_PRODUCT) { "Not a WoW Forever installation" }
+        val local = row["Version"] ?: throw IOException("Missing installed build version")
+        onStatus("Installed build: $local, region=$region")
+        val target = fetchRemote(region, row) ?: throw IOException("Cannot read official regional patch metadata")
+        check(target.remoteVersion == local) { "Official version is ${target.remoteVersion}; unlock/update first" }
+        check(target.region.equals(region, ignoreCase = true)) { "Official patch region does not match $region" }
+        check(target.remoteBuildConfig.isNotBlank() && target.remoteCdnConfig.isNotBlank()) { "Missing official build/CDN configuration" }
+        onStatus("Official build: ${target.remoteVersion}, region=${target.region}")
+        onStatus("Build key: local=${row["Build Key"]}, official=${target.remoteBuildConfig}")
+        onStatus("CDN key: local=${row["CDN Key"]}, official=${target.remoteCdnConfig}")
+        updateGame(gameRoot, target, onStatus)
+        onStatus("Client manifest repair completed; game assets and WTF were not reset")
     }
 
     fun updateGame(gameRoot: File, target: VersionCheckResult, onStatus: (String) -> Unit) {
@@ -275,10 +304,14 @@ object WowClientDownloader {
         onStatus: (String) -> Unit,
     ) {
         val files = parseInstall(blteDecode(cdn.require("data", buildConfig.getValue("install")[1]))).filter { it.isClientBinary() }
-        check(files.isNotEmpty()) { "No Windows ARM64 client files in this build" }
+        check(files.any { it.relativePath.equals(EXE_NAME, ignoreCase = true) }) {
+            "Official manifest has no Windows ARM64 executable"
+        }
 
         val clientDir = File(gameRoot, FLAVOR_DIR)
+        onStatus("Checking ${files.size} ARM64 manifest files...")
         val pending = files.filter { md5Hex(File(clientDir, it.relativePath)) != it.ckey }
+        onStatus("Manifest files: ${files.size}, matched: ${files.size - pending.size}, need repair: ${pending.size}")
         if (pending.isEmpty()) return
 
         onStatus("Looking up client files...")
