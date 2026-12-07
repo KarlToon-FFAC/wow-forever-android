@@ -22,7 +22,6 @@ internal object OfficialWHPIntegration {
     private const val ROOT = "G:\\"
     private const val PRODUCT = "wowf"
     private const val NAMED_ROOT = "C:\\wow-official\\existing-game"
-    private const val REF_PROFILE = "wehavephones/official-runtime-reference.json"
     private val generation = AtomicLong()
 
     fun cancel() { generation.incrementAndGet() }
@@ -110,16 +109,17 @@ internal object OfficialWHPIntegration {
     fun prepare(context: Context, container: Container, directory: File, setup: Boolean, log: (String) -> Unit) {
         val current = generation.incrementAndGet()
         val prefix = File(container.rootDir, ".wine")
-        val reference = context.assets.open(REF_PROFILE).bufferedReader().use { JSONObject(it.readText()) }
-        val flags = reference.getJSONObject("profiles").getJSONObject(reference.getString("defaultProfile")).getString("bnetFlags")
-        val bnetDir = if (File(prefix, "drive_c/Program Files (x86)/Battle.net/Battle.net.exe").isFile)
-            WeHavePhonesLaunchPlan.BNET_DIR_X86 else WeHavePhonesLaunchPlan.BNET_DIR
+        val profile = OfficialBattleNetLogin.uiProfile(context)
+        val flags = profile.flags
+        log("Battle.net UI profile=${profile.id}; flags=$flags; setup=$setup; launch=direct")
+
         File(directory, "setup.bat").writeText(WeHavePhonesLaunchPlan.installerBat(
             "C:\\wow-official\\Battle.net-Setup-CN.exe", true, flags))
         val hasRegistration = !setup && registered(container)
         val openFlags = if (hasRegistration) WeHavePhonesLaunchPlan.openFlags(PRODUCT) else ""
-        File(directory, "bnet.bat").writeText("@echo off\r\ncd /d \"$bnetDir\"\r\n\"Battle.net.exe\" $flags " +
-            openFlags + "\r\n")
+        // Native launcher uses CreateProcessW on the actual installed executable; no cmd.exe
+        // or shell quoting on subsequent starts. Setup still forwards the same profile.
+        atomicText(File(directory, "bnet-args.txt"), (flags + " " + openFlags).trim() + "\n")
         if (setup) {
             // WHP's own first-login preference seeding, preserve existing Battle.net.config.
             val users = File(prefix, "drive_c/users")

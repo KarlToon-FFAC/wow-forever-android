@@ -114,6 +114,7 @@ fun WoWForeverScreen(
     var launchJob by remember { mutableStateOf<Job?>(null) }
     var browserLogin by remember { mutableStateOf(BattleNetBrowserLogin.enabled(context)) }
     var officialLogin by remember { mutableStateOf(OfficialBattleNetLogin.enabled(context)) }
+    var officialUiProfile by remember { mutableStateOf(OfficialBattleNetLogin.uiProfile(context)) }
     var perfMode by remember { mutableStateOf(PerfMode.load(context)) }
     var identity by remember { mutableStateOf(WowMachineIdentity.load(context)) }
     var showIdentityDialog by remember { mutableStateOf(false) }
@@ -771,7 +772,15 @@ fun WoWForeverScreen(
                                 SnackbarManager.show(if (officialLogin) "下次开始游戏时自动准备并打开官方战网。首次请完成安装/登录，勿重新安装魔兽。" else "已恢复现有登录方式")
                             }
                         }
-                        if (officialLogin) Text("本版使用独立 Windows 测试环境，首次需安装一次战网（复用缓存安装器）。原游戏、插件与配置共用，不重新下载魔兽。请勿点击游戏安装、更新或卸载。")
+                        if (officialLogin) {
+                            Text("本版使用独立 Windows 测试环境，首次需安装一次战网（复用缓存安装器）。原游戏、插件与配置共用，不重新下载魔兽。请勿点击游戏安装、更新或卸载。")
+                            LinkButton("战网兼容模式：${officialUiProfile.label}", Icons.Default.Refresh,
+                                enabled = !isLaunching && !isUpdating && !signingOut) {
+                                officialUiProfile = officialUiProfile.next()
+                                OfficialBattleNetLogin.setUiProfile(context, officialUiProfile)
+                                SnackbarManager.show("下次启动使用：${officialUiProfile.label}；无需重装战网")
+                            }
+                        }
                         LinkButton(
                             text = if (browserLogin) "浏览器登录：开" else "浏览器登录：关",
                             icon = Icons.Default.Key,

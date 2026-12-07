@@ -28,6 +28,16 @@ internal object OfficialBattleNetLogin {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply()
     }
 
+    // Only official-login UI flags; the browser login and game runtime are unchanged.
+    fun uiProfile(context: Context): OfficialBnetUiProfile =
+        OfficialBnetUiProfile.fromId(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("ui_profile", null))
+
+    fun setUiProfile(context: Context, profile: OfficialBnetUiProfile) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("ui_profile", profile.id).apply()
+    }
+
     fun needsSetup(container: Container): Boolean = !installed(File(container.rootDir, ".wine"))
 
     fun needsDesktop(container: Container): Boolean = needsSetup(container) || !OfficialWHPIntegration.registered(container)
@@ -252,7 +262,10 @@ internal object OfficialBattleNetLogin {
                     .filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) &&
                         it.name.endsWith(".log", true) }.take(100).toList()
             }.sortedByDescending { it.lastModified() }.take(12)
-            val keys = listOf("cef", "mojo", "renderer", "gpu process", "timeout", "crash", "exception", "stack overflow", "c0000005")
+            val keys = listOf("cef", "mojo", "renderer", "gpu process", "timeout", "crash", "exception", "stack overflow",
+                "c0000005", "c00000fd", "80000003", "c000001d", "c0000409", "c0000135", "c000007b",
+                "STATUS_INVALID_PARAMETER", "renderer process", "render process", "network service",
+                "libcef.dll", "failed to launch", "exited", "javascript", "v8")
             val counts = IntArray(keys.size)
             for (file in files) {
                 val tail = java.io.RandomAccessFile(file, "r").use { input ->
