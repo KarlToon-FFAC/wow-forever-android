@@ -28,3 +28,6 @@ VC1095 真包目录清单确认 system32/lib{arm64ec,wow64}fex.so 各 18344 字�
 
 ## VC1097 实机反馈与下一步
 VC1096 32位 cmd exit=0，官方安装器 exit=0 (127336ms)，已安装；AgentPipe hello 正常，POST /register HTTP200/error2800 连续两次；尚未启动 WoW。用户报告战网空白重复齿轮、重启竖屏弹窗模糊、退出后崩溃，last-run.log 无明确 Android 崩溃堆栈。现改为已安装但未登记也使用独立1280x800横屏桌面，实验性使用 GL XServer 显示后端（不是更换游戏 GPU/Proton），仅真正 WoW 窗口触发游戏映射回调；登记成功后返回启动器再进入原画面/渲染器。失败不强制退出，打开战网供登录/界面检查，警告勿安装/更新/卸载。既有 G: 路径报2800，试验同一目录的具名 C:\wow-official\existing-game 符号链接，Android isSameFile + Wine 可见性预检，不复制、覆盖或删除游戏，冲突保留；只发送一次 register，Agent DB 路径必须匹配已验证路径，不写 DB。记录游戏元数据存在性和 Agent 日志关键词计数（不导出原始 token/路径）。2800 原因仍未证实，C: 路径可能仍被拒；GL 显示和退出行为需要手机验证，已登记后战网 UI 的动态竖屏切换仍未完成。正式分支不变。
+
+## 下一版：修复 VC1097 启动遮罩回归
+实机 official-bnet.log 显示 FEX 与安装仍正常、具名 C: 映射验证成功、Agent hello 成功、具名 C: 登记仍连续返回2800；helper 未出现启动战网命令记录，停在登记失败后的模态提示；last-run.log 末尾 X connection broken，不能据此认定游戏崩溃。VC1097 的 onMapWindow 将官方非游戏窗口排除后未单独 ClearBootingSplash，MainViewModel 的清除遮罩仍依赖该回调，阻挡用户操作。修复：官方会话 environment.startEnvironmentComponents 返回后立即发 ClearBootingSplash，官方应用窗口 map 时也清除；真实游戏窗口识别不放宽，原模式不变。暂时停止未登记时自动 POST/register，不再显示2800模态弹窗，直接进入上游战网 bat（无 wowf 跳转），记录启动命令和 Battle.net 进程可见性；已有登记走原只读确认流程。沿用同容器/临时横屏/GL 实验显示，未完成登记不要点击安装、更新、卸载。保留原具名目录映射，不删除游戏或重装战网。仅解决启动遮罩、隔离 UI；2800 根因、战网 CEF 显示和真正游戏启动尚未通过实机。

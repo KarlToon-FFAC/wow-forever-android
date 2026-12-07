@@ -769,6 +769,7 @@ fun WoWForeverScreen(
                                 SnackbarManager.show(if (officialLogin) "下次开始游戏时自动准备并打开官方战网。首次请完成安装/登录，勿重新安装魔兽。" else "已恢复现有登录方式")
                             }
                         }
+                        if (officialLogin) Text("战网尚未登记游戏时，本版仅打开登录界面进行诊断。请勿点击安装、更新或卸载游戏。")
                         LinkButton(
                             text = if (browserLogin) "浏览器登录：开" else "浏览器登录：关",
                             icon = Icons.Default.Key,

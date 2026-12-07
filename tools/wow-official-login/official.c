@@ -206,8 +206,10 @@ static int wait_setup(HANDLE install) {
     }
 }
 static void monitor(void) {
-    int seen=0,empty=0;
+    int seen=0,empty=0,bnet_seen=0;
     for (;;) {
+        int bnet=process_exists(L"Battle.net.exe");
+        if(bnet&&!bnet_seen) { note("Battle.net process observed",0,0); bnet_seen=1; }
         int arm=process_exists(L"Wow-ARM64.exe");
         if(process_exists(L"Wow.exe")&&!arm) {
             note("unexpected x64 client; test invalid",0,0);
@@ -264,15 +266,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
         warn(L"First installation complete. Sign in to CN Battle.net if needed, then close it and return to the Android launcher. Start again to register the existing game. Do not install or uninstall WoW.");
         monitor(); return 0;
     }
-    int registered=register_game();
-    if(!registered) {
-        warn(L"Game registration failed. Battle.net will open for sign-in and display testing. Do NOT click Install, Update or Uninstall. Close Battle.net when finished.");
-    } else if(file_exists(L"C:\\wow-official\\registration-desktop")) {
-        warn(L"Existing game registered. Return to Android and start again to restore your game display.");
-        return 0;
+    int ui_only=file_exists(L"C:\\wow-official\\registration-desktop");
+    if(ui_only) {
+        note("registration deferred; UI only",0,0);
+    } else if(!register_game()) {
+        note("existing registration check failed; opening Battle.net",0,0);
     }
     HANDLE bnet=launch(L"C:\\windows\\system32\\cmd.exe",L"/d /c C:\\wow-official\\bnet.bat");
     if(!bnet) { warn(L"Cannot start official CN Battle.net."); return 1; }
+    note("Battle.net launch command started",GetProcessId(bnet),0);
     CloseHandle(bnet);
     monitor();
     return 0;

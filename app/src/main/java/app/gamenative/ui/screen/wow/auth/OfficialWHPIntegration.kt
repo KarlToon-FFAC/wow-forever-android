@@ -116,8 +116,10 @@ internal object OfficialWHPIntegration {
             WeHavePhonesLaunchPlan.BNET_DIR_X86 else WeHavePhonesLaunchPlan.BNET_DIR
         File(directory, "setup.bat").writeText(WeHavePhonesLaunchPlan.installerBat(
             "C:\\wow-official\\Battle.net-Setup-CN.exe", true, flags))
+        val hasRegistration = !setup && registered(container)
+        val openFlags = if (hasRegistration) WeHavePhonesLaunchPlan.openFlags(PRODUCT) else ""
         File(directory, "bnet.bat").writeText("@echo off\r\ncd /d \"$bnetDir\"\r\n\"Battle.net.exe\" $flags " +
-            WeHavePhonesLaunchPlan.openFlags(PRODUCT) + "\r\n")
+            openFlags + "\r\n")
         if (setup) {
             // WHP's own first-login preference seeding, preserve existing Battle.net.config.
             val users = File(prefix, "drive_c/users")
@@ -131,10 +133,13 @@ internal object OfficialWHPIntegration {
             return
         }
         metadata(container, log)
-        // Previous G:\ registration returned 2800; try a conventional named C: path instead.
-        // Failure to create the alias is not a reason to repeat the known failing G: request.
-        if (!registered(container)) runCatching { prepareAlias(container, log) }
-            .onFailure { log("WHP named alias unavailable: " + it.javaClass.simpleName) }
+        // Both verified G: and named C: registrations returned 2800 on device.
+        // Isolate UI readiness from registration; do not send another failing POST.
+        if (!hasRegistration) {
+            log("WHP registration deferred: prior 2800 on both paths; open Battle.net UI only")
+            agentDiagnostics(File(prefix, "drive_c/ProgramData/Battle.net/Agent"), log)
+            return
+        }
         context.assets.open("agentpipe-arm64.exe").use { input ->
             File(directory, "agentpipe-arm64.exe").outputStream().use { input.copyTo(it) }
         }

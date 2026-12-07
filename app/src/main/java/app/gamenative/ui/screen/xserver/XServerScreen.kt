@@ -2212,6 +2212,13 @@ fun XServerScreen(
                             val officialSession = container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context)
                             val isGameWindow = (targetExecutable.isNotBlank() && windowMatchesExecutable(window, targetExecutable)) ||
                                     (!officialSession && window.isApplicationWindow() && !window.name.equals("shell", ignoreCase = true) && !window.className.contains("explorer", ignoreCase = true))
+                            // The boot overlay is UI readiness, not game-process identity.
+                            // Official Battle.net and helper dialogs must remain visible.
+                            if (officialSession && window.isApplicationWindow() &&
+                                !window.name.equals("shell", ignoreCase = true) &&
+                                !window.className.contains("explorer", ignoreCase = true)) {
+                                PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+                            }
                             if (isGameWindow) {
                                 onWindowMapped?.invoke(context, window)
                             }
@@ -3982,7 +3989,9 @@ private fun setupXEnvironment(
                 container.saveData()
             }
             if (!isExiting.get()) {
-                PluviaApp.events.emit(AndroidEvent.SetBootingSplashText("Launching game..."))
+                val text = if (container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context))
+                    "正在打开官方国服战网…" else "Launching game..."
+                PluviaApp.events.emit(AndroidEvent.SetBootingSplashText(text))
             }
         }
 
@@ -4105,6 +4114,12 @@ private fun setupXEnvironment(
 
     try {
         environment.startEnvironmentComponents()
+        if (container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context)) {
+            // Do not wait for Wow-ARM64.exe: the user must first interact with Battle.net.
+            // Even an empty desktop is more useful than an opaque, permanent launch splash.
+            PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+            Timber.i("Official Battle.net: desktop revealed after environment start")
+        }
     } catch (e: Exception) {
         Timber.e(e, "Failed to start environment components, cleaning up")
         try {
