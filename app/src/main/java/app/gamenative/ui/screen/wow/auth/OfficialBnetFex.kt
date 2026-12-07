@@ -93,6 +93,16 @@ internal object OfficialBnetFex {
                 check(machine in setOf(0xaa64, 0xa641, 0xa64e, 0x8664)) { "FEXCore PE 架构不符：$name" }
             }
         }
+        // Preserve the package's system32 aliases without following archive symlinks.
+        // A verified copy of the canonical ELF is equivalent to the original alias.
+        val aliases = manifest.getJSONArray("system32UnixAliases")
+        for (i in 0 until aliases.length()) {
+            val name = aliases.getString(i)
+            check(name in unixNames && name in names)
+            val target = File(system32, name)
+            val copied = installMissing(target, files.getString(name)) { context.assets.open("$ASSETS/$name") }
+            log("FEX system32 alias $name copied=$copied bytes=${target.length()}")
+        }
         log("FEX original component restored; package sha256=" + manifest.getString("sourceSha256"))
     }
 }

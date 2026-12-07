@@ -49,8 +49,9 @@ jobs:
         run: |
           curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "$RUNNER_TEMP/FEXCore-2609.wcp" https://downloads.gamenative.app/FEXCore-2609.wcp
           echo "64f5538b841f533a7c9f07446c9db0650a754059966080c91340e3fd281a29d7  $RUNNER_TEMP/FEXCore-2609.wcp" | sha256sum -c -
-          python3 tools/prepare_official_bnet_fex.py "$RUNNER_TEMP/FEXCore-2609.wcp" app/src/main/assets/bundled_components/official-fex-2609
           python3 tools/test_prepare_official_bnet_fex.py
+          tar --use-compress-program=zstd -tvf "$RUNNER_TEMP/FEXCore-2609.wcp" || true
+          python3 tools/prepare_official_bnet_fex.py "$RUNNER_TEMP/FEXCore-2609.wcp" app/src/main/assets/bundled_components/official-fex-2609
 
       # Secrets Gradle 插件没有 local.properties 不配置项目
       - name: Write local.properties
@@ -139,3 +140,40 @@ jobs:
           fi
           gh release create "$tag" "$apk" SHA256SUMS.txt --target "$GITHUB_SHA" \
             --title "魔兽竖屏版 $PORTRAIT_CODE" --notes "$notes" "${release_flags[@]}"
+
+      # One-time user-requested cleanup; only the explicitly enumerated obsolete releases.
+      # Keep tags and source history. No deletion unless the replacement APK was published.
+      - name: Clean obsolete prereleases after successful replacement
+        if: github.ref == 'refs/heads/feat/official-battlenet-login'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          new_tag="portrait-official-bnet-test-vc$PORTRAIT_CODE"
+          gh release view "$new_tag" --json isPrerelease,assets --jq '.isPrerelease and any(.assets[]; .name == "WoW-Forever-Portrait-arm64.apk")' | grep -Fx true
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.prerelease and (.draft | not)) | "\(.id) \(.tag_name)"' > "$RUNNER_TEMP/current-prereleases.txt"
+          while read -r id tag; do
+            if grep -Fxq "$id $tag" "$RUNNER_TEMP/current-prereleases.txt"; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+              echo "Deleted prerelease $tag (tag retained)"
+            else
+              echo "Skip $tag (absent or no longer a prerelease)"
+            fi
+          done <<'OLD_RELEASES'
+          471712809 portrait-realm-auth-test-vc1089
+          471795782 portrait-official-bnet-test-vc1092
+          471779273 portrait-official-bnet-test-vc1091
+          471766690 portrait-official-bnet-test-vc1090
+          468967155 portrait-vc1065
+          468872507 portrait-vc1064
+          466249191 portrait-vc1051
+          464140293 portrait-vc1014
+          463587241 portrait-vc1009
+          463552451 portrait-vc1008
+          463536028 portrait-vc1007
+          463516962 portrait-vc1006
+          463498070 portrait-vc1005
+          463393076 portrait-vc1004
+          463383117 portrait-vc1003
+          463366565 portrait-vc1001
+          OLD_RELEASES

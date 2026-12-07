@@ -19,3 +19,6 @@ VC1092 实机 32 位 cmd.exe 退出 0xc0000135，怀疑 FEX 64 位 WoW64 模块�
 
 ## 验收
 CI 编译 ARM64 helper、AgentPipe、检查补充组件及固定哈希、运行 JVM/Python 回归。手机覆盖升级，不清理 Data、容器或配置；首装横屏 1280x800，先通过 32 位执行探针；安装战网后重启，AgentPipe 登记并确认 G:，通过官方 Play 启动原 Wow-ARM64.exe。原登录方式回归。日志 official-bnet.log、official-bnet-helper.log、last-run.log。未实机验证，不保证解决 243。
+
+## VC1095 构建修复
+VC1094 Actions 失败在固定 SHA256 的 FEXCore WCP 解析：aarch64-unix/ 与 system32/ 存在同名 ELF，旧版用 basename 去重误拒绝 system32/libarm64ecfex.so。修订按完整归档路径读取四个 canonical 文件，验证别名的文件内容或链接目标白名单，不解包任意路径，不跟随外部链接；将已验证的 canonical ELF 复制至原包声明的 system32 别名位置，保留既有文件。增加普通文件、符号链接、硬链接、错误链接、重复 canonical 测试。旧预发布清理使用本次请求时的明确 release ID/tag 白名单，只有新 APK 发布成功后执行，只删除 prerelease release 和附件，保留 tags/commits/正式 release；不自动清理未来版本。
