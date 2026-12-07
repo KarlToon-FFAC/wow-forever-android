@@ -39,6 +39,7 @@ jobs:
           python3 tools/test_trim_proton_i386.py
           if [ "$GITHUB_REF" = refs/heads/feat/official-battlenet-login ]; then
             python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp app/src/main/assets/bundled_components/official-bnet-i386.wcp
+            python3 tools/verify_official_bnet_supplement.py app/src/main/assets/bundled_components/official-bnet-i386.wcp
           else
             python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp
           fi

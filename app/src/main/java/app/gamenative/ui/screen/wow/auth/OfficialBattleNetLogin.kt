@@ -52,51 +52,85 @@ internal object OfficialBattleNetLogin {
      */
     @Synchronized
     fun prepare(context: Context, container: Container, root: File, proton: File, onStatus: (String) -> Unit) {
-        validate(context, root)
-        val prefix = File(container.rootDir, ".wine")
-        val runtimeDll = File(proton, "lib/wine/i386-windows/ntdll.dll")
-        val prefixDll = File(prefix, "drive_c/windows/syswow64/kernel32.dll")
-        val runtimeMarker = File(proton, ".official-bnet-i386-90624")
-        val prefixMarker = File(prefix, ".official-bnet-i386-90624")
-        if (!runtimeMarker.isFile || !prefixMarker.isFile || !runtimeDll.isFile || !prefixDll.isFile) {
-            onStatus("补齐现有 Proton 的官方战网组件…")
-            val scratch = File(context.cacheDir, "official-bnet-i386-map")
-            check(scratch.isDirectory || scratch.mkdirs())
-            val extracted = TarCompressorUtils.extract(
-                TarCompressorUtils.Type.ZSTD, context, SUPPLEMENT, scratch
-            ) { file, _ ->
-                val rel = file.relativeTo(scratch).invariantSeparatorsPath
-                val base: File
-                val sub: String
-                when {
-                    rel.startsWith("runtime/lib/wine/i386-windows/") -> {
-                        base = proton
-                        sub = rel.removePrefix("runtime/")
+        // Diagnostics must exist even if Wine never starts.
+        log(context, "prepare begin: official CN mode")
+        try {
+            validate(context, root)
+            val prefix = File(container.rootDir, ".wine")
+            val runtime = File(proton, "lib/wine/i386-windows")
+            val syswow64 = File(prefix, "drive_c/windows/syswow64")
+            val runtimeMarker = File(proton, ".official-bnet-i386-90624-v2")
+            val prefixMarker = File(prefix, ".official-bnet-i386-90624-v2")
+            fun report(stage: String) {
+                log(context, "$stage runtimeFiles=${runtime.listFiles()?.count { it.isFile } ?: 0} " +
+                    "prefixFiles=${syswow64.listFiles()?.count { it.isFile } ?: 0} " +
+                    OfficialBnetComponents.describe(runtime, syswow64))
+            }
+            report("before")
+            if (!runtimeMarker.isFile || !prefixMarker.isFile ||
+                !OfficialBnetComponents.ready(runtime, syswow64)) {
+                onStatus("补齐现有 Proton 的官方战网组件…")
+                val scratch = File(context.cacheDir, "official-bnet-i386-map")
+                check(scratch.isDirectory || scratch.mkdirs()) { "无法创建组件映射目录" }
+                var runtimeEntries = 0
+                var prefixEntries = 0
+                var skipped = 0
+                var lastEntry = ""
+                val extracted = TarCompressorUtils.extract(
+                    TarCompressorUtils.Type.ZSTD, context, SUPPLEMENT, scratch
+                ) { file, _ ->
+                    val rel = file.relativeTo(scratch).invariantSeparatorsPath
+                    lastEntry = rel
+                    val base: File
+                    val sub: String
+                    when {
+                        rel.startsWith("runtime/lib/wine/i386-windows/") -> {
+                            base = proton
+                            sub = rel.removePrefix("runtime/")
+                            runtimeEntries++
+                        }
+                        rel.startsWith("prefix/") -> {
+                            base = prefix
+                            sub = rel.removePrefix("prefix/").removePrefix("./").removePrefix(".wine/")
+                            if (!sub.startsWith("drive_c/")) return@extract null
+                            prefixEntries++
+                        }
+                        else -> return@extract null
                     }
-                    rel.startsWith("prefix/") -> {
-                        base = prefix
-                        sub = rel.removePrefix("prefix/").removePrefix(".wine/")
-                        if (!sub.startsWith("drive_c/")) return@extract null
+                    val target = File(base, sub)
+                    if (target.exists()) { skipped++; return@extract null }
+                    check(target.canonicalPath.startsWith(base.canonicalPath + File.separator)) {
+                        "Invalid supplement path: $rel"
                     }
-                    else -> return@extract null
+                    target.parentFile?.mkdirs()
+                    target
                 }
-                val target = File(base, sub)
-                if (target.exists()) return@extract null
-                check(target.canonicalPath.startsWith(base.canonicalPath + File.separator)) { "Invalid supplement path" }
-                target.parentFile?.mkdirs()
-                target
+                log(context, "extract=$extracted runtimeEntries=$runtimeEntries prefixEntries=$prefixEntries " +
+                    "skipped=$skipped lastEntry=$lastEntry")
+                report("after archive")
+                check(extracted) { "官方战网补充包解压失败：$lastEntry" }
+                // The prefix pack contains only a subset of built-in DLLs.
+                // Match ContainerManager.extractCommonDlls for existing prefixes.
+                val copied = OfficialBnetComponents.populateSyswow64(runtime, syswow64)
+                log(context, "syswow64 copied=$copied")
+                report("after populate")
+                check(OfficialBnetComponents.ready(runtime, syswow64)) {
+                    "官方战网 32 位组件准备失败：" + OfficialBnetComponents.describe(runtime, syswow64)
+                }
+                runtimeMarker.writeText("90624-v2")
+                prefixMarker.writeText("90624-v2")
             }
-            check(extracted && runtimeDll.isFile && prefixDll.isFile) {
-                "官方战网 32 位组件准备失败；原浏览器登录仍可使用"
+            if (!installed(prefix)) {
+                onStatus("下载官方国服战网安装器…")
+                log(context, "installer download begin")
+                downloadInstaller(context)
+                log(context, "installer download ready")
             }
-            runtimeMarker.writeText("90624")
-            prefixMarker.writeText("90624")
+            log(context, "prepare complete: CN wowf; installed=" + installed(prefix))
+        } catch (e: Exception) {
+            log(context, "prepare FAILED: " + e.javaClass.simpleName + ": " + e.message)
+            throw e
         }
-        if (!installed(prefix)) {
-            onStatus("下载官方国服战网安装器…")
-            downloadInstaller(context)
-        }
-        log(context, "prepare: existing game CN wowf; Proton unchanged; installed=" + installed(prefix))
     }
 
     private fun cacheFile(context: Context) = File(context.filesDir, "official-bnet/$INSTALLER")

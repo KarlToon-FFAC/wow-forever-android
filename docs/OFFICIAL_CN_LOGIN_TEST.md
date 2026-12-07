@@ -17,3 +17,6 @@
 4. 手动确认官方 Play（必须显示 ARM64），选择角色，观察是否出现 243。游戏画面、竖屏布局与原模式比较。退出后切回原登录方式，验证无需重新配置。
 5. 正常返回启动器后，日志在 Download/WoWForever/logs/official-bnet.log、official-bnet-helper.log、official-bnet-Connection.log，失败时发这三份。若日志尚未导出，可再返回启动器；发送前删除账号或其他敏感字段。
 6. 第一次启动官方战网仍需手工完成安装/MFA，可能需二次启动；未实现自动 Play、自动登录凭据转移、官方进程自动关闭或自动跨账号识别。Agent 登记、32 位组件恢复、输入和游戏生命周期都需实机验证，不能保证解决 243。
+
+## P0 修订 2：旧 prefix 的 32 位组件恢复
+VC1090 的准备失败发生于 Wine 启动之前，原日志只在准备完成后生成。CI 证明补充包包含 1012 个 i386 runtime 条目及 49 个 prefix PE 文件。旧容器的 syswow64 缺少 ContainerManager 创建新 prefix 时从 i386-windows 补齐的内置库，这是目前的首要假设，手机端未证实。修订版增加幂等的缺失库补齐、不替换已有文件，校验 4 个核心 DLL 的 PE machine=0x014c，真实构建包预检与两个 JVM 回归测试。任何准备失败都在 official-bnet.log 记录准备开始、解压计数、关键文件长度/架构和异常。保留 VC1090 已恢复的组件，覆盖安装后无需清除缓存或游戏文件。若再次失败只需先提交 official-bnet.log；后两个日志仅在 Wine/helper/游戏实际运行后才可能生成。
