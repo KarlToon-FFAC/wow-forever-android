@@ -99,6 +99,18 @@ jobs:
           path: ${{ runner.temp }}/wow64-rva-report.txt
           if-no-files-found: error
 
+      - name: Build official exact-extension Vulkan layer
+        if: github.ref == 'refs/heads/feat/official-battlenet-login'
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64"
+          dest=app/src/main/assets/wfp-vulkan
+          mkdir -p "$dest"
+          "$NDK/bin/aarch64-linux-android26-clang++" -std=c++17 -O2 -shared -fPIC -fvisibility=hidden -static-libstdc++ -Wall -Wextra \
+            tools/wfp-vulkan/exact_extensions.cpp -llog -o "$dest/libVkLayer_wfp_exact_extensions.so"
+          cp tools/wfp-vulkan/VkLayer_wfp_exact_extensions.json "$dest/"
+          "$NDK/bin/llvm-readelf" -h "$dest/libVkLayer_wfp_exact_extensions.so"
+          sha256sum "$dest"/*
+
       - name: Build DNS shim (aarch64)
         run: |
           NDK="$ANDROID_HOME/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64"

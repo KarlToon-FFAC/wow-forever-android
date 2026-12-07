@@ -3970,16 +3970,25 @@ private fun setupXEnvironment(
         envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+seh" else if (container.id == OFFICIAL_CONTAINER_ID || enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
         // DXVKHelper defaults to log level none. Enable targeted telemetry only in the official GPU desktop.
         if (container.id == OFFICIAL_CONTAINER_ID && container.dxWrapper == OfficialGpuEngine.ENTRY) {
-            // VC1108: first Present aborts in Mesa vk_image_view_init on incompatible
-            // image/view formats. Wrapper advertises mutable swapchain support; test its
-            // non-mutable fallback without changing the game or the browser engine.
-            // Preserve a pre-existing blacklist rather than replacing user settings.
-            val blacklist = envVars.get("WRAPPER_EXTENSION_BLACKLIST")
-            val mutableFormat = "VK_KHR_swapchain_mutable_format"
-            val combined = if (blacklist.isBlank()) mutableFormat
-                else if (blacklist.contains(mutableFormat)) blacklist else "$blacklist,$mutableFormat"
-            envVars.put("WRAPPER_EXTENSION_BLACKLIST", combined)
-            Timber.i("Official GPU mutable swapchain workaround: WRAPPER_EXTENSION_BLACKLIST=$combined")
+            // VC1109 regression: Wrapper's blacklist also removed mandatory
+            // VK_KHR_swapchain. Leave the original wrapper configuration intact.
+            // Install a disabled-by-default Vulkan layer with exact-name matching.
+            val layerLib = File(imageFs.getRootDir(), "usr/lib/libVkLayer_wfp_exact_extensions.so")
+            val layerManifest = File(imageFs.getRootDir(), "usr/share/vulkan/implicit_layer.d/VkLayer_wfp_exact_extensions.json")
+            for ((asset, dest) in listOf(
+                "wfp-vulkan/libVkLayer_wfp_exact_extensions.so" to layerLib,
+                "wfp-vulkan/VkLayer_wfp_exact_extensions.json" to layerManifest
+            )) {
+                dest.parentFile?.mkdirs()
+                val temp = File(dest.parentFile, dest.name + ".tmp")
+                try {
+                    context.assets.open(asset).use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
+                    check(temp.length() > 0L && temp.renameTo(dest)) { "Failed to install official Vulkan compatibility layer" }
+                } finally { temp.delete() }
+            }
+            envVars.put("ENABLE_WFP_EXACT_EXTENSIONS_LAYER", "1")
+            envVars.put("VK_LOADER_DEBUG", "error,warn,layer")
+            Timber.i("Official GPU: exact-extension Vulkan layer installed; Wrapper blacklist unchanged")
             envVars.put("DXVK_LOG_LEVEL", "info")
             envVars.put("DXVK_LOG_PATH", "none")
             envVars.put("WINEDEBUG", "err+all,+debugstr,+loaddll")
