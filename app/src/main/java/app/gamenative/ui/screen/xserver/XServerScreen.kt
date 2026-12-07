@@ -90,6 +90,8 @@ import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
 import app.gamenative.ui.screen.wow.auth.OfficialBattleNetLogin
 import app.gamenative.ui.screen.wow.auth.OfficialGpuEngine
+import app.gamenative.ui.screen.wow.auth.WhpProductSession
+import app.gamenative.ui.screen.wow.auth.WhpSessionLauncher
 import app.gamenative.ui.util.applyScreenEffectsConfig
 import app.gamenative.ui.util.loadScreenEffectsConfig
 import androidx.core.content.ContextCompat
@@ -2081,7 +2083,8 @@ fun XServerScreen(
                 val gameTextInput = if (isWowContainer(container.id)) {
                     app.gamenative.externaldisplay.GameTextInput(context, container) {
                         val env = PluviaApp.xEnvironment
-                        env?.getComponent(BionicProgramLauncherComponent::class.java)
+                        env?.getComponent(WhpSessionLauncher::class.java)
+                            ?: env?.getComponent(BionicProgramLauncherComponent::class.java)
                             ?: env?.getComponent(GlibcProgramLauncherComponent::class.java)
                     }
                 } else null
@@ -2217,7 +2220,7 @@ fun XServerScreen(
                             refreshFrameRatingTracking("map-window")
                             win32AppWorkarounds?.applyWindowWorkarounds(window)
                             val targetExecutable = extractExecutableBasename(container.executablePath)
-                            val officialSession = container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context)
+                            val officialSession = WhpProductSession.isOfficial(container.id) || (container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context))
                             val isGameWindow = (targetExecutable.isNotBlank() && windowMatchesExecutable(window, targetExecutable)) ||
                                     (!officialSession && window.isApplicationWindow() && !window.name.equals("shell", ignoreCase = true) && !window.className.contains("explorer", ignoreCase = true))
                             // The boot overlay is UI readiness, not game-process identity.
@@ -2280,6 +2283,17 @@ fun XServerScreen(
                             handler.setDInputMapperType(container.dinputMapperType)
                             Timber.d("WinHandler configured: preferredInputApi=%s, dinputMapperType=0x%02x", PreferredInputApi.values()[container.inputType], container.dinputMapperType)
                             // Timber.d("1 Container drives: ${container.drives}")
+                            if (WhpProductSession.isId(container.id)) {
+                                val server = getxServer()
+                                PluviaApp.xEnvironment = WhpProductSession.start(context, container, server) { status ->
+                                    if (status != 0) onGameLaunchError?.invoke("WHP terminated with status: $status")
+                                    PluviaApp.events.emit(AndroidEvent.GuestProgramTerminated)
+                                }
+                                if (isExiting.get()) { PluviaApp.shutdownEnvironment(); return@submit }
+                                CoroutineScope(Dispatchers.IO).launch { server.winHandler.start() }
+                                PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+                                return@submit
+                            }
                             containerManager.activateContainer(container)
                             // Timber.d("2 Container drives: ${container.drives}")
                             val imageFs = ImageFs.find(context)
@@ -4273,7 +4287,7 @@ private fun exit(
     }
     PluviaApp.shutdownEnvironment()
     try {
-        ProcessHelper.killAllWineProcesses()
+        if (!WhpProductSession.isId(container.id)) ProcessHelper.killAllWineProcesses()
     } catch (e: Exception) {
         Timber.e(e, "killAllWineProcesses failed during exit")
     }

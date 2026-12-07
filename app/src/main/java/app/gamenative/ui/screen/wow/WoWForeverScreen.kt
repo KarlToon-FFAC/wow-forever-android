@@ -54,6 +54,7 @@ import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
 import app.gamenative.ui.screen.wow.auth.OfficialBattleNetLogin
 import app.gamenative.ui.screen.wow.auth.OfficialGpuEngine
 import app.gamenative.ui.screen.wow.auth.WowLoginProfiles
+import app.gamenative.ui.screen.wow.auth.WhpProductSession
 import app.gamenative.ui.screen.wow.WowClientDownloader.BUILD_INFO
 import app.gamenative.ui.screen.wow.WowClientDownloader.EXE_NAME
 import app.gamenative.ui.screen.wow.WowClientDownloader.FLAVOR_DIR
@@ -98,7 +99,7 @@ internal const val CONTAINER_ID = "wow_forever"
 // Internal experimental Windows prefix only; never a second WoW installation.
 internal const val OFFICIAL_CONTAINER_ID = "wow_forever_bnet_clean"
 internal const val SHARED_ENGINE_BROWSER_ID = "wow_forever_browser_shared_engine"
-internal fun isWowContainer(id: String) = id == CONTAINER_ID || id == OFFICIAL_CONTAINER_ID || id == SHARED_ENGINE_BROWSER_ID
+internal fun isWowContainer(id: String) = id == CONTAINER_ID || id == OFFICIAL_CONTAINER_ID || id == SHARED_ENGINE_BROWSER_ID || WhpProductSession.isId(id)
 private const val READY_STATUS = "就绪，可启动"
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -109,6 +110,7 @@ fun WoWForeverScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val gpu = remember { GpuProfile.detect(context) }
+    val whpCandidate = WhpProductSession.available(context)
 
     var gamePath by remember { mutableStateOf(GamePath.load(context)) }
     var files by remember { mutableStateOf(GamePath.Status()) }
@@ -248,6 +250,20 @@ fun WoWForeverScreen(
             try {
                 val screenSize = checkNotNull(fitScreenSizeToWindow(context, resolution.size, portrait)) {
                     "暂时无法读取游戏窗口尺寸，请稍后再试。"
+                }
+                if (whpCandidate) {
+                    val containerId = withContext(Dispatchers.IO) {
+                        val root = File(gamePath)
+                        if (officialLogin) check(BuildPin.load(context) == null) { "请先解除版本锁定" }
+                        val config = containerConfig(root, gpu, screenSize, WowMachineIdentity.load(context), PerfMode.load(context), driverChoice, "proton-10.0-34-arm64ec")
+                        config.put("portraitMode", portrait)
+                        val id = WhpProductSession.prepare(context, root, officialLogin, config)
+                        prepareGameForWhp(context, root, screenSize, portrait)
+                        id
+                    }
+                    statusText = "正在启动 WHP 实验引擎…"
+                    onLaunch(containerId)
+                    return@launch
                 }
                 val effective = withContext(Dispatchers.IO) {
                     DriverCatalog.resolveForLaunch(context, gpu.family)
@@ -784,7 +800,9 @@ fun WoWForeverScreen(
                                 SnackbarManager.show("下次启动使用：${officialUiProfile.label}；无需重装战网")
                             }
                         }
-                        if (!officialLogin) {
+                        if (whpCandidate) {
+                            LinkButton("游戏引擎：WHP 实验版（独立安装）", Icons.Default.Refresh, enabled = false) {}
+                        } else if (!officialLogin) {
                             LinkButton("游戏引擎：${if (sharedBrowserEngine) "统一引擎实验" else "原引擎（稳定回退）"}",
                                 Icons.Default.Refresh, enabled = !isLaunching && !isUpdating && !signingOut) {
                                 sharedBrowserEngine = !sharedBrowserEngine
@@ -1505,6 +1523,18 @@ private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: 
     }
     return if (portrait) portraitScreenSize(width, height, rotateToPortrait = activity?.isInMultiWindowMode != true)
     else fitScreenSize(baseSize, width, height)
+}
+
+private fun prepareGameForWhp(context: Context, gameRoot: File, screenSize: String, portrait: Boolean) {
+    ConfigProfileStore.recover(gameRoot, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+    app.gamenative.actionbar.ActionBarAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+    app.gamenative.actionbar.GamepadCursorFixAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+    app.gamenative.actionbar.NavigationAssistAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+    app.gamenative.actionbar.SoftKeyboardAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
+    prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && SPLIT_HUD_ENABLED)
+    ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
+    ConfigProfileStore.applyLaunchPolicy(gameRoot)
+    File(gameRoot, "$FLAVOR_DIR/login.txt").delete()
 }
 
 private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, screenSize: String, driver: DriverEntry, portrait: Boolean, onStatus: (String) -> Unit): String {

@@ -28,7 +28,7 @@ public class ALSAServerComponent extends EnvironmentComponent {
             return;
         }
         ALSAClient.assignFramesPerBuffer(this.environment.getContext());
-        ImageFs imagefs = ImageFs.find(this.environment.getContext());
+        ImageFs imagefs = this.environment.getImageFs();
 
         XConnectorEpoll xConnectorEpoll = new XConnectorEpoll(this.socketConfig, new ALSAClientConnectionHandler(this.options, imagefs.getVariant()), new ALSARequestHandler());
         this.connector = xConnectorEpoll;

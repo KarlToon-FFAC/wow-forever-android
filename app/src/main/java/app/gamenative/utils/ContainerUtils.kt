@@ -503,11 +503,13 @@ object ContainerUtils {
     }
 
     fun hasContainer(context: Context, appId: String): Boolean {
+        if (app.gamenative.ui.screen.wow.auth.WhpProductSession.isId(appId)) return app.gamenative.ui.screen.wow.auth.WhpProductSession.has(context, appId)
         val containerManager = ContainerManager(context)
         return containerManager.hasContainer(appId)
     }
 
     fun getContainer(context: Context, appId: String): Container {
+        if (app.gamenative.ui.screen.wow.auth.WhpProductSession.isId(appId)) return app.gamenative.ui.screen.wow.auth.WhpProductSession.container(context, appId)
         val containerManager = ContainerManager(context)
         return if (containerManager.hasContainer(appId)) {
             containerManager.getContainerById(appId)
@@ -660,6 +662,7 @@ object ContainerUtils {
     }
 
     fun getOrCreateContainer(context: Context, appId: String): Container {
+        if (app.gamenative.ui.screen.wow.auth.WhpProductSession.isId(appId)) return app.gamenative.ui.screen.wow.auth.WhpProductSession.container(context, appId)
         val containerManager = ContainerManager(context)
         return if (containerManager.hasContainer(appId)) {
             containerManager.getContainerById(appId)

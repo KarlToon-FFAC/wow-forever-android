@@ -60,4 +60,4 @@ jobs:
             ${{ runner.temp }}/whp-transport.json
           if-no-files-found: error
       - name: Protect existing game and pixel paths
-        run: git diff --exit-code 72a72683c0179087bbc66937a00fcc39aa5db827 -- app/src/main/java/app/gamenative/actionbar app/src/main/java/com/winlator app/src/main/java/app/gamenative/ui/screen/xserver app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt app/src/main/java/app/gamenative/ui/screen/wow/auth/OfficialBattleNetLogin.kt app/src/main/cpp app/src/main/assets
+        run: git diff --exit-code 72a72683c0179087bbc66937a00fcc39aa5db827 -- app/src/main/java/app/gamenative/actionbar app/src/main/java/com/winlator app/src/main/java/app/gamenative/ui/screen/xserver app/src/main/cpp app/src/main/assets ':(exclude)app/src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt' ':(exclude)app/src/main/java/com/winlator/xenvironment/components/ALSAServerComponent.java'

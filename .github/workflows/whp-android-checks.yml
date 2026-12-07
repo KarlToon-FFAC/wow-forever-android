@@ -27,7 +27,14 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:testModernDebugUnitTest --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' --tests 'app.gamenative.ui.screen.wow.auth.WhpGuestRootTest' :app:compileModernDebugAndroidTestKotlin
-      - name: Build isolated developer probe APK pair (no WHP runtime payload)
+      - name: Build existing ARM64 browser login bridge
+        run: |
+          LLVM_MINGW=llvm-mingw-20261104-msvcrt-ubuntu-22.04-x86_64
+          curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.tar.xz" "https://github.com/mstorsjo/llvm-mingw/releases/download/20261104/$LLVM_MINGW.tar.xz"
+          echo "6e3342e2e0dfa56e9178f3c34b198f278bd5e603db4a759455d1439cc2230630  $RUNNER_TEMP/llvm-mingw.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP"
+          sh tools/wow-session-bridge/build.sh "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" app/src/main/assets/wow-session-bridge.exe
+      - name: Build isolated experimental portrait APK pair (external verified WHP payload)
         run: |
           ./gradlew --no-daemon -PwhpProbeIsolated=true :app:assembleModernDebug :app:assembleModernDebugAndroidTest
           mkdir -p "$RUNNER_TEMP/whp-device-probe"

@@ -1,0 +1,5 @@
+# WHP portrait experimental product candidate
+
+The .whpprobe APK has a private launch branch, reuses existing XServer and portrait controls, and maps only the existing game as G:. The ordinary application ID has no WHP route. An external whp-guest directory with manifest.json, guest.tzst and prefix.tzst from prepare_guest_root.py must be placed in Download/WoWForever. Do not import untrusted archives. Only use the exact pinned reference workflow. No original app or game data removal is required.
+
+Official mode uses the existing CN installer and the WHP CEF flags, but registration of an existing game and actual Play/login remain device gates. Do not click install/update of the game. Browser mode uses the original bridge. System Adreno Vulkan through the WHP wrapper is the initial candidate, not tuned Turnip. Native graphics transport, WinHandler protocol, common template integration, D3D12 and performance parity are still unverified. CI build is not device certification. No public runtime redistribution in this APK.

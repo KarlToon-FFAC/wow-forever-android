@@ -61,7 +61,7 @@ internal object OfficialBattleNetLogin {
             .firstOrNull { it[0].equals("G", ignoreCase = true) }?.let { File(it[1]) }
             ?: error("找不到现有游戏 G: 盘")
 
-    private fun validate(context: Context, root: File) {
+    internal fun validate(context: Context, root: File) {
         check(GameRegion.current(context, root.path) == GameRegion.CN) { "官方战网仅支持国服 CN" }
         val build = WowClientDownloader.readBuildInfo(File(root, WowClientDownloader.BUILD_INFO))
         check(build != null && build["Product"] == WowClientDownloader.TARGET_PRODUCT &&
@@ -171,7 +171,7 @@ internal object OfficialBattleNetLogin {
     private fun isPe(file: File): Boolean = file.isFile && file.length() in 64..MAX_INSTALLER &&
         file.inputStream().use { it.read() == 'M'.code && it.read() == 'Z'.code }
 
-    private fun downloadInstaller(context: Context): File {
+    internal fun downloadInstaller(context: Context): File {
         val destination = cacheFile(context)
         if (isPe(destination)) return destination
         check(destination.parentFile!!.isDirectory || destination.parentFile!!.mkdirs())
