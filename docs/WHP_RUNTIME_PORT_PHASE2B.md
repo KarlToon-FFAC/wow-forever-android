@@ -1,0 +1,3 @@
+# Phase 2b — matched prefix assembly
+
+Build a standalone clean prefix from the pinned Wine 10 prefixPack, fill missing DLLs as upstream ContainerManager does (including i386 iexplore and skipping tabtip/icu), apply FEX 2508, DXVK 2.3.1 with matching ARM64 overlay, and apply the five WHP overlay files last. Verify hashes, PE headers, architecture and required DLLs. Remove DOS drive mappings and external symbolic links; reconstruct these only in a new WHP container. No active prefix, account files or game data are accessed. The builder is a CI gate, not a launchable Android environment. Common template, D8VK, D3D12 launch copying, dedicated host root/socket integration and device test remain pending. No changes to XServer or scanning. No new public APK in this phase.
