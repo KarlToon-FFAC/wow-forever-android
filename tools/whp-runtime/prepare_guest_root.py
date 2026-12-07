@@ -8,6 +8,7 @@ archive is extracted into the build host or the installed Android ImageFS.
 import copy
 import hashlib
 import json
+import lzma
 import pathlib
 import posixpath
 import shutil
@@ -143,7 +144,10 @@ def main(apk, candidate, reference, prefix, output):
                 raw = tmp / (label + ".tar")
                 subprocess.run(["zstd", "-dqf", str(p), "-o", str(raw)], check=True)
                 return stack.enter_context(tarfile.open(raw, "r:"))
-            return stack.enter_context(tarfile.open(p, "r:xz"))
+            raw = tmp / (label + ".tar")
+            with lzma.open(p, "rb") as src, raw.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+            return stack.enter_context(tarfile.open(raw, "r:"))
 
         entries = {}
         merge(entries, archive(asset("assets/imagefs.txz"), "xz", "base"), label="base")

@@ -26,7 +26,7 @@ jobs:
       - name: Compile Android adapter and run focused unit tests
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testModernDebugUnitTest --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' :app:compileModernDebugAndroidTestKotlin
+          ./gradlew --no-daemon :app:testModernDebugUnitTest --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' --tests 'app.gamenative.ui.screen.wow.auth.WhpGuestRootTest' :app:compileModernDebugAndroidTestKotlin
       - name: Build isolated developer probe APK pair (no WHP runtime payload)
         run: |
           ./gradlew --no-daemon -PwhpProbeIsolated=true :app:assembleModernDebug :app:assembleModernDebugAndroidTest

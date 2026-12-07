@@ -1,0 +1,3 @@
+# Phase 3b — Android private ImageFS installer
+
+Install an explicitly supplied, verified guest bundle into whp-runtime-port/guest-p10-ge34. Extract only regular files/directories and in-root relative symlinks; stage and rename instead of modifying active ImageFS. Prefix modes use independent homes; each starts with only c: and can explicitly map existing game data as g: without copying it. No shared Proton, no stable login profile changes. JVM tests exercise safe extraction and link checks. No actual launch path or real-device validation yet. The guest-root archive still needs a successful CI run against the exact pinned upstream files; do not treat a compiled installer as a runnable game.
