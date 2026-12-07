@@ -465,7 +465,7 @@ fun XServerScreen(
     val activity = remember(context) { BrightnessManager.findActivity(context) }
     // Only first-time official installer uses a temporary desktop. Game preferences remain untouched.
     val officialSetup = remember(container) {
-        container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsSetup(container)
+        container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsDesktop(container)
     }
     val sessionScreenSize = if (officialSetup) "1280x800" else container.screenSize
 
@@ -1979,7 +1979,9 @@ fun XServerScreen(
             // VirGL passthrough). Default to the legacy GL renderer for all
             // other containers as well. Uncheck the per-container useLegacyRenderer
             // setting to switch to the Vulkan renderer.
-            val useGLRenderer = container.graphicsDriver == "virgl" || container.displayRenderer.equals("gl", true)
+            // Only the registration/installer desktop uses GL to isolate CEF window composition.
+            // Once registered, the normal game session retains the configured renderer.
+            val useGLRenderer = officialSetup || container.graphicsDriver == "virgl" || container.displayRenderer.equals("gl", true)
             val xServerViewInstance: XServerRendererView = if (useGLRenderer) {
                 XServerViewGL(context, xServerToUse)
             } else {
@@ -2207,8 +2209,9 @@ fun XServerScreen(
                             refreshFrameRatingTracking("map-window")
                             win32AppWorkarounds?.applyWindowWorkarounds(window)
                             val targetExecutable = extractExecutableBasename(container.executablePath)
+                            val officialSession = container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context)
                             val isGameWindow = (targetExecutable.isNotBlank() && windowMatchesExecutable(window, targetExecutable)) ||
-                                    (window.isApplicationWindow() && !window.name.equals("shell", ignoreCase = true) && !window.className.contains("explorer", ignoreCase = true))
+                                    (!officialSession && window.isApplicationWindow() && !window.name.equals("shell", ignoreCase = true) && !window.className.contains("explorer", ignoreCase = true))
                             if (isGameWindow) {
                                 onWindowMapped?.invoke(context, window)
                             }
@@ -3946,8 +3949,8 @@ private fun setupXEnvironment(
         // Wine logging costs CPU on every FIXME/ERR. Keep it off for play; the preference turns it back on.
         // +debugstr forwards the client's own OutputDebugString diagnostics to last-run.log; unlike +seh it is
         // cheap and does not trip the anti-cheat timing check. The client reports a refused session only there.
-        val officialInstaller = container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsSetup(container)
-        envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+process,+seh,+loaddll,+wow" else if (enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
+        val officialInstaller = container.id == CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsDesktop(container)
+        envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+seh" else if (enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
         envVars.remove("DXVK_FRAME_RATE")
         envVars.remove("VKD3D_FRAME_RATE")
         if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1")

@@ -28,6 +28,8 @@ internal object OfficialBattleNetLogin {
 
     fun needsSetup(container: Container): Boolean = !installed(File(container.rootDir, ".wine"))
 
+    fun needsDesktop(container: Container): Boolean = needsSetup(container) || !OfficialWHPIntegration.registered(container)
+
     private fun installed(prefix: File): Boolean =
         listOf("Program Files (x86)", "Program Files").any {
             File(prefix, "drive_c/$it/Battle.net/Battle.net.exe").isFile
@@ -200,6 +202,8 @@ internal object OfficialBattleNetLogin {
             check(isPe(installer)) { "国服战网安装器尚未准备" }
             installer.copyTo(File(directory, INSTALLER), overwrite = true)
         }
+        val desktop = File(directory, "registration-desktop")
+        if (needsDesktop(container)) desktop.writeText("1") else desktop.delete()
         OfficialWHPIntegration.prepare(context, container, directory, !installed(prefix)) { log(context, it) }
         log(context, "start: WHP port; same container; game executable unchanged; setup=" + needsSetup(container))
         return "C:\\wow-official\\$HELPER"

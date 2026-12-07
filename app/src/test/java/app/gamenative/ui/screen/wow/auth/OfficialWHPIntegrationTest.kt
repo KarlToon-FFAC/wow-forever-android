@@ -14,6 +14,9 @@ class OfficialWHPIntegrationTest {
         assertFalse(OfficialWHPIntegration.matchesRoot("C:\\Games\\WoW"))
         assertFalse(OfficialWHPIntegration.matchesRoot("G:\\Other"))
         assertFalse(OfficialWHPIntegration.matchesRoot("G:\\_forever_\\.."))
+        assertTrue(OfficialWHPIntegration.matchesNamedRoot("C:\\wow-official\\existing-game"))
+        assertTrue(OfficialWHPIntegration.matchesNamedRoot("c:/wow-official/existing-game/_forever_/"))
+        assertFalse(OfficialWHPIntegration.matchesNamedRoot("C:\\wow-official\\existing-game\\.."))
     }
 
     @Test fun upstreamRequestFramingAndOpenFlags() {

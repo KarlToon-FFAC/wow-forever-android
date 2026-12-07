@@ -102,7 +102,13 @@ static int register_game(void) {
     wchar_t result[MAX_PATH],ready[MAX_PATH];
     swprintf(result,MAX_PATH,L"C:\\wow-official\\agent-%hs.result",secret);
     swprintf(ready,MAX_PATH,L"C:\\wow-official\\agent-%hs.ready",secret);
-    f=_wfopen(ready,L"w"); if(f) { fputs("ready\n",f); fclose(f); }
+    int named=dir_exists(L"C:\\wow-official\\existing-game\\Data") &&
+        file_exists(L"C:\\wow-official\\existing-game\\.build.info") &&
+        file_exists(L"C:\\wow-official\\existing-game\\_forever_\\Wow-ARM64.exe");
+    note("named C game path visible",named,0);
+    note("named C product metadata",file_exists(L"C:\\wow-official\\existing-game\\.product.db"),
+        file_exists(L"C:\\wow-official\\existing-game\\_forever_\\Wow.exe"));
+    f=_wfopen(ready,L"w"); if(f) { fputs(named?"named\n":"root\n",f); fclose(f); }
     int ok=0;
     for(int n=0;n<180;++n) {
         f=_wfopen(result,L"r");
@@ -258,9 +264,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
         warn(L"First installation complete. Sign in to CN Battle.net if needed, then close it and return to the Android launcher. Start again to register the existing game. Do not install or uninstall WoW.");
         monitor(); return 0;
     }
-    if(!register_game()) {
-        warn(L"Agent did not confirm existing game registration on G:. No install, update, repair or uninstall was requested. Exit and send official-bnet-helper.log; do not install WoW again.");
-        return 2;
+    int registered=register_game();
+    if(!registered) {
+        warn(L"Game registration failed. Battle.net will open for sign-in and display testing. Do NOT click Install, Update or Uninstall. Close Battle.net when finished.");
+    } else if(file_exists(L"C:\\wow-official\\registration-desktop")) {
+        warn(L"Existing game registered. Return to Android and start again to restore your game display.");
+        return 0;
     }
     HANDLE bnet=launch(L"C:\\windows\\system32\\cmd.exe",L"/d /c C:\\wow-official\\bnet.bat");
     if(!bnet) { warn(L"Cannot start official CN Battle.net."); return 1; }

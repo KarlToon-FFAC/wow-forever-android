@@ -25,3 +25,6 @@ VC1094 Actions 失败在固定 SHA256 的 FEXCore WCP 解析：aarch64-unix/ 与
 
 ## VC1096 构建修复
 VC1095 真包目录清单确认 system32/lib{arm64ec,wow64}fex.so 各 18344 字节，aarch64-unix/ 同名各 113184 字节，均普通文件；上次假设为别名且强制内容相等错误。现在严格保留完整路径及独立哈希，固定源包 SHA256、六文件完整性及已知大小、PE/ELF 架构校验仍在；不解引用任何归档链接。Android 按完整路径恢复六文件，已有不一致文件拒绝覆盖。测试 fixture 复现真实目录、大小、不同 payload 及两种 PE machine，覆盖缺失、链接、重复、错误架构。将真实包预检提前到 SDK 和 Proton 重打包之前。此前 16 个 prerelease 的发布后清理保留。实际 APK 尚需 CI 验证；不更换游戏运行环境。
+
+## VC1097 实机反馈与下一步
+VC1096 32位 cmd exit=0，官方安装器 exit=0 (127336ms)，已安装；AgentPipe hello 正常，POST /register HTTP200/error2800 连续两次；尚未启动 WoW。用户报告战网空白重复齿轮、重启竖屏弹窗模糊、退出后崩溃，last-run.log 无明确 Android 崩溃堆栈。现改为已安装但未登记也使用独立1280x800横屏桌面，实验性使用 GL XServer 显示后端（不是更换游戏 GPU/Proton），仅真正 WoW 窗口触发游戏映射回调；登记成功后返回启动器再进入原画面/渲染器。失败不强制退出，打开战网供登录/界面检查，警告勿安装/更新/卸载。既有 G: 路径报2800，试验同一目录的具名 C:\wow-official\existing-game 符号链接，Android isSameFile + Wine 可见性预检，不复制、覆盖或删除游戏，冲突保留；只发送一次 register，Agent DB 路径必须匹配已验证路径，不写 DB。记录游戏元数据存在性和 Agent 日志关键词计数（不导出原始 token/路径）。2800 原因仍未证实，C: 路径可能仍被拒；GL 显示和退出行为需要手机验证，已登记后战网 UI 的动态竖屏切换仍未完成。正式分支不变。
