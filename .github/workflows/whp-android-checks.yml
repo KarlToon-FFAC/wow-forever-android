@@ -25,3 +25,18 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:testModernDebugUnitTest --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' :app:compileModernDebugAndroidTestKotlin
+      - name: Build isolated developer probe APK pair (no WHP runtime payload)
+        run: |
+          ./gradlew --no-daemon -PwhpProbeIsolated=true :app:assembleModernDebug :app:assembleModernDebugAndroidTest
+          mkdir -p "$RUNNER_TEMP/whp-device-probe"
+          cp app/build/outputs/apk/modern/debug/app-modern-debug.apk "$RUNNER_TEMP/whp-device-probe/probe-app.apk"
+          cp app/build/outputs/apk/androidTest/modern/debug/app-modern-debug-androidTest.apk "$RUNNER_TEMP/whp-device-probe/probe-test.apk"
+          (cd "$RUNNER_TEMP/whp-device-probe" && sha256sum *.apk > SHA256SUMS)
+          cp tools/whp-runtime/run_device_probe.py "$RUNNER_TEMP/whp-device-probe/"
+          cp docs/WHP_RUNTIME_PORT_PHASE2D.md "$RUNNER_TEMP/whp-device-probe/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whp-isolated-device-probe
+          path: ${{ runner.temp }}/whp-device-probe/
+          if-no-files-found: error
+          retention-days: 7

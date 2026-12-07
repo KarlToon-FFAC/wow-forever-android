@@ -117,6 +117,10 @@ android {
 
     buildTypes {
         debug {
+            // Developer-only WHP probe must never replace the installed portrait app.
+            if (providers.gradleProperty("whpProbeIsolated").orNull == "true") {
+                applicationIdSuffix = ".whpprobe"
+            }
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false
