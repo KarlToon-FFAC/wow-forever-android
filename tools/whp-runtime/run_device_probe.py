@@ -57,8 +57,38 @@ def validate(root):
     return {"manifest.json": manifest, **files}
 
 
+def validate_guest(root):
+    root = root.resolve(strict=True)
+    manifest = root / "manifest.json"
+    if manifest.is_symlink() or not manifest.is_file():
+        raise ValueError("missing guest manifest")
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if (data.get("schema") != 1 or data.get("runtime") != "p10-ge34"
+            or data.get("winePath") != "opt/proton-10.0-34-arm64ec"
+            or data.get("launchAllowed") is not False):
+        raise ValueError("not a matched private guest bundle")
+    files = {}
+    for row in data["files"]:
+        name = row["path"]
+        if name not in ("guest.tzst", "prefix.tzst") or name in files:
+            raise ValueError("unexpected guest path: " + name)
+        p = root / name
+        if not p.is_file() or p.is_symlink() or p.stat().st_size != row["bytes"] or row["bytes"] <= 0:
+            raise ValueError("guest file mismatch: " + name)
+        with p.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != row["sha256"]:
+                raise ValueError("guest hash mismatch: " + name)
+        files[name] = p
+    if set(files) != {"guest.tzst", "prefix.tzst"}:
+        raise ValueError("missing guest archive")
+    return {"manifest.json": manifest, **files}
+
+
 def run(args):
-    files = validate(args.payload)
+    guest = getattr(args, "guest", False)
+    files = validate_guest(args.payload) if guest else validate(args.payload)
+    test_class = "app.gamenative.WhpGuestInstrumentedTest#privatePrefixCommand" if guest else CLASS
+    probe_flag = "whpGuestProbe" if guest else "whpLoaderProbe"
     adb = [args.adb] + (["-s", args.serial] if args.serial else [])
 
     def call(*cmd, timeout=30, stdin=None, check=True):
@@ -78,7 +108,8 @@ def run(args):
     private("id")
     token = uuid.uuid4().hex
     stage = "files/whp-probe-input-" + token
-    report_path = "files/whp-loader-probe/last-result.json"
+    report_path = ("files/whp-runtime-port/last-guest-result.json" if guest
+                   else "files/whp-loader-probe/last-result.json")
     # Staging paths are generated, not supplied as shell input by the user.
     private("mkdir -p files && mkdir " + stage)
     try:
@@ -87,12 +118,12 @@ def run(args):
                 for name, path in files.items():
                     archive.add(path, arcname=name, recursive=False)
             stream.seek(0)
-            private("tar -xf - -C " + stage, stdin=stream, timeout=120)
+            private("tar -xf - -C " + stage, stdin=stream, timeout=600 if guest else 120)
         private("rm -f " + report_path)
-        result = shell("am instrument -w -r -e class " + CLASS
-                       + " -e whpLoaderProbe 1 -e whpProbeToken " + token
+        result = shell("am instrument -w -r -e class " + test_class
+                       + " -e " + probe_flag + " 1 -e whpProbeToken " + token
                        + " " + TEST + "/androidx.test.runner.AndroidJUnitRunner",
-                       timeout=120, check=False)
+                       timeout=600 if guest else 120, check=False)
         output = result.stdout.decode("utf-8", errors="replace")
         print(output)
         if result.stderr:
@@ -105,7 +136,9 @@ def run(args):
         print("Fresh loader report:", args.output)
         return (result.returncode == 0 and "OK (1 test)" in output
                 and data.get("passed") is True and data.get("exitCode") == 0
-                and data.get("timeout") is False)
+                and data.get("timeout") is False
+                and (not guest or (data.get("separatePrefixes") is True
+                                   and data.get("cleanupExitCode") == 0 and data.get("cleanupTimeout") is False)))
     finally:
         private("rm -rf " + stage, check=False)
 
@@ -115,6 +148,7 @@ def main():
     parser.add_argument("payload", type=pathlib.Path)
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--serial")
+    parser.add_argument("--guest", action="store_true", help="run matched private full-prefix smoke test")
     parser.add_argument("--output", type=pathlib.Path, default=pathlib.Path("whp-loader-result.json"))
     args = parser.parse_args()
     raise SystemExit(0 if run(args) else 1)
