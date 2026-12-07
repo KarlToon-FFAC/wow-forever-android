@@ -47,10 +47,7 @@ internal object WhpProductSession {
         if (official) OfficialBattleNetLogin.validate(context, root)
         val mode = if (official) WhpGuestRoot.Mode.OFFICIAL else WhpGuestRoot.Mode.BROWSER
         val port = File(context.filesDir, "whp-runtime-port").apply { mkdirs() }
-        val bundle = File("/storage/emulated/0/Download/WoWForever/whp-guest")
-        check(File(bundle, "manifest.json").isFile) {
-            "缺少 WHP 运行时。请将本项目校验生成的 whp-guest 目录复制到 Download/WoWForever/"
-        }
+        val bundle = WhpEmbeddedBundle.stage(context, port)
         val guest = WhpGuestRoot.install(port, bundle, mode)
         check(File(guest.root, "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json").isFile) {
             "WHP 运行时缺少 Vulkan wrapper，请使用新版运行时包"
@@ -124,6 +121,7 @@ internal object WhpProductSession {
             BattleNetBrowserLogin.start(context, container).trim().split(Regex("\\s+"))
         }
         val image = ImageFs.find(guest.root).apply {
+            createVariantFile("bionic")
             winePath = guest.wine.absolutePath
             home_path = guest.home.absolutePath
             wineprefix = guest.prefix.absolutePath

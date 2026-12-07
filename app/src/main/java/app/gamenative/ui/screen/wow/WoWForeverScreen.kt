@@ -308,7 +308,7 @@ fun WoWForeverScreen(
         if (files.isLegacyBeta) showUpgradeDialog = true
         isLaunching = false
         statusText = READY_STATUS
-        if (ready) {
+        if (ready && !whpCandidate) {
             // Overlap Proton/DXVK/driver extract with the time the player spends on this screen.
             scope.launch(Dispatchers.IO) {
                 BundledComponentsWarmup.ensure(context.applicationContext, officialLogin || sharedBrowserEngine)

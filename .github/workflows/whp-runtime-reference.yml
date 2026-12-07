@@ -8,7 +8,7 @@ permissions:
 jobs:
   reference:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,3 +61,47 @@ jobs:
           if-no-files-found: error
       - name: Protect existing game and pixel paths
         run: git diff --exit-code 72a72683c0179087bbc66937a00fcc39aa5db827 -- app/src/main/java/app/gamenative/actionbar app/src/main/java/com/winlator app/src/main/java/app/gamenative/ui/screen/xserver app/src/main/cpp app/src/main/assets ':(exclude)app/src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt' ':(exclude)app/src/main/java/com/winlator/xenvironment/components/ALSAServerComponent.java'
+      - name: Install Java for integrated WHP APK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: SDK for integrated APK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.22.1" >/dev/null
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - name: Build existing ARM64 login bridge
+        run: |
+          LLVM_MINGW=llvm-mingw-20261104-msvcrt-ubuntu-22.04-x86_64
+          curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.tar.xz" "https://github.com/mstorsjo/llvm-mingw/releases/download/20261104/$LLVM_MINGW.tar.xz"
+          echo "6e3342e2e0dfa56e9178f3c34b198f278bd5e603db4a759455d1439cc2230630  $RUNNER_TEMP/llvm-mingw.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP"
+          sh tools/wow-session-bridge/build.sh "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" app/src/main/assets/wow-session-bridge.exe
+      - name: Assemble integrated developer APK
+        run: |
+          chmod +x gradlew
+          bash tools/whp-runtime/build_product_apk.sh "$RUNNER_TEMP/whp-guest"
+          mkdir "$RUNNER_TEMP/whp-product"
+          cp app/build/outputs/apk/modern/debug/app-modern-debug.apk "$RUNNER_TEMP/whp-product/WoWForever-WHP-experimental.apk"
+          cp "$RUNNER_TEMP/whp-guest/manifest.json" "$RUNNER_TEMP/whp-product/runtime-manifest.json"
+          cp docs/WHP_RUNTIME_PORT_PRODUCT.md "$RUNNER_TEMP/whp-product/"
+          cp tools/whp-runtime/reference-lock.json "$RUNNER_TEMP/whp-product/"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump badging "$RUNNER_TEMP/whp-product/WoWForever-WHP-experimental.apk" > "$RUNNER_TEMP/whp-product-badging.txt"
+          grep -F "package: name='app.wowforever.portrait.whpprobe'" "$RUNNER_TEMP/whp-product-badging.txt"
+          python3 - "$RUNNER_TEMP/whp-product/WoWForever-WHP-experimental.apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for name in ("manifest.json", "guest.tzst", "prefix.tzst"):
+                  assert z.getinfo("assets/whp-guest/" + name).file_size > 0
+              assert z.getinfo("assets/wow-session-bridge.exe").file_size > 0
+          PY
+          (cd "$RUNNER_TEMP/whp-product" && sha256sum *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whp-integrated-experimental-apk
+          path: ${{ runner.temp }}/whp-product/
+          if-no-files-found: error
+          retention-days: 7

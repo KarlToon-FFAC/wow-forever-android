@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Use a verified, locally generated guest bundle. No installed app files are read.
+set -euo pipefail
+if [[ $# != 1 ]]; then echo "usage: $0 /path/to/generated/whp-guest" >&2; exit 2; fi
+bundle="$(realpath "$1")"
+cd "$(git rev-parse --show-toplevel)"
+dest=app/src/main/assets/whp-guest
+[[ ! -e "$dest" ]] || { echo "Refusing to overwrite $dest" >&2; exit 1; }
+python3 - "$bundle" <<'PY'
+import hashlib, json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+m = json.loads((p / "manifest.json").read_text())
+assert m["runtime"] == "p10-ge34" and m["source"] == json.loads(pathlib.Path("tools/whp-runtime/reference-lock.json").read_text())["source"]
+assert len(m["files"]) == 2 and {x["path"] for x in m["files"]} == {"guest.tzst", "prefix.tzst"}
+for x in m["files"]:
+    file = p / x["path"]
+    assert file.is_file() and not file.is_symlink() and file.stat().st_size == x["bytes"]
+    with file.open("rb") as f:
+        assert hashlib.file_digest(f, "sha256").hexdigest() == x["sha256"]
+PY
+mkdir "$dest"
+trap 'rm -rf "$dest"' EXIT
+cp "$bundle"/{manifest.json,guest.tzst,prefix.tzst} "$dest/"
+./gradlew --no-daemon -PwhpProbeIsolated=true :app:assembleModernDebug
+echo "Experimental APK: app/build/outputs/apk/modern/debug/app-modern-debug.apk"
