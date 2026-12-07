@@ -32,7 +32,12 @@ class OfficialWHPIntegrationTest {
     }
 
     @Test fun compositorProfilesIsolateOneSwitchAndKeepGpuEngine() {
-        val def = OfficialBnetUiProfile.NO_DCOMP
+        val def = OfficialBnetUiProfile.X11_DEFAULT
+        val old = OfficialBnetUiProfile.NO_DCOMP
+        assertEquals(old.flags, def.flags)
+        assertTrue(def.clientSideGraphics)
+        assertFalse(old.clientSideGraphics)
+        assertEquals(def, OfficialBnetUiProfile.fromId("gpu-no-dcomp"))
         val inProcess = OfficialBnetUiProfile.IN_PROCESS
         val control = OfficialBnetUiProfile.GPU
         val software = OfficialBnetUiProfile.LEGACY
@@ -51,7 +56,8 @@ class OfficialWHPIntegrationTest {
             val setup = WeHavePhonesLaunchPlan.installerBat("C:\\wow-official\\Battle.net-Setup-CN.exe", true, profile.flags)
             assertTrue(setup.contains(profile.flags))
         }
-        assertEquals(inProcess, def.next())
+        assertEquals(old, def.next())
+        assertEquals(inProcess, old.next())
         assertEquals(control, inProcess.next())
         assertEquals(software, control.next())
         assertEquals(def, software.next())

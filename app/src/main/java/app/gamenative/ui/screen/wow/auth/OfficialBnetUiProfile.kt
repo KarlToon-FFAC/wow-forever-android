@@ -1,8 +1,11 @@
 package app.gamenative.ui.screen.wow.auth
 
-/** CEF compositor experiments. GPU arms deliberately share the exact same game engine. */
-internal enum class OfficialBnetUiProfile(val id: String, val label: String, val flags: String, val gpu: Boolean) {
-    NO_DCOMP("gpu-no-dcomp", "GPU · 禁用 DirectComposition（默认）",
+/** Same certified GPU engine; installed-client X11 drawing mode is independent of CEF flags. */
+internal enum class OfficialBnetUiProfile(val id: String, val label: String, val flags: String, val gpu: Boolean,
+    val clientSideGraphics: Boolean = false) {
+    X11_DEFAULT("gpu-client-graphics-v1", "GPU · 恢复 X11 客户端绘制（默认）",
+        "--enable-features=NetworkServiceInProcess2 --js-flags=--no-opt --disable-direct-composition", true, true),
+    NO_DCOMP("gpu-no-dcomp-control", "GPU · 1110 原配置",
         "--enable-features=NetworkServiceInProcess2 --js-flags=--no-opt --disable-direct-composition", true),
     IN_PROCESS("gpu-in-process", "GPU · 同进程合成",
         "--enable-features=NetworkServiceInProcess2 --js-flags=--no-opt --in-process-gpu", true),
@@ -14,8 +17,7 @@ internal enum class OfficialBnetUiProfile(val id: String, val label: String, val
     fun next() = values()[(ordinal + 1) % values().size]
 
     companion object {
-        // Old gpu-arm64x preference intentionally migrates to the new default.
-        // The explicit control ID is separate, so the 1106 control remains selectable.
-        fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: NO_DCOMP
+        // Old 1110 default migrates; explicit 1110 control remains available.
+        fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: X11_DEFAULT
     }
 }

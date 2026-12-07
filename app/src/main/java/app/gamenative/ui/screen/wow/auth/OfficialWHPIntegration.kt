@@ -111,7 +111,8 @@ internal object OfficialWHPIntegration {
         val prefix = File(container.rootDir, ".wine")
         val profile = OfficialBattleNetLogin.uiProfile(context)
         val flags = profile.flags
-        log("Battle.net UI profile=${profile.id}; flags=$flags; setup=$setup; launch=direct")
+        atomicText(File(directory, "bnet-client-graphics.txt"), if (profile.clientSideGraphics) "Y\n" else "N\n")
+        log("Battle.net UI profile=${profile.id}; flags=$flags; setup=$setup; launch=direct; clientSideGraphics=${profile.clientSideGraphics}")
 
         File(directory, "setup.bat").writeText(WeHavePhonesLaunchPlan.installerBat(
             "C:\\wow-official\\Battle.net-Setup-CN.exe", true, flags))
