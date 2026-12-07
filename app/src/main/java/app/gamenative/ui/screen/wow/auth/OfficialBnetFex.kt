@@ -70,38 +70,32 @@ internal object OfficialBnetFex {
         val baseSystem32 = container.basePrefix.takeIf { it.isNotBlank() }?.let { File(it, "drive_c/windows/system32") }
         val unix = File(proton, "lib/wine/aarch64-unix")
         val files = manifest.getJSONObject("files")
-        val names = files.keys().asSequence().toSet()
-        check(names.containsAll(dllNames) && names.all { it in dllNames || it in unixNames })
-        for (name in names.sorted()) {
-            val expected = files.getString(name)
+        check(manifest.getInt("layoutVersion") == 2) { "FEXCore 补充包布局错误" }
+        val expectedPaths = dllNames.map { "system32/$it" }.toSet() +
+            unixNames.flatMap { listOf("system32/$it", "aarch64-unix/$it") }
+        val paths = files.keys().asSequence().toSet()
+        check(paths == expectedPaths) { "FEXCore 补充包文件不完整" }
+        for (path in paths.sorted()) {
+            val name = path.substringAfterLast('/')
+            val expected = files.getString(path)
             check(expected.matches(Regex("[0-9a-f]{64}")))
-            val parent = if (name in dllNames) system32 else unix
+            val inSystem32 = path.startsWith("system32/")
+            val parent = if (inSystem32) system32 else unix
             val target = File(parent, name)
-            val lower = if (name in dllNames) baseSystem32?.let { File(it, name) } else null
-            // Never replace an existing upper file; a matching lower is already visible in thin prefixes.
+            val lower = if (inSystem32) baseSystem32?.let { File(it, name) } else null
             val actual = if (!Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS) && lower?.isFile == true) lower else target
             if (actual != target) {
-                check(sha(actual) == expected) { "共享 prefix FEXCore 版本不一致：$name" }
-                log("FEX $name reused from base, bytes=${actual.length()}")
+                check(sha(actual) == expected) { "共享 prefix FEXCore 版本不一致：$path" }
+                log("FEX $path reused from base, bytes=${actual.length()}")
             } else {
-                val copied = installMissing(target, expected) { context.assets.open("$ASSETS/$name") }
-                log("FEX $name copied=$copied bytes=${target.length()}")
+                val copied = installMissing(target, expected) { context.assets.open("$ASSETS/$path") }
+                log("FEX $path copied=$copied bytes=${target.length()}")
             }
             if (name in dllNames) {
                 val machine = peMachine(actual)
-                log("FEX $name PE=0x${machine.toString(16)}")
-                check(machine in setOf(0xaa64, 0xa641, 0xa64e, 0x8664)) { "FEXCore PE 架构不符：$name" }
+                log("FEX $path PE=0x${machine.toString(16)}")
+                check(machine in setOf(0xaa64, 0xa641, 0xa64e, 0x8664)) { "FEXCore PE 架构不符：$path" }
             }
-        }
-        // Preserve the package's system32 aliases without following archive symlinks.
-        // A verified copy of the canonical ELF is equivalent to the original alias.
-        val aliases = manifest.getJSONArray("system32UnixAliases")
-        for (i in 0 until aliases.length()) {
-            val name = aliases.getString(i)
-            check(name in unixNames && name in names)
-            val target = File(system32, name)
-            val copied = installMissing(target, files.getString(name)) { context.assets.open("$ASSETS/$name") }
-            log("FEX system32 alias $name copied=$copied bytes=${target.length()}")
         }
         log("FEX original component restored; package sha256=" + manifest.getString("sourceSha256"))
     }

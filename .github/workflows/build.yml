@@ -23,6 +23,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Restore upstream configured FEXCore 2609 assets (official mode only)
+        if: github.ref == 'refs/heads/feat/official-battlenet-login'
+        run: |
+          command -v zstd > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zstd > /dev/null; }
+          curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "$RUNNER_TEMP/FEXCore-2609.wcp" https://downloads.gamenative.app/FEXCore-2609.wcp
+          echo "64f5538b841f533a7c9f07446c9db0650a754059966080c91340e3fd281a29d7  $RUNNER_TEMP/FEXCore-2609.wcp" | sha256sum -c -
+          python3 tools/test_prepare_official_bnet_fex.py
+          tar --use-compress-program=zstd -tvf "$RUNNER_TEMP/FEXCore-2609.wcp" || true
+          python3 tools/prepare_official_bnet_fex.py "$RUNNER_TEMP/FEXCore-2609.wcp" app/src/main/assets/bundled_components/official-fex-2609
+
       - name: Install SDK components
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
@@ -43,15 +53,6 @@ jobs:
           else
             python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp
           fi
-
-      - name: Restore upstream configured FEXCore 2609 assets (official mode only)
-        if: github.ref == 'refs/heads/feat/official-battlenet-login'
-        run: |
-          curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "$RUNNER_TEMP/FEXCore-2609.wcp" https://downloads.gamenative.app/FEXCore-2609.wcp
-          echo "64f5538b841f533a7c9f07446c9db0650a754059966080c91340e3fd281a29d7  $RUNNER_TEMP/FEXCore-2609.wcp" | sha256sum -c -
-          python3 tools/test_prepare_official_bnet_fex.py
-          tar --use-compress-program=zstd -tvf "$RUNNER_TEMP/FEXCore-2609.wcp" || true
-          python3 tools/prepare_official_bnet_fex.py "$RUNNER_TEMP/FEXCore-2609.wcp" app/src/main/assets/bundled_components/official-fex-2609
 
       # Secrets Gradle 插件没有 local.properties 不配置项目
       - name: Write local.properties

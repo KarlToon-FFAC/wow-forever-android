@@ -22,3 +22,6 @@ CI 编译 ARM64 helper、AgentPipe、检查补充组件及固定哈希、运行 
 
 ## VC1095 构建修复
 VC1094 Actions 失败在固定 SHA256 的 FEXCore WCP 解析：aarch64-unix/ 与 system32/ 存在同名 ELF，旧版用 basename 去重误拒绝 system32/libarm64ecfex.so。修订按完整归档路径读取四个 canonical 文件，验证别名的文件内容或链接目标白名单，不解包任意路径，不跟随外部链接；将已验证的 canonical ELF 复制至原包声明的 system32 别名位置，保留既有文件。增加普通文件、符号链接、硬链接、错误链接、重复 canonical 测试。旧预发布清理使用本次请求时的明确 release ID/tag 白名单，只有新 APK 发布成功后执行，只删除 prerelease release 和附件，保留 tags/commits/正式 release；不自动清理未来版本。
+
+## VC1096 构建修复
+VC1095 真包目录清单确认 system32/lib{arm64ec,wow64}fex.so 各 18344 字节，aarch64-unix/ 同名各 113184 字节，均普通文件；上次假设为别名且强制内容相等错误。现在严格保留完整路径及独立哈希，固定源包 SHA256、六文件完整性及已知大小、PE/ELF 架构校验仍在；不解引用任何归档链接。Android 按完整路径恢复六文件，已有不一致文件拒绝覆盖。测试 fixture 复现真实目录、大小、不同 payload 及两种 PE machine，覆盖缺失、链接、重复、错误架构。将真实包预检提前到 SDK 和 Proton 重打包之前。此前 16 个 prerelease 的发布后清理保留。实际 APK 尚需 CI 验证；不更换游戏运行环境。
