@@ -1,0 +1,36 @@
+{
+  "source": {
+    "repository": "ashmerra/wehavephones",
+    "commit": "ebf46cf05434b5a25fb47afe4099fa96dcf31145",
+    "release": "v0.0.15",
+    "apk": {
+      "url": "https://github.com/ashmerra/wehavephones/releases/download/v0.0.15/WeHavePhones-0.0.15.apk",
+      "size": 489019401,
+      "sha256": "51626ef90d3c29e006609014b63cc9262bfe0faa96936c950d72e572eee70fb1"
+    }
+  },
+  "profile": "p10-ge34",
+  "required": [
+    "assets/imagefs.txz",
+    "assets/imagefs_patches.tzst",
+    "assets/container_pattern_common.tzst",
+    "assets/fexcore/fexcore-2508.tzst",
+    "assets/dxwrapper/dxvk-2.3.1-arm64ec-gplasync.tzst",
+    "assets/dxwrapper/aarch64/dxvk-2.3.1.tzst",
+    "assets/graphics_driver/wrapper.tzst",
+    "assets/graphics_driver/extra_libs.tzst",
+    "assets/graphics_driver/adrenotools-turnip26.3.0-devel-1b51639c20.tzst",
+    "assets/wehavephones/wehavephones-runtime-profiles.json",
+    "assets/wehavephones/device-rules.json",
+    "assets/wehavephones/wine/GE-proton-10.0-34-arm64ec.wcp"
+  ],
+  "prefixes": [
+    "assets/wehavephones/",
+    "assets/fexcore/",
+    "assets/dxwrapper/",
+    "assets/graphics_driver/",
+    "assets/wincomponents/",
+    "lib/arm64-v8a/"
+  ],
+  "scope": "Adreno only; inventory reference, not runnable port"
+}

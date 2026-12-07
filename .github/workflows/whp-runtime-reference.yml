@@ -1,0 +1,31 @@
+name: WHP runtime reference gate
+on:
+  push:
+    branches: [feat/whp-runtime-port]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ashmerra/wehavephones
+          ref: ebf46cf05434b5a25fb47afe4099fa96dcf31145
+          path: upstream-whp
+          persist-credentials: false
+      - name: Verify exact release assets
+        run: |
+          test "$(git -C upstream-whp rev-parse HEAD)" = ebf46cf05434b5a25fb47afe4099fa96dcf31145
+          curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "$RUNNER_TEMP/whp.apk" https://github.com/ashmerra/wehavephones/releases/download/v0.0.15/WeHavePhones-0.0.15.apk
+          python3 tools/whp-runtime/capture_reference.py "$RUNNER_TEMP/whp.apk" upstream-whp "$RUNNER_TEMP/whp-reference.json" tools/whp-runtime/reference-lock.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whp-reference-manifest
+          path: ${{ runner.temp }}/whp-reference.json
+          if-no-files-found: error
+      - name: Verify unchanged production code in phase zero
+        run: git diff --exit-code 72a72683c0179087bbc66937a00fcc39aa5db827 -- app/src/main/java app/src/main/cpp app/src/main/assets
