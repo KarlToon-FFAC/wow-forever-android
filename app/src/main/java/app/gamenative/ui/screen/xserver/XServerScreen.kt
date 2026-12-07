@@ -3970,6 +3970,16 @@ private fun setupXEnvironment(
         envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+seh" else if (container.id == OFFICIAL_CONTAINER_ID || enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
         // DXVKHelper defaults to log level none. Enable targeted telemetry only in the official GPU desktop.
         if (container.id == OFFICIAL_CONTAINER_ID && container.dxWrapper == OfficialGpuEngine.ENTRY) {
+            // VC1108: first Present aborts in Mesa vk_image_view_init on incompatible
+            // image/view formats. Wrapper advertises mutable swapchain support; test its
+            // non-mutable fallback without changing the game or the browser engine.
+            // Preserve a pre-existing blacklist rather than replacing user settings.
+            val blacklist = envVars.get("WRAPPER_EXTENSION_BLACKLIST")
+            val mutableFormat = "VK_KHR_swapchain_mutable_format"
+            val combined = if (blacklist.isBlank()) mutableFormat
+                else if (blacklist.contains(mutableFormat)) blacklist else "$blacklist,$mutableFormat"
+            envVars.put("WRAPPER_EXTENSION_BLACKLIST", combined)
+            Timber.i("Official GPU mutable swapchain workaround: WRAPPER_EXTENSION_BLACKLIST=$combined")
             envVars.put("DXVK_LOG_LEVEL", "info")
             envVars.put("DXVK_LOG_PATH", "none")
             envVars.put("WINEDEBUG", "err+all,+debugstr,+loaddll")

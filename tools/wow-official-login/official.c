@@ -304,6 +304,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
             if(wait==WAIT_OBJECT_0) GetExitCodeProcess(probe,&code);
             else TerminateProcess(probe,124);
             note("D3D11 x86 probe wait / exit",wait,code);
+            note("D3D11 presentation certified complete",wait==WAIT_OBJECT_0 && code==73,0);
             CloseHandle(probe);
         } else note("D3D11 x86 probe launch failed",0,0);
     }

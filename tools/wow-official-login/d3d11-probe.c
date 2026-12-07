@@ -76,8 +76,11 @@ static int render(HWND hwnd, int cross) {
     if (FAILED(hr)) goto done;
     for (int i = 0; i < 12; ++i) {
         pump();
+        if (i == 0) note("first ClearRenderTargetView begin / cross",cross,0);
         ctx->lpVtbl->ClearRenderTargetView(ctx, view, cross ? green : red);
+        if (i == 0) note("first Present begin / cross",cross,0);
         hr = chain->lpVtbl->Present(chain, 0, 0);
+        if (i == 0) note("first Present returned HRESULT / cross",(DWORD)hr,cross);
         if (hr != S_OK) { note("swapchain Present non-S_OK / cross", (DWORD)hr, cross); break; }
         ++count;
         Sleep(100);
@@ -96,6 +99,33 @@ done:
     return result;
 }
 
+static int run_child(const wchar_t *argument, HWND sample, int cross) {
+    wchar_t exe[MAX_PATH], command[MAX_PATH+100];
+    DWORD n=GetModuleFileNameW(NULL,exe,MAX_PATH);
+    if (!n || n>=MAX_PATH) return 9;
+    swprintf(command,MAX_PATH+100,L"\"%ls\" %ls",exe,argument);
+    STARTUPINFOW si={0}; si.cb=sizeof(si);
+    PROCESS_INFORMATION pi={0};
+    if (!CreateProcessW(exe,command,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi)) {
+        note("presentation child launch failed / cross",GetLastError(),cross); return 10;
+    }
+    CloseHandle(pi.hThread);
+    DWORD start=GetTickCount(),wait=WAIT_TIMEOUT,code=0xffffffff;
+    unsigned samples=0,matches=0;
+    while ((wait=WaitForSingleObject(pi.hProcess,0))==WAIT_TIMEOUT && GetTickCount()-start<18000) {
+        pump();
+        if (sample) { if (pixel_match(sample,1)) ++matches; ++samples; }
+        Sleep(100);
+    }
+    if (wait==WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess,&code);
+    else { TerminateProcess(pi.hProcess,124); WaitForSingleObject(pi.hProcess,1000); }
+    if (cross) note("cross-process GDI green sample matches / total",matches,samples);
+    note(cross ? "cross-process wait / exit" : "same-process wait / exit",wait,code);
+    CloseHandle(pi.hProcess);
+    /* A nonzero magic completion code, not an emulator's default exit 0,
+       is required to certify that all 12 Present calls returned S_OK. */
+    return wait==WAIT_OBJECT_0 && code==73 ? 0 : 11;
+}
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE prev, LPWSTR args, int show) {
     (void)prev; (void)show;
     if (!wcsncmp(args,L"cross ",6)) {
@@ -105,7 +135,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE prev, LPWSTR args, int show) {
         if (!end || *end || !IsWindow(hwnd) || !GetWindowThreadProcessId(hwnd,&owner) ||
             owner == GetCurrentProcessId()) return 6;
         note("cross-process HWND owner / renderer PID", owner, GetCurrentProcessId());
-        return render(hwnd,1);
+        int rc=render(hwnd,1);
+        return rc==0 ? 73 : rc;
     }
     note("D3D11 x86 presentation probe begin", sizeof(void *)*8, 0);
     WNDCLASSW cls={0};
@@ -117,29 +148,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE prev, LPWSTR args, int show) {
         80,80,r.right-r.left,r.bottom-r.top,NULL,NULL,instance,NULL);
     if (!hwnd) { note("probe window create failed",GetLastError(),0); return 8; }
     ShowWindow(hwnd,SW_SHOW); UpdateWindow(hwnd); pump();
-    int same=render(hwnd,0);
-    note("same-process probe exit",same,0);
-    wchar_t exe[MAX_PATH], command[MAX_PATH+80];
-    DWORD n=GetModuleFileNameW(NULL,exe,MAX_PATH);
-    if (!n || n>=MAX_PATH) { DestroyWindow(hwnd); return 9; }
-    swprintf(command,MAX_PATH+80,L"\"%ls\" cross %lu",exe,(unsigned long)(ULONG_PTR)hwnd);
-    STARTUPINFOW si={0}; si.cb=sizeof(si);
-    PROCESS_INFORMATION pi={0};
-    if (!CreateProcessW(exe,command,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi)) {
-        note("cross-process launch failed",GetLastError(),0); DestroyWindow(hwnd); return 10;
+    if (!wcscmp(args,L"same")) {
+        int rc=render(hwnd,0);
+        DestroyWindow(hwnd);
+        return rc==0 ? 73 : rc;
     }
-    CloseHandle(pi.hThread);
-    DWORD start=GetTickCount(), wait=WAIT_TIMEOUT, code=0xffffffff;
-    unsigned samples=0, matches=0;
-    while ((wait=WaitForSingleObject(pi.hProcess,0))==WAIT_TIMEOUT && GetTickCount()-start<20000) {
-        pump();
-        if (pixel_match(hwnd,1)) ++matches;
-        ++samples; Sleep(100);
-    }
-    if (wait==WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess,&code);
-    else { TerminateProcess(pi.hProcess,124); WaitForSingleObject(pi.hProcess,1000); }
-    note("cross-process GDI green sample matches / total",matches,samples);
-    note("cross-process wait / exit",wait,code);
-    CloseHandle(pi.hProcess); DestroyWindow(hwnd);
-    return same==0 && wait==WAIT_OBJECT_0 && code==0 ? 0 : 11;
+    // Each rendering arm is a child; neither can kill the supervisory parent.
+    ShowWindow(hwnd,SW_HIDE);
+    int same=run_child(L"same",NULL,0);
+    ShowWindow(hwnd,SW_SHOW); UpdateWindow(hwnd); pump();
+    wchar_t cross_args[80];
+    swprintf(cross_args,80,L"cross %lu",(unsigned long)(ULONG_PTR)hwnd);
+    int cross=run_child(cross_args,hwnd,1);
+    note("presentation probe completed / same / cross",same,cross);
+    DestroyWindow(hwnd);
+    return same==0 && cross==0 ? 73 : 11;
 }
