@@ -297,6 +297,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,LPWSTR args,int show) 
     if(!exe || !read_bnet_args(launch_args,512)) {
         warn(L"Battle.net launch configuration missing. Return to Android and start again."); return 1;
     }
+    if(file_exists(L"C:\\wow-official\\gpu-probe")) {
+        HANDLE probe=launch(L"C:\\wow-official\\d3d11-probe-x86.exe",L"");
+        if(probe) {
+            DWORD wait=WaitForSingleObject(probe,20000), code=0xffffffff;
+            if(wait==WAIT_OBJECT_0) GetExitCodeProcess(probe,&code);
+            else TerminateProcess(probe,124);
+            note("D3D11 x86 probe wait / exit",wait,code);
+            CloseHandle(probe);
+        } else note("D3D11 x86 probe launch failed",0,0);
+    }
     HANDLE bnet=launch(exe,launch_args);
     if(!bnet) { warn(L"Cannot start official CN Battle.net."); return 1; }
     note("Battle.net direct launch PID / PE machine",GetProcessId(bnet),pe_machine(exe));

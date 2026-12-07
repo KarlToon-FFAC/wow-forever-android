@@ -84,6 +84,7 @@ jobs:
             app/src/main/assets/wow-session-bridge.exe
           if [ "$GITHUB_REF" = refs/heads/feat/official-battlenet-login ]; then
             "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" -std=c11 -Os -Wall -Wextra -municode -mwindows -static -s -Wl,--no-insert-timestamp tools/wow-official-login/official.c -luser32 -ladvapi32 -o app/src/main/assets/wow-official-arm64.exe
+            "$RUNNER_TEMP/$LLVM_MINGW/bin/i686-w64-mingw32-clang" -std=c11 -Os -Wall -Wextra -municode -mwindows -static -s tools/wow-official-login/d3d11-probe.c -o app/src/main/assets/d3d11-probe-x86.exe
             "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" -Os -mwindows -static -s tools/wow-official-login/agentpipe.c -lws2_32 -o app/src/main/assets/agentpipe-arm64.exe
           fi
           sha256sum app/src/main/assets/wow-session-bridge.exe app/src/main/assets/wow-ime.exe

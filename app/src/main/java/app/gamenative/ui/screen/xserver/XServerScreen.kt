@@ -3962,6 +3962,17 @@ private fun setupXEnvironment(
         val officialInstaller = container.id == OFFICIAL_CONTAINER_ID && OfficialBattleNetLogin.enabled(context) && OfficialBattleNetLogin.needsSetup(container)
         // Full +seh traces amplify the observed recursive exception storm into tens of MB.
         envVars.put("WINEDEBUG", if (officialInstaller) "err+all,+debugstr,+seh" else if (container.id == OFFICIAL_CONTAINER_ID || enableWineDebug) "err+all,+debugstr" else "-all,+debugstr")
+        // DXVKHelper defaults to log level none. Enable targeted telemetry only in the official GPU desktop.
+        if (container.id == OFFICIAL_CONTAINER_ID && container.dxWrapper == OfficialGpuEngine.ENTRY) {
+            envVars.put("DXVK_LOG_LEVEL", "info")
+            envVars.put("DXVK_LOG_PATH", "none")
+            envVars.put("WINEDEBUG", "err+all,+debugstr,+loaddll")
+            // Scope native DLL preference to this experimental session, not the browser fallback.
+            val overrides = envVars.get("WINEDLLOVERRIDES")
+            envVars.put("WINEDLLOVERRIDES", listOf(overrides, "dxgi,d3d11=n,b").filter { it.isNotBlank() }.joinToString(";"))
+            OfficialGpuEngine.verifyApplied(context, File(imageFs.getRootDir(), ImageFs.WINEPREFIX + "/drive_c/windows"))
+            Timber.i("Official GPU prelaunch DLL hashes verified; DXVK info and loader trace enabled")
+        }
         envVars.remove("DXVK_FRAME_RATE")
         envVars.remove("VKD3D_FRAME_RATE")
         if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1")

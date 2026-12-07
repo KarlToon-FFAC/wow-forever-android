@@ -229,6 +229,15 @@ internal object OfficialBattleNetLogin {
         context.assets.open(HELPER).use { input ->
             File(directory, HELPER).outputStream().use { input.copyTo(it) }
         }
+        val probe = File(directory, "d3d11-probe-x86.exe")
+        val marker = File(directory, "gpu-probe")
+        if (container.dxWrapper == OfficialGpuEngine.ENTRY) {
+            context.assets.open("d3d11-probe-x86.exe").use { input ->
+                probe.outputStream().use { input.copyTo(it) }
+            }
+            marker.writeText("1")
+            log(context, "32-bit D3D11 hardware-device probe armed")
+        } else marker.delete()
         if (!installed(prefix)) {
             val installer = cacheFile(context)
             check(isPe(installer)) { "国服战网安装器尚未准备" }
