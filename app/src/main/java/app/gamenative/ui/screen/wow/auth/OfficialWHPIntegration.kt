@@ -120,6 +120,19 @@ internal object OfficialWHPIntegration {
         // Native launcher uses CreateProcessW on the actual installed executable; no cmd.exe
         // or shell quoting on subsequent starts. Setup still forwards the same profile.
         atomicText(File(directory, "bnet-args.txt"), (flags + " " + openFlags).trim() + "\n")
+        // Apply acceleration to both existing and fresh installations.
+        run {
+            val users = File(prefix, "drive_c/users")
+            val candidate = File(users, "xuser")
+            val wineUser = if (candidate.isDirectory) candidate else users.listFiles()
+                ?.firstOrNull { it.isDirectory && it.name !in setOf("Public","Default","All Users","Default User") }
+            if (wineUser != null) {
+                val roaming = File(wineUser, "AppData/Roaming/Battle.net")
+                WeHavePhonesBnetConfig.prepareFirstLogin(roaming)
+                OfficialBnetHardwarePreference.apply(File(roaming, "Battle.net.config"), profile.gpu)
+                log("Battle.net HardwareAcceleration=${profile.gpu}; account state preserved")
+            } else if (profile.gpu) error("Wine 用户目录不存在，无法设置战网 GPU 加速")
+        }
         if (setup) {
             // WHP's own first-login preference seeding, preserve existing Battle.net.config.
             val users = File(prefix, "drive_c/users")

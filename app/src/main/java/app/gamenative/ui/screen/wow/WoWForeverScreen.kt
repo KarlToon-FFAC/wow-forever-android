@@ -52,6 +52,7 @@ import app.gamenative.PluviaApp
 import app.gamenative.events.AndroidEvent
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
 import app.gamenative.ui.screen.wow.auth.OfficialBattleNetLogin
+import app.gamenative.ui.screen.wow.auth.OfficialGpuEngine
 import app.gamenative.ui.screen.wow.auth.WowLoginProfiles
 import app.gamenative.ui.screen.wow.WowClientDownloader.BUILD_INFO
 import app.gamenative.ui.screen.wow.WowClientDownloader.EXE_NAME
@@ -96,7 +97,8 @@ import java.util.concurrent.TimeUnit
 internal const val CONTAINER_ID = "wow_forever"
 // Internal experimental Windows prefix only; never a second WoW installation.
 internal const val OFFICIAL_CONTAINER_ID = "wow_forever_bnet_clean"
-internal fun isWowContainer(id: String) = id == CONTAINER_ID || id == OFFICIAL_CONTAINER_ID
+internal const val SHARED_ENGINE_BROWSER_ID = "wow_forever_browser_shared_engine"
+internal fun isWowContainer(id: String) = id == CONTAINER_ID || id == OFFICIAL_CONTAINER_ID || id == SHARED_ENGINE_BROWSER_ID
 private const val READY_STATUS = "就绪，可启动"
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -115,6 +117,7 @@ fun WoWForeverScreen(
     var browserLogin by remember { mutableStateOf(BattleNetBrowserLogin.enabled(context)) }
     var officialLogin by remember { mutableStateOf(OfficialBattleNetLogin.enabled(context)) }
     var officialUiProfile by remember { mutableStateOf(OfficialBattleNetLogin.uiProfile(context)) }
+    var sharedBrowserEngine by remember { mutableStateOf(OfficialBattleNetLogin.sharedBrowserEngine(context)) }
     var perfMode by remember { mutableStateOf(PerfMode.load(context)) }
     var identity by remember { mutableStateOf(WowMachineIdentity.load(context)) }
     var showIdentityDialog by remember { mutableStateOf(false) }
@@ -292,7 +295,7 @@ fun WoWForeverScreen(
         if (ready) {
             // Overlap Proton/DXVK/driver extract with the time the player spends on this screen.
             scope.launch(Dispatchers.IO) {
-                BundledComponentsWarmup.ensure(context.applicationContext, officialLogin)
+                BundledComponentsWarmup.ensure(context.applicationContext, officialLogin || sharedBrowserEngine)
             }
         }
         if (ready && versionStatus == null) {
@@ -779,6 +782,14 @@ fun WoWForeverScreen(
                                 officialUiProfile = officialUiProfile.next()
                                 OfficialBattleNetLogin.setUiProfile(context, officialUiProfile)
                                 SnackbarManager.show("下次启动使用：${officialUiProfile.label}；无需重装战网")
+                            }
+                        }
+                        if (!officialLogin) {
+                            LinkButton("游戏引擎：${if (sharedBrowserEngine) "统一引擎实验" else "原引擎（稳定回退）"}",
+                                Icons.Default.Refresh, enabled = !isLaunching && !isUpdating && !signingOut) {
+                                sharedBrowserEngine = !sharedBrowserEngine
+                                OfficialBattleNetLogin.setSharedBrowserEngine(context, sharedBrowserEngine)
+                                SnackbarManager.show(if (sharedBrowserEngine) "复用官方战网 GPU 引擎，独立浏览器 Prefix；不复制游戏" else "已恢复原游戏引擎")
                             }
                         }
                         LinkButton(
@@ -1501,15 +1512,22 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     // extract does not sit in front of file prep (and so a screen prewarm can finish in parallel).
     val appContext = context.applicationContext
     val official = OfficialBattleNetLogin.enabled(context)
-    val protonVersion = if (official) OFFICIAL_PROTON_VERSION else PROTON_VERSION
-    val launchContainerId = if (official) OFFICIAL_CONTAINER_ID else CONTAINER_ID
+    val sharedBrowser = !official && OfficialBattleNetLogin.sharedBrowserEngine(context)
+    val experimental = official || sharedBrowser
+    val gpuEngine = sharedBrowser || (official && OfficialBattleNetLogin.uiProfile(context).gpu)
+    val protonVersion = if (experimental) OFFICIAL_PROTON_VERSION else PROTON_VERSION
+    val launchContainerId = when {
+        official -> OFFICIAL_CONTAINER_ID
+        sharedBrowser -> SHARED_ENGINE_BROWSER_ID
+        else -> CONTAINER_ID
+    }
     if (official) {
         check(GameRegion.current(context, gameRoot.path) == GameRegion.CN) { "官方战网登录仅支持国服 CN" }
         check(BuildPin.load(context) == null) { "官方战网可能更新游戏。请先解除版本锁定，或使用原有登录方式。" }
     }
     val pool = Executors.newSingleThreadExecutor()
     val components = pool.submit<Unit> {
-        BundledComponentsWarmup.ensure(appContext, official, onStatus)
+        BundledComponentsWarmup.ensure(appContext, experimental, onStatus)
     }
 
     try {
@@ -1555,6 +1573,12 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     onStatus("正在配置容器（${gpu.label}）…")
     val containerManager = ContainerManager(context)
     val config = containerConfig(gameRoot, gpu, screenSize, WowMachineIdentity.load(context), PerfMode.load(context), driver, protonVersion)
+    if (gpuEngine) {
+        OfficialGpuEngine.ensure(context)
+        config.put("dxwrapper", OfficialGpuEngine.ENTRY)
+        config.put("dxwrapperConfig", "version=${OfficialGpuEngine.VERSION}-1")
+        config.put("envVars", config.getString("envVars") + " WINE_DISABLE_VULKAN_OPWR=0")
+    }
     config.put("portraitMode", portrait)
     config.put("id", launchContainerId)
     val container = containerManager.getContainerById(launchContainerId)?.apply { loadData(config) } ?: run {
@@ -1563,7 +1587,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
     }
     WowFrameGeneration.prepare(context, container)
     container.saveData()
-    if (official) {
+    if (experimental) {
         OfficialBattleNetLogin.prepare(context, container, gameRoot,
             File(ImageFs.getSharedProtonDir(context), protonVersion), onStatus)
     }

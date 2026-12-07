@@ -31,22 +31,17 @@ class OfficialWHPIntegrationTest {
         assertTrue(setup.contains("Battle.net-Setup-CN.exe\" --disable-gpu"))
     }
 
-    @Test fun uiProfilesAreExplicitAndKeepGpuDisabled() {
-        val old = OfficialBnetUiProfile.LEGACY
-        val selected = OfficialBnetUiProfile.fromId(null)
-        assertEquals(OfficialBnetUiProfile.JITLESS, selected)
-        assertEquals(selected, OfficialBnetUiProfile.fromId("unknown"))
-        assertTrue(old.flags.endsWith("--js-flags=--no-opt"))
-        assertTrue(selected.flags.endsWith("--js-flags=--jitless"))
-        assertFalse(OfficialBnetUiProfile.DEFAULT_JS.flags.contains("--js-flags"))
-        for (p in OfficialBnetUiProfile.values()) {
-            assertEquals(p, OfficialBnetUiProfile.fromId(p.id))
-            assertTrue(p.flags.contains("--disable-gpu"))
-            assertTrue(p.flags.contains("NetworkServiceInProcess2"))
-            val setup = WeHavePhonesLaunchPlan.installerBat("C:\\wow-official\\Battle.net-Setup-CN.exe", true, p.flags)
-            assertTrue(setup.contains(p.flags))
-        }
-        assertEquals(selected, selected.next().next().next())
+    @Test fun uiProfilesKeepOnlyGraphicsVariable() {
+        val gpu = OfficialBnetUiProfile.fromId(null)
+        val software = gpu.next()
+        assertEquals(OfficialBnetUiProfile.GPU, gpu)
+        assertEquals(gpu, OfficialBnetUiProfile.fromId("jitless"))
+        assertEquals(gpu, OfficialBnetUiProfile.fromId("legacy-no-opt"))
+        assertTrue(gpu.gpu)
+        assertFalse(software.gpu)
+        assertEquals(gpu.flags, software.flags.removePrefix("--disable-gpu "))
+        assertEquals(software, OfficialBnetUiProfile.fromId(software.id))
+        assertEquals(gpu, software.next())
     }
 
     @Test fun upstreamProductDatabaseParser() {

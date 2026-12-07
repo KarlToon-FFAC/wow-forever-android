@@ -89,6 +89,7 @@ import app.gamenative.R
 import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
 import app.gamenative.ui.screen.wow.auth.OfficialBattleNetLogin
+import app.gamenative.ui.screen.wow.auth.OfficialGpuEngine
 import app.gamenative.ui.util.applyScreenEffectsConfig
 import app.gamenative.ui.util.loadScreenEffectsConfig
 import androidx.core.content.ContextCompat
@@ -2737,6 +2738,7 @@ fun XServerScreen(
                         // 3. Else if physical mouse/keyboard detected → hide
                         // 4. Else → show
                         val shouldShowControls = when {
+                            officialSetup -> false
                             isPortrait -> true
                             container.isTouchscreenMode -> false
                             hasPhysicalController -> false
@@ -4621,7 +4623,12 @@ private suspend fun extractDXWrapperFiles(
             // This block handles dxvk-VERSION strings
             Timber.i("Extracting DXVK/D8VK DLLs for dxwrapper: $dxwrapper")
             restoreOriginalDllFiles(context, container, containerManager, imageFs, "d3d12.dll", "d3d12core.dll", "ddraw.dll")
-            if (profile != null) {
+            if (dxwrapper == OfficialGpuEngine.ENTRY) {
+                checkNotNull(profile) { "ARM64X DXVK profile missing; select software or original engine to roll back" }
+                check(contentsManager.applyContent(profile)) { "ARM64X DXVK application failed" }
+                OfficialGpuEngine.verifyApplied(context, windowsDir)
+                Timber.i("Official shared GPU engine: ARM64X DXVK files verified")
+            } else if (profile != null) {
                 Timber.d("Applying user-defined DXVK content profile: " + dxwrapper)
                 contentsManager.applyContent(profile);
             } else {

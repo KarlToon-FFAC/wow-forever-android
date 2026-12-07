@@ -3,6 +3,7 @@ package app.gamenative.ui.screen.wow.auth
 import android.content.Context
 import app.gamenative.ui.screen.wow.GameRegion
 import app.gamenative.ui.screen.wow.OFFICIAL_CONTAINER_ID
+import app.gamenative.ui.screen.wow.SHARED_ENGINE_BROWSER_ID
 import com.winlator.xenvironment.ImageFs
 import app.gamenative.ui.screen.wow.WowClientDownloader
 import app.gamenative.utils.SharedCache
@@ -38,6 +39,14 @@ internal object OfficialBattleNetLogin {
             .putString("ui_profile", profile.id).apply()
     }
 
+    fun sharedBrowserEngine(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean("shared_browser_engine", false)
+
+    fun setSharedBrowserEngine(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("shared_browser_engine", enabled).apply()
+    }
+
     fun needsSetup(container: Container): Boolean = !installed(File(container.rootDir, ".wine"))
 
     fun needsDesktop(container: Container): Boolean = needsSetup(container) || !OfficialWHPIntegration.registered(container)
@@ -71,8 +80,9 @@ internal object OfficialBattleNetLogin {
         // Diagnostics must exist even if Wine never starts.
         log(context, "prepare begin: official CN mode; runtime=${proton.name}")
         try {
-            check(container.id == OFFICIAL_CONTAINER_ID) { "Official login requires isolated test prefix" }
-            validate(context, root)
+            val officialAuth = container.id == OFFICIAL_CONTAINER_ID
+            check(officialAuth || container.id == SHARED_ENGINE_BROWSER_ID) { "Experimental engine requires isolated test prefix" }
+            if (officialAuth) validate(context, root)
             val prefix = File(container.rootDir, ".wine")
             val runtime = File(proton, "lib/wine/i386-windows")
             val syswow64 = File(prefix, "drive_c/windows/syswow64")
@@ -143,13 +153,13 @@ internal object OfficialBattleNetLogin {
             log(context, "isolated prefix core hash verification OK; id=" + container.id)
             onStatus("检查现有 FEXCore 2609 WoW64 模块…")
             OfficialBnetFex.ensure(context, container, proton) { log(context, it) }
-            if (!installed(prefix)) {
+            if (officialAuth && !installed(prefix)) {
                 onStatus("下载官方国服战网安装器…")
                 log(context, "installer download begin")
                 downloadInstaller(context)
                 log(context, "installer download ready")
             }
-            log(context, "prepare complete: CN wowf; installed=" + installed(prefix))
+            log(context, "prepare complete: id=${container.id}; officialAuth=$officialAuth; runtime=${proton.name}; dxwrapper=${container.dxWrapper}")
         } catch (e: Exception) {
             log(context, "prepare FAILED: " + e.javaClass.simpleName + ": " + e.message)
             throw e

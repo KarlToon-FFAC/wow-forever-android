@@ -57,6 +57,13 @@ jobs:
             python3 tools/trim_proton_i386.py app/src/main/assets/bundled_components/proton-11.0-90624-arm64ec.wcp
           fi
 
+      - name: Verify and bundle upstream ARM64X DXVK (shared experimental engine)
+        if: github.ref == 'refs/heads/feat/official-battlenet-login'
+        run: |
+          curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "$RUNNER_TEMP/dxvk-arm64x.wcp" https://github.com/Dmage22/dxvk/releases/download/dxvk-2.7.1-standard-arm64x-4/dxvk-2.7.1-arm64x-dm.wcp
+          echo "cb5ee729c9451c6cf7efea8a877605cdb486d0b88c58c8e0c53fea609d9dbd21  $RUNNER_TEMP/dxvk-arm64x.wcp" | sha256sum -c -
+          python3 tools/prepare_shared_arm64x_dxvk.py "$RUNNER_TEMP/dxvk-arm64x.wcp" app/src/main/assets/bundled_components/shared-arm64x-dxvk.wcp
+
       # Secrets Gradle 插件没有 local.properties 不配置项目
       - name: Write local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
