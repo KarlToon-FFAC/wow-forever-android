@@ -65,6 +65,8 @@ import app.gamenative.ui.enums.Orientation
 import app.gamenative.ui.model.MainViewModel
 import app.gamenative.ui.screen.PluviaScreen
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLogin
+import app.gamenative.ui.screen.wow.auth.WhpProductSession
+import app.gamenative.ui.screen.wow.auth.WhpSessionLog
 import app.gamenative.ui.screen.wow.auth.BattleNetBrowserLoginHost
 import app.gamenative.ui.screen.wow.WoWForeverScreen
 import app.gamenative.ui.screen.xserver.XServerScreen
@@ -416,6 +418,28 @@ fun preLaunchApp(
     setLoadingDialogVisible(true)
 
     return CoroutineScope(Dispatchers.IO).launch {
+        if (WhpProductSession.isId(appId)) {
+            // The launcher already verified and prepared the private WHP guest. Never
+            // install legacy ImageFS, activate its container, or mutate its URL registry.
+            try {
+                val container = WhpProductSession.container(context, appId)
+                container.clearSessionMetadata()
+                WhpSessionLog.current()?.event("prelaunch WHP private guest; legacy ImageFS skipped")
+                setLoadingDialogVisible(false)
+                if (isActive) onSuccess(context, appId)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                WhpSessionLog.current()?.failure("WHP prelaunch", e)
+                setLoadingDialogVisible(false)
+                setMessageDialogState(MessageDialogState(
+                    visible = true, type = DialogType.SYNC_FAIL,
+                    title = context.getString(R.string.install_failed_title),
+                    message = "WHP 启动准备失败，请查看 whp-startup.log",
+                    dismissBtnText = context.getString(R.string.ok),
+                ))
+            }
+            return@launch
+        }
         val containerManager = ContainerManager(context)
         val container = ContainerUtils.getOrCreateContainer(context, appId)
         container.clearSessionMetadata()

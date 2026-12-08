@@ -2274,7 +2274,6 @@ fun XServerScreen(
                     setupExecutor.submit {
                         try {
                             if (isExiting.get()) return@submit
-                            val containerManager = ContainerManager(context)
                             // Configure WinHandler with container's input API settings
                             val handler = getxServer().winHandler
                             if (container.inputType !in 0..3) {
@@ -2309,6 +2308,7 @@ fun XServerScreen(
                                 }, 120000L)
                                 return@submit
                             }
+                            val containerManager = ContainerManager(context)
                             containerManager.activateContainer(container)
                             // Timber.d("2 Container drives: ${container.drives}")
                             val imageFs = ImageFs.find(context)

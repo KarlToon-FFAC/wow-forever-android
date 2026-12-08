@@ -26,7 +26,8 @@ internal object WhpHostSockets {
 
     /** The caller supplies an owned private guest root; neither shared ImageFS nor prefix is modified. */
     @Synchronized
-    fun connect(portRoot: File, guestRoot: File, hostRoot: File): Map<String, String> {
+    fun connect(portRoot: File, guestRoot: File, hostRoot: File, trace: (String) -> Unit = {}): Map<String, String> {
+        trace("socket validate roots")
         val port = portRoot.canonicalFile
         val guest = guestRoot.canonicalFile
         val host = hostRoot.canonicalFile
@@ -35,10 +36,18 @@ internal object WhpHostSockets {
         check(guest.isDirectory && !Files.isSymbolicLink(guestRoot.toPath()) &&
             guest.path.startsWith(port.path + File.separator))
         check(host.isDirectory && host != guest && !host.path.startsWith(port.path + File.separator))
-        val tmp = privateDir(guest, "usr/tmp")
+        trace("socket guest tmp")
+        // The upstream archive may ship usr/tmp as a relative in-tree symlink.
+        // Resolve only inside this verified private guest; never traverse outside it.
+        val guestTmp = File(guest, "usr/tmp")
+        val resolvedTmp = guestTmp.canonicalFile
+        check(resolvedTmp.path.startsWith(guest.path + File.separator)) { "WHP guest tmp escapes root" }
+        val tmp = privateDir(guest, resolvedTmp.relativeTo(guest).invariantSeparatorsPath)
+        trace("socket host tmp")
         val shortTmp = privateDir(host, "tmp")
         // wineserver appends .wine-UID/server-DEV-INODE/socket.
         check(shortTmp.absolutePath.toByteArray().size <= 62) { "WHP temporary socket path too long" }
+        trace("socket alias plan")
         val aliases = endpoints.map { endpoint ->
             check(endpoint.startsWith("/tmp/"))
             val relative = endpoint.removePrefix("/").substringBeforeLast('/')
@@ -46,27 +55,44 @@ internal object WhpHostSockets {
             check(target.canonicalPath.startsWith(host.path + File.separator))
             File(tmp, target.name) to target
         }.distinctBy { it.first }
+        // Validate ALL endpoints before making any changes. Pre-created empty
+        // socket directories are normal in ImageFS; never discard real contents.
         for ((link, target) in aliases) {
-            if (Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                check(Files.isSymbolicLink(link.toPath())) { "WHP socket directory already exists: ${link.name}" }
+            trace("socket inspect " + link.name)
+            if (!Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
+            if (Files.isSymbolicLink(link.toPath())) {
                 val oldTarget = File(host.parentFile, "whp-host/tmp/${target.name}").absolutePath
-                val actual = Files.readSymbolicLink(link.toPath()).toString()
-                check(actual == target.absolutePath || actual == oldTarget) { "Unexpected WHP socket alias" }
+                val actual = Files.readSymbolicLink(link.toPath())
+                val resolved = link.parentFile.toPath().resolve(actual).normalize().toFile()
+                check(resolved == target || resolved == File(oldTarget)) { "Unexpected WHP socket alias" }
+            } else {
+                check(link.isDirectory && link.list()?.isEmpty() == true) { "WHP socket entry not empty: ${link.name}" }
+                trace("socket empty directory " + link.name)
             }
         }
         val created = mutableListOf<File>()
+        val removedDirs = mutableListOf<File>()
+        val replacedLinks = mutableListOf<Pair<File, java.nio.file.Path>>()
         try {
             for ((link, target) in aliases) {
-                if (Files.isSymbolicLink(link.toPath()) && Files.readSymbolicLink(link.toPath()).toString() != target.absolutePath) {
+                trace("socket bind " + link.name)
+                if (Files.isSymbolicLink(link.toPath())) {
+                    val previous = Files.readSymbolicLink(link.toPath())
+                    if (previous == target.toPath()) continue
                     Files.delete(link.toPath())
+                    replacedLinks.add(link to previous)
+                } else if (Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    // Nonrecursive delete fails safely if anything has appeared in the directory.
+                    Files.delete(link.toPath())
+                    removedDirs.add(link)
                 }
-                if (!Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                    Files.createSymbolicLink(link.toPath(), target.toPath())
-                    created += link
-                }
+                Files.createSymbolicLink(link.toPath(), target.toPath())
+                created.add(link)
             }
         } catch (e: Exception) {
             created.asReversed().forEach { Files.deleteIfExists(it.toPath()) }
+            removedDirs.forEach { Files.createDirectory(it.toPath()) }
+            replacedLinks.forEach { (link, previous) -> Files.createSymbolicLink(link.toPath(), previous) }
             throw e
         }
         fun hostEndpoint(path: String) = File(host, path.removePrefix("/")).absolutePath

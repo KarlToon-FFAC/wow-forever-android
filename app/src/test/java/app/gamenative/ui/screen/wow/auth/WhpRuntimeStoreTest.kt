@@ -75,6 +75,22 @@ class WhpRuntimeStoreTest {
         assertFalse(File(host, "usr/tmp").exists())
     }
 
+    @Test fun whpSocketsAcceptArchiveEmptyDirectoriesAndInTreeTmpAlias() {
+        val port = temp.newFolder("whp-runtime-port")
+        val guest = File(port, "guest").apply { mkdir() }
+        val host = temp.newFolder("host")
+        val tmp = File(guest, "tmp").apply { mkdir() }
+        val usr = File(guest, "usr").apply { mkdir() }
+        java.nio.file.Files.createSymbolicLink(File(usr, "tmp").toPath(), java.nio.file.Paths.get("../tmp"))
+        for (name in listOf(".X11-unix", ".sysvshm", ".sound")) File(tmp, name).mkdir()
+        val trace = mutableListOf<String>()
+        val env = WhpHostSockets.connect(port, guest, host) { trace.add(it) }
+        assertTrue(trace.contains("socket empty directory .X11-unix"))
+        assertTrue(java.nio.file.Files.isSymbolicLink(File(tmp, ".sound").toPath()))
+        assertEquals(File(host, "tmp/.sound/AS0").absolutePath, env["ANDROID_ALSA_SERVER"])
+        assertEquals(env, WhpHostSockets.connect(port, guest, host))
+    }
+
     @Test fun whpSocketConflictsDoNotOverwriteDirectories() {
         val port = temp.newFolder("whp-runtime-port")
         val guest = File(port, "guest").apply { mkdir() }

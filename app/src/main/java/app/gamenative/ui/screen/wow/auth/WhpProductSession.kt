@@ -120,9 +120,11 @@ internal object WhpProductSession {
         val guest = session.guest
         val log = checkNotNull(WhpSessionLog.current())
         log.event("XServer session begin")
+        check(container.rootDir.canonicalFile == guest.home.canonicalFile) { "WHP container was redirected to legacy ImageFS" }
+        log.event("private container root verified")
         val host = File(context.filesDir, "w").apply { mkdirs() }
         check(host.isDirectory && !Files.isSymbolicLink(host.toPath()))
-        val socketEnv = WhpHostSockets.connect(File(context.filesDir, "whp-runtime-port"), guest.root, host)
+        val socketEnv = WhpHostSockets.connect(File(context.filesDir, "whp-runtime-port"), guest.root, host, log::event)
         log.event("socket aliases ready tmpBytes=${socketEnv.getValue("TMPDIR").toByteArray().size}")
         val env = WhpGuestProcess.environment(guest, socketEnv).toMutableMap().apply {
             put("WINEDEBUG", "-all,err+all")
