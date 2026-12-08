@@ -112,10 +112,14 @@ class WhpRuntimeStoreTest {
         assertEquals("gl", WhpProductSession.rendererMode(true, true))
         assertEquals("vulkan", WhpProductSession.rendererMode(true, false))
         assertEquals("vulkan", WhpProductSession.rendererMode(false, true))
-        val data = org.json.JSONObject().put("displayRendererMode", "gl")
-        val container = com.winlator.container.Container("wow_forever_whp_official")
-        container.loadData(data)
-        assertEquals("gl", container.displayRenderer)
+        val data = org.json.JSONObject()
+        WhpProductSession.applyRendererConfig(data, official = true, gl = true)
+        assertEquals("gl", data.getString("displayRendererMode"))
+        assertFalse(data.has("displayRenderer"))
+        WhpProductSession.applyRendererConfig(data, official = true, gl = false)
+        assertEquals("vulkan", data.getString("displayRendererMode"))
+        WhpProductSession.applyRendererConfig(data, official = false, gl = true)
+        assertEquals("vulkan", data.getString("displayRendererMode"))
     }
 
     @Test fun officialDesktopCommandUsesUpstreamExplorerAndPreservesBatchPath() {

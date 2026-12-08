@@ -36,6 +36,9 @@ internal object WhpProductSession {
     }
     internal fun rendererMode(official: Boolean, gl: Boolean): String =
         if (official && gl) "gl" else "vulkan"
+    internal fun applyRendererConfig(config: JSONObject, official: Boolean, gl: Boolean) {
+        config.put("displayRendererMode", rendererMode(official, gl))
+    }
     fun isId(id: String) = WhpGuestRoot.Mode.entries.any { it.id == id }
     fun isOfficial(id: String) = id == WhpGuestRoot.Mode.OFFICIAL.id
     fun has(context: Context, id: String) = available(context) && prepared?.container?.id == id
@@ -75,7 +78,8 @@ internal object WhpProductSession {
                 put("fexcoreVersion", "2508-0")
                 put("drives", "G:" + root.canonicalPath)
                 put("audioDriver", "alsa")
-                put("displayRendererMode", rendererMode(official, officialGl(context)))
+                // Container.loadData consumes displayRendererMode.
+                WhpProductSession.applyRendererConfig(this, official, officialGl(context))
             })
             // Container.loadData recognizes displayRendererMode, not displayRenderer.
             // Also set through the typed setter so stale JSON cannot override this selection.
