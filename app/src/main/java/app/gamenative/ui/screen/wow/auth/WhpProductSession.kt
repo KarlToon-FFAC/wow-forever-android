@@ -96,21 +96,21 @@ internal object WhpProductSession {
             error("WHP Wine 用户目录不存在，无法设置战网 GPU 加速")
         }
         val existing = listOf("Program Files (x86)", "Program Files").firstOrNull {
-            File(c, "$$it/Battle.net/Battle.net.exe").isFile
+            File(c, "$it/Battle.net/Battle.net.exe").isFile
         }
         val cmd = if (existing != null) {
-            "\\"C:\\$$existing\\Battle.net\\Battle.net.exe\\" $$flags"
+            "\\"C:\\$existing\\Battle.net\\Battle.net.exe\\" $flags"
         } else {
             val installer = OfficialBattleNetLogin.downloadInstaller(context)
             val dest = File(c, "whp-bnet-setup.exe")
             check(!Files.isSymbolicLink(dest.toPath()))
             Files.copy(installer.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            "\\"C:\\whp-bnet-setup.exe\\" $$flags"
+            "\\"C:\\whp-bnet-setup.exe\\" $flags"
         }
         val bat = File(c, "whp-bnet.bat")
         check(!Files.isSymbolicLink(bat.toPath()))
         val clientSideGraphics = if (profile.clientSideGraphics) "Y" else "N"
-        bat.writeText("@echo off\\r\\nreg add \\"HKCU\\\\Software\\\\Wine\\\\AppDefaults\\\\Battle.net.exe\\\\X11 Driver\\" /v ClientSideGraphics /t REG_SZ /d $$clientSideGraphics /f\\r\\n$$cmd\\r\\n")
+        bat.writeText("@echo off\r\nreg add \"HKCU\\Software\\Wine\\AppDefaults\\Battle.net.exe\\X11 Driver\" /v ClientSideGraphics /t REG_SZ /d $clientSideGraphics /f\r\n$cmd\r\n")
         WhpSessionLog.current()?.event("Battle.net profile=${profile.id} gpu=${profile.gpu} clientSideGraphics=${profile.clientSideGraphics}")
     }
 
