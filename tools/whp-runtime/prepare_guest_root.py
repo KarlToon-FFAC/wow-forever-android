@@ -184,7 +184,6 @@ def main(apk, candidate, reference, prefix, output):
         rootfs_files = [
             ("assets/rootfs-utils/aarch64/usr/bin/env", "usr/bin/env"),
             ("assets/rootfs-utils/aarch64/usr/bin/cat", "usr/bin/cat"),
-            ("assets/rootfs-utils/aarch64/bin/cat", "bin/cat"),
             ("assets/rootfs-utils/aarch64/usr/bin/lscpu", "usr/bin/lscpu"),
             ("assets/rootfs-utils/aarch64/usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so",
              "usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so"),
@@ -234,7 +233,7 @@ def main(apk, candidate, reference, prefix, output):
         essential = [wine + "/bin/wine", wine + "/bin/wineserver",
                      wine + "/lib/wine/aarch64-unix/ntdll.so", "usr/lib/libandroid-sysvshm.so",
                      "usr/lib/libvulkan_wrapper.so", "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json",
-                     "usr/bin/env", "usr/bin/cat", "bin/cat", "usr/bin/lscpu",
+                     "usr/bin/env", "usr/bin/cat", "usr/bin/lscpu",
                      "usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so"]
         need(all(n in entries for n in essential), "missing essential guest files")
         # Account/container homes are constructed separately from the verified prefix.

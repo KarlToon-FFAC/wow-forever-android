@@ -111,7 +111,6 @@ internal object WhpGuestRoot {
                 check(safeChild(stage, "usr/lib").isDirectory)
                 check(safeChild(stage, "usr/bin/env").isFile)
                 check(safeChild(stage, "usr/bin/cat").isFile)
-                check(safeChild(stage, "bin/cat").isFile)
                 check(safeChild(stage, "usr/bin/lscpu").isFile)
                 check(safeChild(stage, "usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so").isFile)
                 Files.move(stage.toPath(), root.toPath(), StandardCopyOption.ATOMIC_MOVE)
