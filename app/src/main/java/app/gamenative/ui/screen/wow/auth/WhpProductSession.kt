@@ -107,10 +107,12 @@ internal object WhpProductSession {
             Files.copy(installer.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
             "\"C:\\whp-bnet-setup.exe\" $flags"
         }
+        WhpSessionLog.current()?.event("official launch route=" + if (existing != null) "installed-client" else "installer")
         val bat = File(c, "whp-bnet.bat")
         check(!Files.isSymbolicLink(bat.toPath()))
         val clientSideGraphics = if (profile.clientSideGraphics) "Y" else "N"
-        bat.writeText("@echo off\r\nreg add \"HKCU\\Software\\Wine\\AppDefaults\\Battle.net.exe\\X11 Driver\" /v ClientSideGraphics /t REG_SZ /d $clientSideGraphics /f\r\n$cmd\r\n")
+        val workingDir = if (existing != null) "C:\\$existing\\Battle.net" else "C:\\"
+        bat.writeText("@echo off\r\nreg.exe add \"HKCU\\Software\\Wine\\AppDefaults\\Battle.net.exe\\X11 Driver\" /v ClientSideGraphics /t REG_SZ /d $clientSideGraphics /f >NUL\r\nif errorlevel 1 exit /b 1\r\ncd /d \"$workingDir\"\r\nif errorlevel 1 exit /b 1\r\n$cmd\r\n")
         WhpSessionLog.current()?.event("Battle.net profile=${profile.id} gpu=${profile.gpu} clientSideGraphics=${profile.clientSideGraphics}")
     }
 
@@ -128,6 +130,10 @@ internal object WhpProductSession {
         log.event("socket aliases ready tmpBytes=${socketEnv.getValue("TMPDIR").toByteArray().size}")
         val env = WhpGuestProcess.environment(guest, socketEnv).toMutableMap().apply {
             put("WINEDEBUG", "-all,err+all,warn+x11drv,warn+module")
+            // Same DNS environment contract as WHP's native ARM64EC launcher.
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            val dns = cm?.activeNetwork?.let { cm.getLinkProperties(it) }?.dnsServers?.firstOrNull()?.hostAddress
+            put("ANDROID_RESOLV_DNS", dns ?: "8.8.4.4")
             put("VK_ICD_FILENAMES", File(guest.root, "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json").absolutePath)
             put("GALLIUM_DRIVER", "zink")
             put("WRAPPER_VK_VERSION", "1.3")

@@ -30,13 +30,19 @@ internal object OfficialBattleNetLogin {
     }
 
     // Only official-login UI flags; the browser login and game runtime are unchanged.
-    fun uiProfile(context: Context): OfficialBnetUiProfile =
-        OfficialBnetUiProfile.fromId(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString("ui_profile", null))
+    private fun uiProfileKey(context: Context): String =
+        if (WhpProductSession.available(context)) "whp_ui_profile_v2" else "ui_profile"
+
+    fun uiProfile(context: Context): OfficialBnetUiProfile {
+        val whp = WhpProductSession.available(context)
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(uiProfileKey(context), null)
+        return OfficialBnetUiProfile.fromId(stored, whp)
+    }
 
     fun setUiProfile(context: Context, profile: OfficialBnetUiProfile) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("ui_profile", profile.id).apply()
+            .putString(uiProfileKey(context), profile.id).apply()
     }
 
     fun sharedBrowserEngine(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

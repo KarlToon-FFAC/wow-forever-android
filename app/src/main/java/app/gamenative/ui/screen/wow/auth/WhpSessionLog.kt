@@ -16,6 +16,7 @@ internal class WhpSessionLog private constructor(private val privateDir: File, p
     private var count = 0
     private var nativeBytes = 0L
     private var summaryLines = 0
+    private val summaryCounts = mutableMapOf<String, Int>()
 
     init {
         for (file in listOf(events, publicEvents, native, publicNative).distinct()) {
@@ -47,7 +48,14 @@ internal class WhpSessionLog private constructor(private val privateDir: File, p
             runCatching { native.appendText(text); nativeBytes += text.toByteArray().size }
         }
         val safe = summarize(line) ?: return
-        if (summaryLines++ < 500) runCatching { publicNative.appendText("$label: $safe\n") }
+        val key = "$label: $safe"
+        val repeats = summaryCounts.getOrDefault(key, 0) + 1
+        summaryCounts[key] = repeats
+        // Preserve first occurrences and exponential repeat markers rather than fill the
+        // public report with repeated EGL symbol warnings before later errors arrive.
+        if ((repeats == 1 || repeats and (repeats - 1) == 0) && summaryLines++ < 500) {
+            runCatching { publicNative.appendText(key + (if (repeats == 1) "" else " repeats=$repeats") + "\n") }
+        }
     }
 
     /** Version-only probe has no login arguments; report only classified loader errors. */
@@ -104,6 +112,7 @@ internal class WhpSessionLog private constructor(private val privateDir: File, p
                 "nodrv_createwindow", "failed to load", "failed to initialize", "unhandled exception",
                 "cannot load", "could not load", "failed to open", "could not open", "failed to connect",
                 "dlopen failed", "cannot start", "could not start", "x11drv", "init_peb", "import_dll",
+                "device lost", "swapchain", "present failed", "gpu process", "context lost", "failed to create",
                 "wineserver", "fdsan", "vulkan", "dxvk", "fex", "segmentation fault"
             ).filter { lower.contains(it) }
             val channel = Regex("""\b(?:err|warn):[a-zA-Z0-9_]+:[a-zA-Z0-9_]+""").find(line)?.value

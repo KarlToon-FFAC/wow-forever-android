@@ -18,6 +18,7 @@ internal enum class OfficialBnetUiProfile(val id: String, val label: String, val
 
     companion object {
         // Old 1110 default migrates; explicit 1110 control remains available.
-        fun fromId(id: String?) = values().firstOrNull { it.id == id } ?: X11_DEFAULT
+        fun fromId(id: String?, whp: Boolean = false) =
+            values().firstOrNull { it.id == id } ?: if (whp) LEGACY else X11_DEFAULT
     }
 }

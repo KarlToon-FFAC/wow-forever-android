@@ -19,6 +19,14 @@ class WhpSessionLogTest {
         assertFalse(safe.contains("/data/user"))
         assertFalse(safe.contains("example.org"))
     }
+    @Test fun whpDefaultsToUpstreamSoftwareBnetWithoutChangingNormalApp() {
+        assertEquals(OfficialBnetUiProfile.LEGACY, OfficialBnetUiProfile.fromId(null, true))
+        assertEquals(OfficialBnetUiProfile.X11_DEFAULT, OfficialBnetUiProfile.fromId(null))
+        assertEquals(OfficialBnetUiProfile.GPU, OfficialBnetUiProfile.fromId(OfficialBnetUiProfile.GPU.id, true))
+        assertFalse(OfficialBnetUiProfile.LEGACY.gpu)
+        assertFalse(OfficialBnetUiProfile.LEGACY.clientSideGraphics)
+        assertTrue(OfficialBnetUiProfile.LEGACY.flags.contains("--disable-gpu"))
+    }
     @Test fun ordinaryOutputIsNotExported() {
         assertNull(WhpSessionLog.summarize("account ticket=SECRET"))
     }
