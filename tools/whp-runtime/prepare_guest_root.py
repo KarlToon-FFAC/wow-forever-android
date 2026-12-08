@@ -191,8 +191,8 @@ def main(apk, candidate, reference, prefix, output):
                         out_common.addfile(entry)
                     else:
                         need(False, "unsupported common-template root member: " + name)
-            with tarfile.open(filtered, "r:") as common_root:
-                merge(entries, common_root, label="common-root")
+            common_root_archive = tarfile.open(filtered, "r:")
+            merge(entries, common_root_archive, label="common-root")
         # Match WHP's Bionic replacements for busybox utilities and the ALSA
         # PCM bridge. The latter must not carry a glibc libc.so.6 dependency.
         rootfs_files = [
@@ -202,24 +202,24 @@ def main(apk, candidate, reference, prefix, output):
             ("assets/rootfs-utils/aarch64/usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so",
              "usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so"),
         ]
-        for index, (name, dest) in enumerate(rootfs_files):
-            helper = asset(name)
-            data = helper.read_bytes()
-            need(data[:4] == bytes.fromhex("7f454c46") and data[4] == 2 and data[5] == 1
-                 and int.from_bytes(data[18:20], "little") == 183,
-                 "rootfs helper is not little-endian AArch64: " + name)
-            if dest.endswith(".so"):
-                deps = subprocess.run(["readelf", "-d", str(helper)], capture_output=True, text=True, check=True).stdout
-                need("libc.so.6" not in deps, "WHP ALSA plugin still depends on glibc libc.so.6")
-            helper_tar = tmp / ("rootfs-helper-" + str(index) + ".tar")
-            with tarfile.open(helper_tar, "w", format=tarfile.PAX_FORMAT) as out_helper:
+        helper_tar = tmp / "rootfs-helpers.tar"
+        with tarfile.open(helper_tar, "w", format=tarfile.PAX_FORMAT) as out_helper:
+            for name, dest in rootfs_files:
+                helper = asset(name)
+                data = helper.read_bytes()
+                need(data[:4] == bytes.fromhex("7f454c46") and data[4] == 2 and data[5] == 1
+                     and int.from_bytes(data[18:20], "little") == 183,
+                     "rootfs helper is not little-endian AArch64: " + name)
+                if dest.endswith(".so"):
+                    deps = subprocess.run(["readelf", "-d", str(helper)], capture_output=True, text=True, check=True).stdout
+                    need("libc.so.6" not in deps, "WHP ALSA plugin still depends on glibc libc.so.6")
                 entry = tarfile.TarInfo(dest)
                 entry.size = len(data)
                 entry.mode = 0o755
                 with helper.open("rb") as source:
                     out_helper.addfile(entry, source)
-            with tarfile.open(helper_tar, "r:") as helper_archive:
-                merge(entries, helper_archive, label="rootfs-helper")
+        rootfs_helpers_archive = tarfile.open(helper_tar, "r:")
+        merge(entries, rootfs_helpers_archive, label="rootfs-helpers")
         for name, label in [("assets/graphics_driver/wrapper.tzst", "wrapper"),
                             ("assets/graphics_driver/extra_libs.tzst", "graphics-extra"),
                             ("assets/layers.tzst", "layers")]:
@@ -257,6 +257,8 @@ def main(apk, candidate, reference, prefix, output):
         stage.mkdir()
         raw = tmp / "guest.tar"
         write_tree(entries, raw)
+        rootfs_helpers_archive.close()
+        common_root_archive.close()
         guest = stage / "guest.tzst"
         subprocess.run(["zstd", "-q", "-5", str(raw), "-o", str(guest)], check=True)
         shutil.copyfile(pp, stage / "prefix.tzst")
