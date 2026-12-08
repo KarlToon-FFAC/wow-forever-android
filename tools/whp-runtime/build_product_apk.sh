@@ -29,16 +29,43 @@ else
     # The signed update carries the same manifest, not executable runtime archives.
     printf 'reuse installed WHP runtime only\n' > "$dest/reuse-only"
 fi
+# Retry only transient repository throttling/outages; deterministic compiler/test errors fail immediately.
+run_gradle_with_retry() {
+    local attempt=1 status log
+    while (( attempt <= 3 )); do
+        log="$(mktemp)"
+        set +e
+        ./gradlew --no-daemon -PwhpProbeIsolated=true "$@" 2>&1 | tee "$log"
+        status=${PIPESTATUS[0]}
+        set -e
+        if (( status == 0 )); then
+            rm -f "$log"
+            return 0
+        fi
+        if (( attempt < 3 )) && grep -Eqi \
+            'status code 429|Too Many Requests|status code 5[0-9][0-9]|temporarily unavailable|connection reset|read timed out' "$log"; then
+            echo "Transient Maven/repository failure (attempt $attempt/3); retrying Gradle after $((attempt * 20))s." >&2
+            rm -f "$log"
+            sleep $((attempt * 20))
+            attempt=$((attempt + 1))
+            continue
+        fi
+        rm -f "$log"
+        return "$status"
+    done
+    return 1
+}
+
 # Build the one-shot ARM64 X11 client against Android's native loader.
 "${ANDROID_HOME:?ANDROID_HOME required}/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang" \
     -O2 -Wall -Wextra -Werror tools/whp-runtime/x11_probe.c -ldl -o "$dest/x11-probe"
 if [[ "$mode" == full ]]; then
-    ./gradlew --no-daemon -PwhpProbeIsolated=true :app:testModernDebugUnitTest \
+    run_gradle_with_retry :app:testModernDebugUnitTest \
         --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' \
         --tests 'app.gamenative.ui.screen.wow.auth.WhpGuestRootTest' \
         --tests 'app.gamenative.ui.screen.wow.auth.WhpSessionLogTest' \
         :app:assembleModernDebug
 else
-    ./gradlew --no-daemon -PwhpProbeIsolated=true :app:assembleModernDebug
+    run_gradle_with_retry :app:assembleModernDebug
 fi
 echo "Experimental APK: app/build/outputs/apk/modern/debug/app-modern-debug.apk"

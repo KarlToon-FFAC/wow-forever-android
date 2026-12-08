@@ -35,3 +35,7 @@ Every integrated build now publishes two identically signed APKs. WoWForever-WHP
 
 ### CI test correction (20aba62 follow-up)
 The first host-renderer build reached APK assembly successfully but the new unit test instantiated the Android Container class in a plain JVM test, triggering its Android-dependent static initializer. The renderer contract is now tested at the JSON configuration boundary instead: it asserts that only `displayRendererMode` is written and that the official/non-official mapping is correct. No production renderer behavior is weakened to bypass the test.
+
+
+### Transient Maven Central throttling
+The c057256 CI rerun passed the renderer unit-test correction but was stopped before compilation completed because Maven Central returned HTTP 429 while resolving org.robolectric:nativeruntime-dist-compat:1.0.16. The build script retries Gradle up to three times only for HTTP 429/5xx and common transient network failures, preserving the same build and test gates; compiler and test failures are not retried.
