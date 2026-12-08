@@ -7,6 +7,7 @@ archive is extracted into the build host or the installed Android ImageFS.
 """
 import copy
 import hashlib
+import io
 import json
 import lzma
 import pathlib
@@ -116,9 +117,9 @@ def main(apk, candidate, reference, prefix, output):
     cand = json.loads((candidate / "manifest.json").read_text())
     pm = json.loads((prefix / "manifest.json").read_text())
     need(digest(apk) == ref["source"]["apk"]["sha256"], "upstream APK hash mismatch")
-    need(cand["source"] == ref["source"] and cand["runtime"] == "p10-ge34"
-         and pm["runtime"] == "p10-ge34" and not cand["launchAllowed"] and not pm["launchAllowed"],
-         "mismatched runtime/prefix")
+    need(cand["source"] == ref["source"] and cand["runtime"] == "p10-ge34-full-2"
+         and pm["runtime"] == "p10-ge34-full-2" and cand["launchAllowed"] is True and pm["launchAllowed"] is True,
+         "mismatched or incomplete runtime/prefix")
     runtime = candidate / "runtime.wcp"
     row = next(r for r in cand["files"] if r["path"] == "runtime.wcp")
     need(runtime.stat().st_size == row["bytes"] and digest(runtime) == row["sha256"], "runtime mismatch")
@@ -132,7 +133,7 @@ def main(apk, candidate, reference, prefix, output):
         z = stack.enter_context(zipfile.ZipFile(apk))
 
         def asset(name):
-            p = tmp / pathlib.Path(name).name
+            p = tmp / (hashlib.sha256(name.encode()).hexdigest()[:12] + "-" + pathlib.Path(name).name)
             with z.open(name) as f, p.open("xb") as g:
                 shutil.copyfileobj(f, g)
             need(p.stat().st_size == expected[name]["bytes"] and digest(p) == expected[name]["sha256"],
@@ -152,6 +153,60 @@ def main(apk, candidate, reference, prefix, output):
         entries = {}
         merge(entries, archive(asset("assets/imagefs.txz"), "xz", "base"), label="base")
         merge(entries, archive(asset("assets/imagefs_patches.tzst"), "zstd", "patch"), label="patch")
+        # The common template is part of WHP's normal image setup. Keep its rootfs
+        # helpers/apps, but let the separately verified prefix builder handle home/xuser.
+        with archive(asset("assets/container_pattern_common.tzst"), "zstd", "common-root") as common:
+            filtered = tmp / "common-root-filtered.tar"
+            with tarfile.open(filtered, "w", format=tarfile.PAX_FORMAT) as out_common:
+                for item in common:
+                    name = path_key(item.name)
+                    if name == "home/xuser" or name.startswith("home/xuser/"):
+                        continue
+                    entry = copy.copy(item)
+                    entry.name = name
+                    entry.pax_headers = {}
+                    if item.isfile():
+                        out_common.addfile(entry, common.extractfile(item))
+                    elif item.islnk():
+                        data = common.extractfile(item).read()
+                        entry.type = tarfile.REGTYPE
+                        entry.linkname = ""
+                        entry.size = len(data)
+                        out_common.addfile(entry, io.BytesIO(data))
+                    elif item.isdir() or item.issym():
+                        out_common.addfile(entry)
+                    else:
+                        need(False, "unsupported common-template root member: " + name)
+            with tarfile.open(filtered, "r:") as common_root:
+                merge(entries, common_root, label="common-root")
+        # Match WHP's Bionic replacements for busybox utilities and the ALSA
+        # PCM bridge. The latter must not carry a glibc libc.so.6 dependency.
+        rootfs_files = [
+            ("assets/rootfs-utils/aarch64/usr/bin/env", "usr/bin/env"),
+            ("assets/rootfs-utils/aarch64/usr/bin/cat", "usr/bin/cat"),
+            ("assets/rootfs-utils/aarch64/bin/cat", "bin/cat"),
+            ("assets/rootfs-utils/aarch64/usr/bin/lscpu", "usr/bin/lscpu"),
+            ("assets/rootfs-utils/aarch64/usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so",
+             "usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so"),
+        ]
+        for index, (name, dest) in enumerate(rootfs_files):
+            helper = asset(name)
+            data = helper.read_bytes()
+            need(data[:4] == bytes.fromhex("7f454c46") and data[4] == 2 and data[5] == 1
+                 and int.from_bytes(data[18:20], "little") == 183,
+                 "rootfs helper is not little-endian AArch64: " + name)
+            if dest.endswith(".so"):
+                deps = subprocess.run(["readelf", "-d", str(helper)], capture_output=True, text=True, check=True).stdout
+                need("libc.so.6" not in deps, "WHP ALSA plugin still depends on glibc libc.so.6")
+            helper_tar = tmp / ("rootfs-helper-" + str(index) + ".tar")
+            with tarfile.open(helper_tar, "w", format=tarfile.PAX_FORMAT) as out_helper:
+                entry = tarfile.TarInfo(dest)
+                entry.size = len(data)
+                entry.mode = 0o755
+                with helper.open("rb") as source:
+                    out_helper.addfile(entry, source)
+            with tarfile.open(helper_tar, "r:") as helper_archive:
+                merge(entries, helper_archive, label="rootfs-helper")
         for name, label in [("assets/graphics_driver/wrapper.tzst", "wrapper"),
                             ("assets/graphics_driver/extra_libs.tzst", "graphics-extra"),
                             ("assets/layers.tzst", "layers")]:
@@ -178,7 +233,9 @@ def main(apk, candidate, reference, prefix, output):
         merge(entries, archive(runtime, "zstd", "wine"), base=wine, label="wine")
         essential = [wine + "/bin/wine", wine + "/bin/wineserver",
                      wine + "/lib/wine/aarch64-unix/ntdll.so", "usr/lib/libandroid-sysvshm.so",
-                     "usr/lib/libvulkan_wrapper.so", "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json"]
+                     "usr/lib/libvulkan_wrapper.so", "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json",
+                     "usr/bin/env", "usr/bin/cat", "bin/cat", "usr/bin/lscpu",
+                     "usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so"]
         need(all(n in entries for n in essential), "missing essential guest files")
         # Account/container homes are constructed separately from the verified prefix.
         need(not any(n.startswith("home/xuser-") for n in entries), "unexpected pre-existing container")
@@ -190,12 +247,13 @@ def main(apk, candidate, reference, prefix, output):
         guest = stage / "guest.tzst"
         subprocess.run(["zstd", "-q", "-5", str(raw), "-o", str(guest)], check=True)
         shutil.copyfile(pp, stage / "prefix.tzst")
-        report = {"schema": 1, "runtime": "p10-ge34", "source": ref["source"],
-                  "winePath": wine, "entries": len(entries), "launchAllowed": False,
+        report = {"schema": 1, "runtime": "p10-ge34-full-2", "source": ref["source"],
+                  "winePath": wine, "entries": len(entries), "launchAllowed": True,
+                  "deviceVerified": False,
+                  "readiness": "Complete pinned guest root and prefix; Android loader/X11 preflight gates Battle.net startup",
                   "files": [{"path": p.name, "bytes": p.stat().st_size, "sha256": digest(p)}
                             for p in sorted(stage.iterdir())],
-                  "pending": ["Android extraction", "native command and socket smoke",
-                              "common template and D3D12 assets", "actual rendering and authentication"]}
+                  "pending": ["Android device renderer, WinHandler handshake, Battle.net authentication and game launch"]}
         (stage / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
         stage.rename(output)
         print("Private guest root:", len(entries), "entries; bytes:", guest.stat().st_size if guest.exists() else (output / "guest.tzst").stat().st_size)

@@ -79,8 +79,10 @@ internal object WhpGuestProcess {
 
     /** Smoke only; not authentication, graphics or a production launch path. */
     @Synchronized
-    fun smoke(guest: WhpGuestRoot.Guest): Pair<Result, Result> {
-        val env = environment(guest)
+    fun smoke(
+        guest: WhpGuestRoot.Guest,
+        env: Map<String, String> = environment(guest),
+    ): Pair<Result, Result> {
         val result: Result
         val cleanup: Result
         try {

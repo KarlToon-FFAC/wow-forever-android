@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 /** Private WHP image and prefix installer. No ImageFs singleton or shared Proton access. */
 internal object WhpGuestRoot {
-    private const val VERSION = "p10-ge34"
+    private const val VERSION = "p10-ge34-full-2"
     private const val WINE = "opt/proton-10.0-34-arm64ec"
     enum class Mode(val id: String) {
         OFFICIAL("wow_forever_whp_official"), BROWSER("wow_forever_whp_browser")
@@ -75,7 +75,8 @@ internal object WhpGuestRoot {
     private fun verifyBundle(bundle: File, raw: String): Map<String, File> {
         val m = JSONObject(raw)
         check(m.getInt("schema") == 1 && m.getString("runtime") == VERSION &&
-            m.getString("winePath") == WINE && !m.getBoolean("launchAllowed"))
+            m.getString("winePath") == WINE && m.getBoolean("launchAllowed") &&
+            !m.optBoolean("deviceVerified", true))
         val rows = m.getJSONArray("files")
         val files = HashMap<String, File>()
         for (i in 0 until rows.length()) {
@@ -108,6 +109,11 @@ internal object WhpGuestRoot {
                 check(safeChild(stage, "$WINE/bin/wine").isFile)
                 check(safeChild(stage, "$WINE/bin/wineserver").isFile)
                 check(safeChild(stage, "usr/lib").isDirectory)
+                check(safeChild(stage, "usr/bin/env").isFile)
+                check(safeChild(stage, "usr/bin/cat").isFile)
+                check(safeChild(stage, "bin/cat").isFile)
+                check(safeChild(stage, "usr/bin/lscpu").isFile)
+                check(safeChild(stage, "usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so").isFile)
                 Files.move(stage.toPath(), root.toPath(), StandardCopyOption.ATOMIC_MOVE)
                 marker.writeText(raw)
             } finally { if (stage.exists()) stage.deleteRecursively() }
@@ -127,7 +133,16 @@ internal object WhpGuestRoot {
                 val c = File(drives, "c:")
                 check(!Files.exists(c.toPath(), LinkOption.NOFOLLOW_LINKS))
                 Files.createSymbolicLink(c.toPath(), Paths.get("../drive_c"))
-                // Do not add z: pointing to Android / or auto-map game data.
+                // WHP maps Z: to this private guest root, never to Android /.
+                val z = File(drives, "z:")
+                check(!Files.exists(z.toPath(), LinkOption.NOFOLLOW_LINKS))
+                Files.createSymbolicLink(z.toPath(), root.canonicalFile.toPath())
+                check(safeChild(prefix, "drive_c/windows/winhandler-lite.exe").isFile)
+                check(safeChild(prefix, "drive_c/windows/explorer.exe").isFile)
+                check(
+                    safeChild(prefix, "drive_c/windows/winhandler.exe").isFile ||
+                        safeChild(prefix, "drive_c/windows/system32/winhandler.exe").isFile,
+                )
                 File(stage, ".whp-runtime").writeText(VERSION)
                 Files.move(stage.toPath(), home.toPath(), StandardCopyOption.ATOMIC_MOVE)
             } finally { if (stage.exists()) stage.deleteRecursively() }

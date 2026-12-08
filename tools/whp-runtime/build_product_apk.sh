@@ -12,7 +12,7 @@ python3 - "$bundle" <<'PY'
 import hashlib, json, pathlib, sys
 p = pathlib.Path(sys.argv[1])
 m = json.loads((p / "manifest.json").read_text())
-assert m["runtime"] == "p10-ge34" and m["source"] == json.loads(pathlib.Path("tools/whp-runtime/reference-lock.json").read_text())["source"]
+assert m["runtime"] == "p10-ge34-full-2" and m["launchAllowed"] is True and m["deviceVerified"] is False and m["source"] == json.loads(pathlib.Path("tools/whp-runtime/reference-lock.json").read_text())["source"]
 assert len(m["files"]) == 2 and {x["path"] for x in m["files"]} == {"guest.tzst", "prefix.tzst"}
 for x in m["files"]:
     file = p / x["path"]

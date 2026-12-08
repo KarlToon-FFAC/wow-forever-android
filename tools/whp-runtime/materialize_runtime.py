@@ -127,15 +127,23 @@ def main(apk, reference, output):
             "assets/graphics_driver/extra_libs.tzst",
             "assets/graphics_driver/adrenotools-turnip26.3.0-devel-1b51639c20.tzst",
             "assets/container_pattern_common.tzst",
+            "assets/dxwrapper/d8vk-1.0.tzst",
+            "assets/wincomponents/wincomponents.json",
+            "assets/wincomponents/direct3d.tzst",
+            "assets/wincomponents/vcrun2010.tzst",
+            "assets/wincomponents/wmdecoder.tzst",
+            "assets/winhandler/winhandler-lite.exe",
             "assets/wehavephones/device-rules.json",
         ]
         for name in required:
             copy_asset(name,"companions/"+name.removeprefix("assets/"))
         rows=[{"path":p.relative_to(stage).as_posix(),"bytes":p.stat().st_size,"sha256":digest(p)} for p in sorted(stage.rglob("*")) if p.is_file()]
-        manifest={"schema":1,"runtime":"p10-ge34","wineVersion":version,"source":ref["source"],"files":rows,"prefixOverlay":overlays,
+        manifest={"schema":1,"runtime":"p10-ge34-full-2","wineVersion":version,"source":ref["source"],"files":rows,"prefixOverlay":overlays,
                   "wineLayout":info,"runtimePatches":sorted(patches),
                   "hostImageFsRequired":[row for row in ref["files"] if row["path"] in ("assets/imagefs.txz","assets/imagefs_patches.tzst") or row["path"].startswith("lib/arm64-v8a/")],
-                  "launchAllowed":False,"reason":"Host ABI / independent prefix / game launch not yet verified"}
+                  "launchAllowed":True,"deviceVerified":False,
+                  "readiness":"Complete pinned guest assets and prefix; device preflight is mandatory before Battle.net launch",
+                  "pending":["Android device renderer, WinHandler handshake, Battle.net authentication and game launch"]}
         (stage/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
         stage.rename(output)
     print("Prepared candidate:",len(rows),"files;",len(patches),"Wine patches;",len(overlays),"prefix overlays;",info)

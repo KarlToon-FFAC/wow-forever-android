@@ -2,6 +2,7 @@
   "source": {
     "repository": "ashmerra/wehavephones",
     "commit": "ebf46cf05434b5a25fb47afe4099fa96dcf31145",
+    "code_commit": "eb34518dbde7c695ee13f057617e561aec8485bf",
     "release": "v0.0.15",
     "apk": {
       "url": "https://github.com/ashmerra/wehavephones/releases/download/v0.0.15/WeHavePhones-0.0.15.apk",
@@ -23,7 +24,13 @@
     "assets/graphics_driver/adrenotools-turnip26.3.0-devel-1b51639c20.tzst",
     "assets/wehavephones/wehavephones-runtime-profiles.json",
     "assets/wehavephones/device-rules.json",
-    "assets/wehavephones/wine/GE-proton-10.0-34-arm64ec.wcp"
+    "assets/wehavephones/wine/GE-proton-10.0-34-arm64ec.wcp",
+    "assets/rootfs-utils/aarch64/usr/bin/env",
+    "assets/rootfs-utils/aarch64/usr/bin/cat",
+    "assets/rootfs-utils/aarch64/bin/cat",
+    "assets/rootfs-utils/aarch64/usr/bin/lscpu",
+    "assets/rootfs-utils/aarch64/usr/lib/alsa-lib/libasound_module_pcm_android_aserver.so",
+    "assets/winhandler/winhandler-lite.exe"
   ],
   "prefixes": [
     "assets/wehavephones/",
@@ -31,7 +38,9 @@
     "assets/dxwrapper/",
     "assets/graphics_driver/",
     "assets/wincomponents/",
+    "assets/rootfs-utils/",
+    "assets/winhandler/",
     "lib/arm64-v8a/"
   ],
-  "scope": "Adreno only; inventory reference, not runnable port"
+  "scope": "Adreno only; complete pinned WHP runtime candidate with mandatory device preflight; not device-certified"
 }

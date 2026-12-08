@@ -75,6 +75,14 @@ internal class WhpSessionLauncher(
                 ).joinToString(":")))
                 error("WHP Wine loader probe failed; see whp-startup.log")
             }
+            // Verify the isolated prefix can execute both the ARM64EC Wine host and its
+            // Windows command interpreter before starting any authenticated client.
+            val (prefixSmoke, prefixCleanup) = WhpGuestProcess.smoke(guest, env)
+            prefixSmoke.output.lineSequence().forEach { log.output("prefix-smoke", it) }
+            log.event("private prefix command smoke exit=${prefixSmoke.exitCode} timeout=${prefixSmoke.timeout} cleanup=${prefixCleanup.exitCode}")
+            check(WhpGuestProcess.passed(prefixSmoke, prefixCleanup)) {
+                "WHP private prefix cmd.exe smoke failed; see whp-startup.log"
+            }
             env = WhpX11Probe.selectEnvironment(context, guest, env, log)
             val main = spawn("wine", args)
             running = true
@@ -161,10 +169,23 @@ internal class WhpSessionLauncher(
     }
 
     companion object {
-        internal fun officialDesktopArgs(screenSize: String): List<String> {
+        internal fun officialDesktopArgs(
+            screenSize: String,
+            launchTarget: String = "C:\\whp-bnet-launch.exe",
+        ): List<String> {
             require(screenSize.matches(Regex("[0-9]{2,5}x[0-9]{2,5}")))
+            val target = launchTarget.replace('/', '\\')
+            require(target.startsWith("C:\\", ignoreCase = true) &&
+                !target.contains('"') && !target.contains('\u0000'))
+            val rawDirectory = target.substringBeforeLast('\\', "")
+            val directory = if (rawDirectory.endsWith(":")) rawDirectory + "\\" else rawDirectory
+            val filename = target.substringAfterLast('\\')
+            require(directory.isNotBlank() && filename.isNotBlank() &&
+                (filename.endsWith(".exe", true) || filename.endsWith(".bat", true)))
+            // Upstream WinHandler /dir expects a directory and a basename, not
+            // an absolute C:\\ path in the filename slot.
             return listOf("C:\\windows\\explorer.exe", "/desktop=shell," + screenSize,
-                "winhandler.exe", "/dir", "C:\\", "C:\\whp-bnet-launch.exe")
+                "winhandler.exe", "/dir", directory, filename)
         }
 
         // Existing IME relay uses only a fixed executable in this prefix. No arbitrary shell.

@@ -16,12 +16,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ashmerra/wehavephones
-          ref: ebf46cf05434b5a25fb47afe4099fa96dcf31145
+          ref: eb34518dbde7c695ee13f057617e561aec8485bf
           path: upstream-whp
           persist-credentials: false
       - name: Verify exact release assets
         run: |
-          test "$(git -C upstream-whp rev-parse HEAD)" = ebf46cf05434b5a25fb47afe4099fa96dcf31145
+          test "$(git -C upstream-whp rev-parse HEAD)" = eb34518dbde7c695ee13f057617e561aec8485bf
           curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "$RUNNER_TEMP/whp.apk" https://github.com/ashmerra/wehavephones/releases/download/v0.0.15/WeHavePhones-0.0.15.apk
           python3 tools/whp-runtime/capture_reference.py "$RUNNER_TEMP/whp.apk" upstream-whp "$RUNNER_TEMP/whp-reference.json" tools/whp-runtime/reference-lock.json
       - name: Materialize patched runtime candidate
@@ -166,11 +166,11 @@ jobs:
           - WoWForever-WHP-experimental.apk: full runtime included, for fresh installation or recovery. Both APKs have the same package, version and signing certificate.
           - Package: app.wowforever.portrait.whpprobe (separate from normal portrait app).
           - Debug signed with the existing experimental signing key; targetSdk 28.
-          - CI regression tests and packaging passed. Actual Android/Wine/game compatibility is not certified.
+          - CI regression tests, complete-prefix assembly and APK packaging passed. Device rendering, WinHandler handshake, Battle.net authentication and game entry remain mandatory user-device validation.
           - Uses existing game files; no WoW game data is bundled.
           - Source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}
-          - Pinned upstream source: https://github.com/ashmerra/wehavephones/tree/ebf46cf05434b5a25fb47afe4099fa96dcf31145
-          - Upstream runtime: https://github.com/ashmerra/wehavephones/releases/tag/v0.0.15
+          - Pinned upstream runtime asset release: https://github.com/ashmerra/wehavephones/releases/tag/v0.0.15
+          - Pinned upstream source code: https://github.com/ashmerra/wehavephones/tree/eb34518dbde7c695ee13f057617e561aec8485bf
           - Build: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
           - See attached license, manifest, reference lock, build documentation and SHA256SUMS.
           EOF

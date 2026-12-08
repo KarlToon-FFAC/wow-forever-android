@@ -23,7 +23,7 @@ import java.nio.file.StandardCopyOption
 internal object WhpProductSession {
     const val APK_ID = "app.wowforever.portrait.whpprobe"
     private data class Prepared(val guest: WhpGuestRoot.Guest, val container: Container,
-                                val mode: WhpGuestRoot.Mode)
+                                val mode: WhpGuestRoot.Mode, val launchTarget: String)
     @Volatile private var prepared: Prepared? = null
 
     fun available(context: Context) = context.packageName == APK_ID
@@ -69,6 +69,8 @@ internal object WhpProductSession {
             "WHP 运行时缺少 Vulkan wrapper，请使用新版运行时包"
         }
         WhpGuestRoot.mapGame(guest, root.canonicalFile)
+        // Apply WHP's prefix initialization to both official and browser sessions.
+        val preparedLaunchTarget = WhpRuntimeBootstrap.prepare(context, guest, checkNotNull(log))
         val container = Container(mode.id).apply {
             rootDir = guest.home
             loadData(config.apply {
@@ -88,16 +90,16 @@ internal object WhpProductSession {
         }
         log?.event("host renderer requested=" + rendererMode(official, officialGl(context)) +
             " container=" + container.displayRenderer)
-        if (official) {
+        val launchTarget = if (official) {
             log?.event("official installer/client prepare begin")
-            prepareOfficial(context, guest)
-            log?.event("official installer/client prepared")
-        }
-        prepared = Prepared(guest, container, mode)
+            prepareOfficial(context, guest, preparedLaunchTarget)
+                .also { log?.event("official installer/client prepared target=$it") }
+        } else ""
+        prepared = Prepared(guest, container, mode, launchTarget)
         return mode.id
     }
 
-    private fun prepareOfficial(context: Context, guest: WhpGuestRoot.Guest) {
+    private fun prepareOfficial(context: Context, guest: WhpGuestRoot.Guest, launchTarget: String): String {
         val profile = OfficialBattleNetLogin.uiProfile(context)
         val flags = profile.flags
         val c = File(guest.prefix, "drive_c")
@@ -144,6 +146,7 @@ internal object WhpProductSession {
         check(!Files.isSymbolicLink(report.toPath()))
         report.writeText("")
         WhpSessionLog.current()?.event("Battle.net profile=${profile.id} gpu=${profile.gpu} clientSideGraphics=${profile.clientSideGraphics}")
+        return launchTarget
     }
 
     fun start(context: Context, container: Container, xServer: XServer, onExit: (Int) -> Unit): XEnvironment {
@@ -203,7 +206,7 @@ internal object WhpProductSession {
                 .any { File(guest.prefix, it).isFile }
             log.event("desktop helper explorer=" + explorer.isFile + " winhandler=" + winhandler)
             if (explorer.isFile && winhandler) {
-                WhpSessionLauncher.officialDesktopArgs(xServer.screenInfo.toString())
+                WhpSessionLauncher.officialDesktopArgs(xServer.screenInfo.toString(), session.launchTarget)
             } else {
                 log.event("desktop helper unavailable; direct native official launcher")
                 listOf("C:\\whp-bnet-launch.exe")
@@ -231,6 +234,10 @@ internal object WhpProductSession {
                 UnixSocketConfig.createSocket(host.path, UnixSocketConfig.ALSA_SERVER_PATH),
                 ALSAClient.Options.fromKeyValueSet(null)))
             environment.addComponent(WhpSessionLauncher(context, guest, env, args, log, onExit))
+            // WHP queues WinHandler Lite for every desktop session before Wine starts.
+            // The host queue dispatches it only after the guest WinHandler sends INIT.
+            xServer.winHandler.exec("C:\\windows\\winhandler-lite.exe")
+            log.event("WinHandler Lite start queued")
             environment.startEnvironmentComponents()
             log.event("host and guest launch returned")
             return environment

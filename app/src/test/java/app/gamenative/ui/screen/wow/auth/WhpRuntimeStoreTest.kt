@@ -122,12 +122,19 @@ class WhpRuntimeStoreTest {
         assertEquals("vulkan", data.getString("displayRendererMode"))
     }
 
-    @Test fun officialDesktopCommandUsesUpstreamExplorerAndPreservesBatchPath() {
+    @Test fun officialDesktopCommandUsesUpstreamExplorerDirectoryAndBasenameContract() {
         val args = WhpSessionLauncher.officialDesktopArgs("2146x966")
         assertEquals("C:\\windows\\explorer.exe", args[0])
         assertEquals("/desktop=shell,2146x966", args[1])
         assertEquals("winhandler.exe", args[2])
-        assertEquals("C:\\whp-bnet-launch.exe", args.last())
+        assertEquals("/dir", args[3])
+        assertEquals("C:\\", args[4])
+        assertEquals("whp-bnet-launch.exe", args[5])
+        val fontRepair = WhpSessionLauncher.officialDesktopArgs(
+            "2146x966", "C:\\windows\\temp\\wehavephones-font-startup.bat",
+        )
+        assertEquals("C:\\windows\\temp", fontRepair[4])
+        assertEquals("wehavephones-font-startup.bat", fontRepair[5])
         assertFalse(args.any { it.endsWith("cmd.exe", true) })
         assertThrows(IllegalArgumentException::class.java) { WhpSessionLauncher.officialDesktopArgs("bad") }
     }
