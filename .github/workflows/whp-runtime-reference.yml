@@ -124,7 +124,7 @@ jobs:
               assert a.read(base+"manifest.json") == b.read(base+"manifest.json")
               assert base+"reuse-only" in b.namelist()
               for name in ("guest.tzst", "prefix.tzst"):
-                  assert base+name not in b.namelist()
+                  assert base+name not in b.namelist(), f"lightweight update unexpectedly contains full runtime asset: {base+name}"
               for name in (base+"x11-probe", "assets/whp-bnet-launch.exe", "assets/wow-session-bridge.exe"):
                   assert b.getinfo(name).file_size > 0
           assert update.stat().st_size < full.stat().st_size

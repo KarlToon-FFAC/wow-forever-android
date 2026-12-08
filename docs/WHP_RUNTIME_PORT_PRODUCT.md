@@ -39,3 +39,7 @@ The first host-renderer build reached APK assembly successfully but the new unit
 
 ### Transient Maven Central throttling
 The c057256 CI rerun passed the renderer unit-test correction but was stopped before compilation completed because Maven Central returned HTTP 429 while resolving org.robolectric:nativeruntime-dist-compat:1.0.16. The build script retries Gradle up to three times only for HTTP 429/5xx and common transient network failures, preserving the same build and test gates; compiler and test failures are not retried.
+
+
+### Lightweight update asset isolation
+The 2026-12-08 CI run built and signed both APK variants, but the final ZIP-content audit found that the update APK still contained `guest.tzst` or `prefix.tzst`. The full APK had already been copied to the artifact staging directory; the update build now runs `:app:clean` before assembling so Gradle cannot reuse stale merged-asset outputs from the full build. The workflow assertion also reports the exact unexpected archive path if this invariant regresses.

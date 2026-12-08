@@ -66,6 +66,9 @@ if [[ "$mode" == full ]]; then
         --tests 'app.gamenative.ui.screen.wow.auth.WhpSessionLogTest' \
         :app:assembleModernDebug
 else
+    # Full and update APKs are assembled in the same job. Clear app intermediates
+    # so Gradle cannot retain full-runtime assets from the previous merge/package.
+    run_gradle_with_retry :app:clean
     run_gradle_with_retry :app:assembleModernDebug
 fi
 echo "Experimental APK: app/build/outputs/apk/modern/debug/app-modern-debug.apk"
