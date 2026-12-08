@@ -2,6 +2,7 @@ package app.gamenative.ui.screen.wow.auth
 
 import android.content.Context
 import app.gamenative.ui.screen.wow.WowClientDownloader
+import app.gamenative.ui.screen.wow.auth.whp.WeHavePhonesBnetConfig
 import com.winlator.container.Container
 import com.winlator.core.GPUInformation
 import com.winlator.alsaserver.ALSAClient
@@ -21,7 +22,6 @@ import java.nio.file.StandardCopyOption
 /** Opt-in experimental application only. The normal app cannot start WHP. */
 internal object WhpProductSession {
     const val APK_ID = "app.wowforever.portrait.whpprobe"
-    private const val BNET_FLAGS = "--disable-gpu --enable-features=NetworkServiceInProcess2 --js-flags=--no-opt"
     private data class Prepared(val guest: WhpGuestRoot.Guest, val container: Container,
                                 val mode: WhpGuestRoot.Mode)
     @Volatile private var prepared: Prepared? = null
@@ -80,22 +80,38 @@ internal object WhpProductSession {
     }
 
     private fun prepareOfficial(context: Context, guest: WhpGuestRoot.Guest) {
+        val profile = OfficialBattleNetLogin.uiProfile(context)
+        val flags = profile.flags
         val c = File(guest.prefix, "drive_c")
+        val users = File(c, "users")
+        val user = File(users, "xuser").takeIf { it.isDirectory }
+            ?: users.listFiles()?.firstOrNull {
+                it.isDirectory && it.name !in setOf("Public", "Default", "All Users", "Default User")
+            }
+        if (user != null) {
+            val roaming = File(user, "AppData/Roaming/Battle.net")
+            WeHavePhonesBnetConfig.prepareFirstLogin(roaming)
+            OfficialBnetHardwarePreference.apply(File(roaming, "Battle.net.config"), profile.gpu)
+        } else if (profile.gpu) {
+            error("WHP Wine 用户目录不存在，无法设置战网 GPU 加速")
+        }
         val existing = listOf("Program Files (x86)", "Program Files").firstOrNull {
-            File(c, "$it/Battle.net/Battle.net.exe").isFile
+            File(c, "$$it/Battle.net/Battle.net.exe").isFile
         }
         val cmd = if (existing != null) {
-            "\"C:\\$existing\\Battle.net\\Battle.net.exe\" $BNET_FLAGS"
+            "\\"C:\\$$existing\\Battle.net\\Battle.net.exe\\" $$flags"
         } else {
             val installer = OfficialBattleNetLogin.downloadInstaller(context)
             val dest = File(c, "whp-bnet-setup.exe")
             check(!Files.isSymbolicLink(dest.toPath()))
             Files.copy(installer.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            "\"C:\\whp-bnet-setup.exe\" $BNET_FLAGS"
+            "\\"C:\\whp-bnet-setup.exe\\" $$flags"
         }
         val bat = File(c, "whp-bnet.bat")
         check(!Files.isSymbolicLink(bat.toPath()))
-        bat.writeText("@echo off\r\nreg add \"HKCU\\Software\\Wine\\AppDefaults\\Battle.net.exe\\X11 Driver\" /v ClientSideGraphics /t REG_SZ /d N /f\r\n$cmd\r\n")
+        val clientSideGraphics = if (profile.clientSideGraphics) "Y" else "N"
+        bat.writeText("@echo off\\r\\nreg add \\"HKCU\\\\Software\\\\Wine\\\\AppDefaults\\\\Battle.net.exe\\\\X11 Driver\\" /v ClientSideGraphics /t REG_SZ /d $$clientSideGraphics /f\\r\\n$$cmd\\r\\n")
+        WhpSessionLog.current()?.event("Battle.net profile=${profile.id} gpu=${profile.gpu} clientSideGraphics=${profile.clientSideGraphics}")
     }
 
     fun start(context: Context, container: Container, xServer: XServer, onExit: (Int) -> Unit): XEnvironment {

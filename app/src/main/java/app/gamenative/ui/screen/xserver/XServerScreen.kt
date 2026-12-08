@@ -2295,7 +2295,7 @@ fun XServerScreen(
                                     view.post {
                                         if (!isExiting.get()) {
                                             if (status != 0) {
-                                                android.widget.Toast.makeText(context, "WHP 启动失败 ($status)，请查看 whp-startup.log", android.widget.Toast.LENGTH_LONG).show()
+                                                SnackbarManager.show("WHP 启动失败 ($status)，请查看 Download/WoWForever/logs/whp/whp-startup.log")
                                                 onGameLaunchError?.invoke("WHP terminated with status: $status")
                                             }
                                             PluviaApp.events.emit(AndroidEvent.GuestProgramTerminated)
@@ -2431,7 +2431,7 @@ fun XServerScreen(
                                 WhpSessionLog.current()?.failure("XServer setup", e)
                                 runCatching { getxServer().winHandler.stop() }
                                 view.post {
-                                    android.widget.Toast.makeText(context, "WHP 启动失败，请查看 Download/WoWForever/logs/whp", android.widget.Toast.LENGTH_LONG).show()
+                                    SnackbarManager.show("WHP 启动失败，请查看 Download/WoWForever/logs/whp/whp-startup.log")
                                     PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                                 }
                             }
