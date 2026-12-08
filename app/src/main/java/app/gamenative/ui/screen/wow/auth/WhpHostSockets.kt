@@ -24,6 +24,20 @@ internal object WhpHostSockets {
         return dir
     }
 
+    // Android may expose the same user-0 app directory as /data/data and /data/user/0.
+    // The socket target itself may not exist after teardown: compare the parent identity,
+    // rather than following a dangling endpoint symlink or comparing raw path strings.
+    private fun samePrivateEndpoint(actual: File, expected: File): Boolean {
+        if (actual.name != expected.name) return false
+        val a = actual.parentFile ?: return false
+        val b = expected.parentFile ?: return false
+        fun androidUserZero(path: String): String =
+            if (path.startsWith("/data/data/")) "/data/user/0/" + path.removePrefix("/data/data/") else path
+        if (androidUserZero(a.absolutePath) == androidUserZero(b.absolutePath)) return true
+        if (androidUserZero(a.canonicalPath) == androidUserZero(b.canonicalPath)) return true
+        return runCatching { Files.isSameFile(a.toPath(), b.toPath()) }.getOrDefault(false)
+    }
+
     /** The caller supplies an owned private guest root; neither shared ImageFS nor prefix is modified. */
     @Synchronized
     fun connect(portRoot: File, guestRoot: File, hostRoot: File, trace: (String) -> Unit = {}): Map<String, String> {
@@ -61,10 +75,14 @@ internal object WhpHostSockets {
             trace("socket inspect " + link.name)
             if (!Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
             if (Files.isSymbolicLink(link.toPath())) {
-                val oldTarget = File(host.parentFile, "whp-host/tmp/${target.name}").absolutePath
+                val oldTarget = File(host.parentFile, "whp-host/tmp/" + target.name)
                 val actual = Files.readSymbolicLink(link.toPath())
                 val resolved = link.parentFile.toPath().resolve(actual).normalize().toFile()
-                check(resolved == target || resolved == File(oldTarget)) { "Unexpected WHP socket alias" }
+                val matchesCurrent = samePrivateEndpoint(resolved, target)
+                val matchesLegacy = samePrivateEndpoint(resolved, oldTarget)
+                trace("socket alias " + link.name + " current=" + matchesCurrent + " legacy=" + matchesLegacy +
+                    " dangling=" + !Files.exists(link.toPath()))
+                check(matchesCurrent || matchesLegacy) { "Unexpected WHP socket alias: " + link.name }
             } else {
                 check(link.isDirectory && link.list()?.isEmpty() == true) { "WHP socket entry not empty: ${link.name}" }
                 trace("socket empty directory " + link.name)
@@ -78,7 +96,8 @@ internal object WhpHostSockets {
                 trace("socket bind " + link.name)
                 if (Files.isSymbolicLink(link.toPath())) {
                     val previous = Files.readSymbolicLink(link.toPath())
-                    if (previous == target.toPath()) continue
+                    val resolved = link.parentFile.toPath().resolve(previous).normalize().toFile()
+                    if (samePrivateEndpoint(resolved, target)) continue
                     Files.delete(link.toPath())
                     replacedLinks.add(link to previous)
                 } else if (Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS)) {

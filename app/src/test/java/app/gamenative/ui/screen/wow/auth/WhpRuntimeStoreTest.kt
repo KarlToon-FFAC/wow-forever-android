@@ -91,6 +91,33 @@ class WhpRuntimeStoreTest {
         assertEquals(env, WhpHostSockets.connect(port, guest, host))
     }
 
+    @Test fun whpSocketsReuseDanglingEndpointViaAlternateParentPath() {
+        val port = temp.newFolder("whp-runtime-port")
+        val guest = File(port, "guest").apply { mkdir() }
+        val host = temp.newFolder("host")
+        val env = WhpHostSockets.connect(port, guest, host)
+        val alias = File(temp.root, "alias-host")
+        java.nio.file.Files.createSymbolicLink(alias.toPath(), host.toPath())
+        val link = File(guest, "usr/tmp/.X11-unix")
+        java.nio.file.Files.delete(link.toPath())
+        java.nio.file.Files.createSymbolicLink(link.toPath(), File(alias, "tmp/.X11-unix").toPath())
+        assertFalse(link.exists())
+        assertEquals(env, WhpHostSockets.connect(port, guest, host))
+        assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
+    }
+
+    @Test fun whpSocketsRejectUnexpectedExternalAlias() {
+        val port = temp.newFolder("whp-runtime-port")
+        val guest = File(port, "guest").apply { mkdir() }
+        val host = temp.newFolder("host")
+        val tmp = File(guest, "usr/tmp").apply { mkdirs() }
+        val link = File(tmp, ".X11-unix")
+        val unrelated = File(temp.newFolder("other"), ".X11-unix")
+        java.nio.file.Files.createSymbolicLink(link.toPath(), unrelated.toPath())
+        assertThrows(IllegalStateException::class.java) { WhpHostSockets.connect(port, guest, host) }
+        assertEquals(unrelated.toPath(), java.nio.file.Files.readSymbolicLink(link.toPath()))
+    }
+
     @Test fun whpSocketConflictsDoNotOverwriteDirectories() {
         val port = temp.newFolder("whp-runtime-port")
         val guest = File(port, "guest").apply { mkdir() }

@@ -1,7 +1,5 @@
 name: WHP Android adapter checks
 on:
-  push:
-    branches: [feat/whp-runtime-port]
   workflow_dispatch: {}
 permissions:
   contents: read

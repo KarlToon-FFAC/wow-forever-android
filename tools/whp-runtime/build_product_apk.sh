@@ -21,5 +21,9 @@ PY
 mkdir "$dest"
 trap 'rm -rf "$dest"' EXIT
 cp "$bundle"/{manifest.json,guest.tzst,prefix.tzst} "$dest/"
-./gradlew --no-daemon -PwhpProbeIsolated=true :app:assembleModernDebug
+./gradlew --no-daemon -PwhpProbeIsolated=true :app:testModernDebugUnitTest \
+    --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' \
+    --tests 'app.gamenative.ui.screen.wow.auth.WhpGuestRootTest' \
+    --tests 'app.gamenative.ui.screen.wow.auth.WhpSessionLogTest' \
+    :app:assembleModernDebug
 echo "Experimental APK: app/build/outputs/apk/modern/debug/app-modern-debug.apk"
