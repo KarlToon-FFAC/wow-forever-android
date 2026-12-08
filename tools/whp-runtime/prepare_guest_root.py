@@ -162,6 +162,20 @@ def main(apk, candidate, reference, prefix, output):
                     name = path_key(item.name)
                     if name == "home/xuser" or name.startswith("home/xuser/"):
                         continue
+                    # Resolve entries through rootfs aliases such as /bin -> /usr/bin.
+                    # Tar extraction on the device follows these aliases; the staged tar
+                    # must store the target path instead of placing children below a symlink.
+                    parts = pathlib.PurePosixPath(name).parts
+                    for index in range(1, len(parts)):
+                        parent = "/".join(parts[:index])
+                        existing = entries.get(parent)
+                        if existing and existing[0].issym():
+                            target = link_target(parent, existing[0].linkname)
+                            need(target is not None, "unsafe rootfs alias " + parent)
+                            name = posixpath.normpath(posixpath.join(target, *parts[index:]))
+                            break
+                    if name in entries and entries[name][0].issym():
+                        continue
                     entry = copy.copy(item)
                     entry.name = name
                     entry.pax_headers = {}
