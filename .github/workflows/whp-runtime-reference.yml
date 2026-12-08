@@ -103,7 +103,34 @@ jobs:
               assert z.getinfo("assets/whp-bnet-launch.exe").file_size > 0
           PY
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/whp-product/WoWForever-WHP-experimental.apk"
-          (cd "$RUNNER_TEMP/whp-product" && sha256sum *.apk > SHA256SUMS)
+      - name: Assemble and verify lightweight WHP update APK
+        run: |
+          bash tools/whp-runtime/build_product_apk.sh "$RUNNER_TEMP/whp-guest" update
+          product="$RUNNER_TEMP/whp-product"
+          cp app/build/outputs/apk/modern/debug/app-modern-debug.apk "$product/WoWForever-WHP-update.apk"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$aapt" dump badging "$product/WoWForever-WHP-update.apk" > "$RUNNER_TEMP/whp-update-badging.txt"
+          diff <(grep -E '^(package:|targetSdkVersion:)' "$RUNNER_TEMP/whp-product-badging.txt") <(grep -E '^(package:|targetSdkVersion:)' "$RUNNER_TEMP/whp-update-badging.txt")
+          "$signer" verify --print-certs "$product/WoWForever-WHP-experimental.apk" > "$RUNNER_TEMP/full-certs.txt"
+          "$signer" verify --print-certs "$product/WoWForever-WHP-update.apk" > "$RUNNER_TEMP/update-certs.txt"
+          diff <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/full-certs.txt") <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/update-certs.txt")
+          python3 - "$product" <<'PY'
+          import pathlib, sys, zipfile
+          p = pathlib.Path(sys.argv[1])
+          full, update = p / "WoWForever-WHP-experimental.apk", p / "WoWForever-WHP-update.apk"
+          with zipfile.ZipFile(full) as a, zipfile.ZipFile(update) as b:
+              base = "assets/whp-guest/"
+              assert a.read(base+"manifest.json") == b.read(base+"manifest.json")
+              assert base+"reuse-only" in b.namelist()
+              for name in ("guest.tzst", "prefix.tzst"):
+                  assert base+name not in b.namelist()
+              for name in (base+"x11-probe", "assets/whp-bnet-launch.exe", "assets/wow-session-bridge.exe"):
+                  assert b.getinfo(name).file_size > 0
+          assert update.stat().st_size < full.stat().st_size
+          print("Full bytes:", full.stat().st_size, "Update bytes:", update.stat().st_size)
+          PY
+          (cd "$product" && sha256sum *.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: whp-integrated-experimental-apk
@@ -135,6 +162,8 @@ jobs:
           Experimental isolated WHP portrait build for Adreno devices.
 
           - Direct APK download; no ZIP extraction required.
+          - WoWForever-WHP-update.apk: lightweight replacement APK for devices with the compatible private WHP runtime already initialized. Install over the existing experimental app; never uninstall or clear data.
+          - WoWForever-WHP-experimental.apk: full runtime included, for fresh installation or recovery. Both APKs have the same package, version and signing certificate.
           - Package: app.wowforever.portrait.whpprobe (separate from normal portrait app).
           - Debug signed with the existing experimental signing key; targetSdk 28.
           - CI regression tests and packaging passed. Actual Android/Wine/game compatibility is not certified.
@@ -146,7 +175,7 @@ jobs:
           - See attached license, manifest, reference lock, build documentation and SHA256SUMS.
           EOF
           gh release create "$tag" \
-            WoWForever-WHP-experimental.apk SHA256SUMS runtime-manifest.json \
+            WoWForever-WHP-experimental.apk WoWForever-WHP-update.apk SHA256SUMS runtime-manifest.json \
             WHP_RUNTIME_PORT_PRODUCT.md WEHAVEPHONES-LICENSE.txt reference-lock.json \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

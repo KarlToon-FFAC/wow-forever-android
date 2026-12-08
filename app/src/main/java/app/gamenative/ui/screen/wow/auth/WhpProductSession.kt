@@ -34,6 +34,8 @@ internal object WhpProductSession {
         context.getSharedPreferences("whp_engine", Context.MODE_PRIVATE).edit()
             .putBoolean("official_host_gl", enabled).apply()
     }
+    internal fun rendererMode(official: Boolean, gl: Boolean): String =
+        if (official && gl) "gl" else "vulkan"
     fun isId(id: String) = WhpGuestRoot.Mode.entries.any { it.id == id }
     fun isOfficial(id: String) = id == WhpGuestRoot.Mode.OFFICIAL.id
     fun has(context: Context, id: String) = available(context) && prepared?.container?.id == id
@@ -73,10 +75,15 @@ internal object WhpProductSession {
                 put("fexcoreVersion", "2508-0")
                 put("drives", "G:" + root.canonicalPath)
                 put("audioDriver", "alsa")
-                put("displayRenderer", if (official && officialGl(context)) "gl" else "vulkan")
+                put("displayRendererMode", rendererMode(official, officialGl(context)))
             })
+            // Container.loadData recognizes displayRendererMode, not displayRenderer.
+            // Also set through the typed setter so stale JSON cannot override this selection.
+            displayRenderer = rendererMode(official, officialGl(context))
             saveData()
         }
+        log?.event("host renderer requested=" + rendererMode(official, officialGl(context)) +
+            " container=" + container.displayRenderer)
         if (official) {
             log?.event("official installer/client prepare begin")
             prepareOfficial(context, guest)

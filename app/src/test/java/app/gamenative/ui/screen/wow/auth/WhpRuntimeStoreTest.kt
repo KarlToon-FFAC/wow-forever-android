@@ -108,6 +108,16 @@ class WhpRuntimeStoreTest {
         assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
     }
 
+    @Test fun whpRendererSelectionIsScopedToOfficialSession() {
+        assertEquals("gl", WhpProductSession.rendererMode(true, true))
+        assertEquals("vulkan", WhpProductSession.rendererMode(true, false))
+        assertEquals("vulkan", WhpProductSession.rendererMode(false, true))
+        val data = org.json.JSONObject().put("displayRendererMode", "gl")
+        val container = com.winlator.container.Container("wow_forever_whp_official")
+        container.loadData(data)
+        assertEquals("gl", container.displayRenderer)
+    }
+
     @Test fun officialDesktopCommandUsesUpstreamExplorerAndPreservesBatchPath() {
         val args = WhpSessionLauncher.officialDesktopArgs("2146x966")
         assertEquals("C:\\windows\\explorer.exe", args[0])

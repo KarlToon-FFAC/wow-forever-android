@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Use a verified, locally generated guest bundle. No installed app files are read.
 set -euo pipefail
-if [[ $# != 1 ]]; then echo "usage: $0 /path/to/generated/whp-guest" >&2; exit 2; fi
+if [[ $# -lt 1 || $# -gt 2 ]]; then echo "usage: $0 /path/to/generated/whp-guest [full|update]" >&2; exit 2; fi
 bundle="$(realpath "$1")"
+mode="${2:-full}"
+[[ "$mode" == full || "$mode" == update ]] || exit 2
 cd "$(git rev-parse --show-toplevel)"
 dest=app/src/main/assets/whp-guest
 [[ ! -e "$dest" ]] || { echo "Refusing to overwrite $dest" >&2; exit 1; }
@@ -20,13 +22,23 @@ for x in m["files"]:
 PY
 mkdir "$dest"
 trap 'rm -rf "$dest"' EXIT
-cp "$bundle"/{manifest.json,guest.tzst,prefix.tzst} "$dest/"
+cp "$bundle/manifest.json" "$dest/"
+if [[ "$mode" == full ]]; then
+    cp "$bundle"/{guest.tzst,prefix.tzst} "$dest/"
+else
+    # The signed update carries the same manifest, not executable runtime archives.
+    printf 'reuse installed WHP runtime only\n' > "$dest/reuse-only"
+fi
 # Build the one-shot ARM64 X11 client against Android's native loader.
 "${ANDROID_HOME:?ANDROID_HOME required}/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang" \
     -O2 -Wall -Wextra -Werror tools/whp-runtime/x11_probe.c -ldl -o "$dest/x11-probe"
-./gradlew --no-daemon -PwhpProbeIsolated=true :app:testModernDebugUnitTest \
-    --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' \
-    --tests 'app.gamenative.ui.screen.wow.auth.WhpGuestRootTest' \
-    --tests 'app.gamenative.ui.screen.wow.auth.WhpSessionLogTest' \
-    :app:assembleModernDebug
+if [[ "$mode" == full ]]; then
+    ./gradlew --no-daemon -PwhpProbeIsolated=true :app:testModernDebugUnitTest \
+        --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' \
+        --tests 'app.gamenative.ui.screen.wow.auth.WhpGuestRootTest' \
+        --tests 'app.gamenative.ui.screen.wow.auth.WhpSessionLogTest' \
+        :app:assembleModernDebug
+else
+    ./gradlew --no-daemon -PwhpProbeIsolated=true :app:assembleModernDebug
+fi
 echo "Experimental APK: app/build/outputs/apk/modern/debug/app-modern-debug.apk"

@@ -27,6 +27,7 @@ internal object WhpEmbeddedBundle {
         } catch (e: java.io.IOException) {
             throw IllegalStateException("此 APK 是诊断包，未内置 WHP 运行时。请安装完整 WHP 实验 APK。", e)
         }
+        val reuseOnly = context.assets.list("whp-guest")?.contains("reuse-only") == true
         val manifest = JSONObject(raw)
         check(manifest.getString("runtime") == "p10-ge34")
         val rows = manifest.getJSONArray("files")
@@ -47,9 +48,12 @@ internal object WhpEmbeddedBundle {
             // This hotfix does not change the guest recipe. The old tar may differ in packing timestamp.
             // Only reuse the previously verified private bundle; install re-verifies its hashes.
             check(cachedRaw == raw || sameRecipe(cached, manifest)) {
-                "现有运行时版本不同；保留其数据，不自动覆盖"
+                "现有运行时版本不同；保留其数据，不自动覆盖。请使用对应的完整 APK。"
             }
             return dir
+        }
+        check(!reuseOnly) {
+            "轻量更新包需要已初始化的 WHP 完整版运行时。请覆盖安装同一版本的完整 APK 并启动一次；不要清除应用数据。"
         }
         val temp = Files.createTempDirectory(port.toPath(), ".embedded-").toFile()
         try {
