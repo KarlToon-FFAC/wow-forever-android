@@ -11,6 +11,14 @@ class WhpSessionLogTest {
         assertFalse(summary.contains("SECRET"))
         assertFalse(summary.contains("example.org"))
     }
+    @Test fun versionProbeReportsMissingNativeLibraryWithoutPathOrToken() {
+        val line = "CANNOT LINK EXECUTABLE /data/user/0/private/wine: library libmissing.so not found secret=https://example.org/token"
+        val safe = WhpSessionLog.versionDiagnostic(line)!!
+        assertTrue(safe.contains("cannot link executable"))
+        assertTrue(safe.contains("libmissing.so"))
+        assertFalse(safe.contains("/data/user"))
+        assertFalse(safe.contains("example.org"))
+    }
     @Test fun ordinaryOutputIsNotExported() {
         assertNull(WhpSessionLog.summarize("account ticket=SECRET"))
     }

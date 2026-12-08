@@ -50,6 +50,13 @@ internal class WhpSessionLog private constructor(private val privateDir: File, p
         if (summaryLines++ < 500) runCatching { publicNative.appendText("$label: $safe\n") }
     }
 
+    /** Version-only probe has no login arguments; report only classified loader errors. */
+    fun versionProbe(label: String, output: String) {
+        val lines = output.lineSequence().mapNotNull { versionDiagnostic(it) }.take(8).toList()
+        event("loader diagnostic " + label + " lines=" + lines.size + " outputBytes=" + output.toByteArray().size)
+        lines.forEach { event("loader " + label + ": " + it) }
+    }
+
     fun drain(label: String, input: InputStream) = thread(name = "WHP-output-$label", isDaemon = true) {
         try {
             input.bufferedReader().useLines { lines -> lines.forEach { output(label, it) } }
@@ -69,6 +76,24 @@ internal class WhpSessionLog private constructor(private val privateDir: File, p
             }
         }
         fun current(): WhpSessionLog? = active
+
+        internal fun versionDiagnostic(line: String): String? {
+            val lower = line.lowercase()
+            val patterns = listOf("cannot link executable", "cannot locate symbol", "cannot load", "could not load",
+                "failed to load", "failed to initialize", "not found", "no such file", "permission denied",
+                "exec format error", "error=13", "error=2", "error=8", "cannot execute", "bad elf",
+                "not accessible", "dlopen failed", "invalid elf", "wrong elf", "unsupported", "not executable",
+                "segmentation fault", "not permitted", "operation not permitted", "linker", "ntdll", "wine-10.")
+            val matched = patterns.filter { lower.contains(it) }
+            if (matched.isEmpty()) return null
+            // Export error categories and ELF/module/symbol identifiers only, not raw lines or paths.
+            val modules = Regex("""\b[A-Za-z0-9_+.-]{1,80}\.(?:dll|so)(?:\.[0-9]+)*\b""", RegexOption.IGNORE_CASE)
+                .findAll(line).take(8).map { it.value }.distinct().joinToString(",")
+            val symbol = Regex("""cannot locate symbol\s+"([A-Za-z0-9_.$@-]{1,100})"""", RegexOption.IGNORE_CASE)
+                .find(line)?.groupValues?.get(1)
+            return matched.joinToString(",") + (if (modules.isBlank()) "" else " modules=" + modules) +
+                (if (symbol == null) "" else " symbol=" + symbol)
+        }
 
         internal fun summarize(line: String): String? {
             val lower = line.lowercase()

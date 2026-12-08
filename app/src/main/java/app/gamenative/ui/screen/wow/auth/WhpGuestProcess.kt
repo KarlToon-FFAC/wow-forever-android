@@ -45,16 +45,22 @@ internal object WhpGuestProcess {
         return env
     }
 
-    internal fun execute(guest: WhpGuestRoot.Guest, binary: String, args: List<String>,
-                        env: Map<String, String>, seconds: Long): Result {
+    /** Match pinned upstream direct ARM64EC execution; do not use linker64 as argv[0]. */
+    internal fun command(guest: WhpGuestRoot.Guest, binary: String, args: List<String>): List<String> {
         check(binary == "wine" || binary == "wineserver")
         val executable = File(guest.wine, "bin/$binary")
         check(executable.isFile && executable.canonicalPath.startsWith(guest.wine.canonicalPath + File.separator))
+        check(executable.canExecute()) { "Private Wine binary not executable: $binary" }
+        return listOf(executable.absolutePath) + args
+    }
+
+    internal fun execute(guest: WhpGuestRoot.Guest, binary: String, args: List<String>,
+                        env: Map<String, String>, seconds: Long): Result {
+        val argv = command(guest, binary, args)
         val log = Files.createTempFile(guest.home.toPath(), ".native-", ".log").toFile()
         var process: Process? = null
         try {
-            val command = listOf("/system/bin/linker64", executable.absolutePath) + args
-            val builder = ProcessBuilder(command).directory(guest.home).redirectErrorStream(true).redirectOutput(log)
+            val builder = ProcessBuilder(argv).directory(guest.root).redirectErrorStream(true).redirectOutput(log)
             builder.environment().apply { clear(); putAll(env) }
             val running = builder.start()
             process = running

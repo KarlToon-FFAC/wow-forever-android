@@ -108,7 +108,9 @@ android {
         create("modern") {
             dimension = "androidApi"
             minSdk = 29
-            targetSdk = 36
+            // Upstream WHP targets 28 to execute its verified, app-private ARM64 ELF files.
+            // Normal builds keep the current target; the isolated experimental build is debug only.
+            targetSdk = if (providers.gradleProperty("whpProbeIsolated").orNull == "true") 28 else 36
             ndk.abiFilters += listOf("arm64-v8a")
             buildConfigField("boolean", "MODERN_ANDROID", "true")
             buildConfigField("String", "PRELOAD_BIONIC_SO", "\"libredirect-bionic-wx.so\"")
@@ -190,6 +192,13 @@ android {
         ignoreFormatFailures  = false
     }
 
+}
+
+// Never produce a non-isolated release with the experimental compatibility target.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        if (providers.gradleProperty("whpProbeIsolated").orNull == "true") variant.enable = false
+    }
 }
 
 dependencies {

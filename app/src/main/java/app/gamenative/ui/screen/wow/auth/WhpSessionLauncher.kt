@@ -18,11 +18,8 @@ internal class WhpSessionLauncher(
     private val children = mutableSetOf<Process>()
 
     private fun spawn(binary: String, argv: List<String>): Process {
-        check(binary == "wine" || binary == "wineserver")
-        val executable = File(guest.wine, "bin/$binary")
-        check(executable.isFile && executable.canonicalPath.startsWith(guest.wine.canonicalPath + File.separator))
-        val pb = ProcessBuilder(listOf("/system/bin/linker64", executable.absolutePath) + argv)
-            .directory(guest.home).redirectErrorStream(true)
+        val pb = ProcessBuilder(WhpGuestProcess.command(guest, binary, argv))
+            .directory(guest.root).redirectErrorStream(true)
         pb.environment().apply { clear(); putAll(env) }
         log.event("native spawn $binary argc=${argv.size}")
         return pb.start().also { log.drain(binary, it.inputStream); log.event("native spawned $binary") }
@@ -31,11 +28,35 @@ internal class WhpSessionLauncher(
     override fun start() {
         synchronized(lock) {
             check(!running)
-            log.event("loader probe begin")
-            val version = WhpGuestProcess.execute(guest, "wine", listOf("--version"), env, 15)
-            version.output.lineSequence().forEach { log.output("loader", it) }
-            log.event("loader probe exit=${version.exitCode} timeout=${version.timeout} wineVersion=${version.output.contains("wine-", true)}")
-            check(!version.timeout && version.exitCode == 0) { "WHP Wine loader probe failed; see whp-startup.log" }
+            fun probe(label: String, probeEnv: Map<String, String>): WhpGuestProcess.Result? {
+                log.event("loader probe begin mode=direct profile=" + label)
+                return try {
+                    val result = WhpGuestProcess.execute(guest, "wine", listOf("--version"), probeEnv, 15)
+                    result.output.lineSequence().forEach { log.output("loader", it) }
+                    log.versionProbe(label, result.output)
+                    log.event("loader probe profile=" + label + " exit=" + result.exitCode +
+                        " timeout=" + result.timeout + " wineVersion=" + result.output.contains("wine-", true))
+                    result
+                } catch (e: java.io.IOException) {
+                    log.failure("loader-exec-" + label, e)
+                    log.versionProbe(label, e.message.orEmpty())
+                    null
+                }
+            }
+            val version = probe("upstream", env)
+            if (version == null || version.timeout || version.exitCode != 0 || !version.output.contains("wine-", true)) {
+                // Diagnostic only: distinguish preload failures from native ELF/linker failures.
+                // Never launch an authenticated game session with hooks silently disabled.
+                val minimal = env.filterKeys { it in setOf("HOME", "USER", "WINEPREFIX", "TMPDIR", "PATH", "LD_LIBRARY_PATH", "PREFIX", "WINEDEBUG") }
+                probe("without-preload", minimal)
+                probe("runtime-library-path", minimal + ("LD_LIBRARY_PATH" to listOf(
+                    File(guest.root, "usr/lib").absolutePath,
+                    File(guest.wine, "lib/wine/aarch64-unix").absolutePath,
+                    File(guest.wine, "lib").absolutePath,
+                    "/system/lib64"
+                ).joinToString(":")))
+                error("WHP Wine loader probe failed; see whp-startup.log")
+            }
             val main = spawn("wine", args)
             running = true
             children.add(main)

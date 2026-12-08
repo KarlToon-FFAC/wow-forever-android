@@ -45,6 +45,7 @@ jobs:
           "$aapt" dump badging "$RUNNER_TEMP/whp-device-probe/probe-test.apk" > "$RUNNER_TEMP/probe-test-badging.txt"
           "$aapt" dump xmltree "$RUNNER_TEMP/whp-device-probe/probe-test.apk" AndroidManifest.xml > "$RUNNER_TEMP/probe-test-manifest.txt"
           grep -F "package: name='app.wowforever.portrait.whpprobe'" "$RUNNER_TEMP/probe-app-badging.txt"
+          grep -F "targetSdkVersion:'28'" "$RUNNER_TEMP/probe-app-badging.txt"
           grep -F "package: name='app.wowforever.portrait.whpprobe.test'" "$RUNNER_TEMP/probe-test-badging.txt"
           grep -E 'android:targetPackage.*="app\.wowforever\.portrait\.whpprobe"' "$RUNNER_TEMP/probe-test-manifest.txt"
           (cd "$RUNNER_TEMP/whp-device-probe" && sha256sum *.apk > SHA256SUMS)
