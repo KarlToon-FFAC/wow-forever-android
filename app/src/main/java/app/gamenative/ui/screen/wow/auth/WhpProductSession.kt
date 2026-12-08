@@ -99,13 +99,13 @@ internal object WhpProductSession {
             File(c, "$it/Battle.net/Battle.net.exe").isFile
         }
         val cmd = if (existing != null) {
-            "\"C:\\$existing\\Battle.net\\Battle.net.exe\" $flags
+            "\"C:\\$existing\\Battle.net\\Battle.net.exe\" $flags"
         } else {
             val installer = OfficialBattleNetLogin.downloadInstaller(context)
             val dest = File(c, "whp-bnet-setup.exe")
             check(!Files.isSymbolicLink(dest.toPath()))
             Files.copy(installer.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            "\"C:\\whp-bnet-setup.exe\" $flags
+            "\"C:\\whp-bnet-setup.exe\" $flags"
         }
         val bat = File(c, "whp-bnet.bat")
         check(!Files.isSymbolicLink(bat.toPath()))
