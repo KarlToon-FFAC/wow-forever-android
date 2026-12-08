@@ -92,6 +92,7 @@ import app.gamenative.ui.screen.wow.auth.OfficialBattleNetLogin
 import app.gamenative.ui.screen.wow.auth.OfficialGpuEngine
 import app.gamenative.ui.screen.wow.auth.WhpProductSession
 import app.gamenative.ui.screen.wow.auth.WhpSessionLauncher
+import app.gamenative.ui.screen.wow.auth.WhpSessionLog
 import app.gamenative.ui.util.applyScreenEffectsConfig
 import app.gamenative.ui.util.loadScreenEffectsConfig
 import androidx.core.content.ContextCompat
@@ -2209,6 +2210,7 @@ fun XServerScreen(
                         }
 
                         override fun onMapWindow(window: Window) {
+                            if (WhpProductSession.isId(container.id)) WhpSessionLog.current()?.event("X window mapped application=${window.isApplicationWindow()} pid=${window.processId}")
                             Timber.i(
                                 "onMapWindow:" +
                                         "\n\twindowName: ${window.name}" +
@@ -2284,14 +2286,27 @@ fun XServerScreen(
                             Timber.d("WinHandler configured: preferredInputApi=%s, dinputMapperType=0x%02x", PreferredInputApi.values()[container.inputType], container.dinputMapperType)
                             // Timber.d("1 Container drives: ${container.drives}")
                             if (WhpProductSession.isId(container.id)) {
+                                val log = WhpSessionLog.current()
+                                log?.event("XServer setup entered")
                                 val server = getxServer()
+                                server.winHandler.start()
+                                log?.event("WinHandler host start returned")
                                 PluviaApp.xEnvironment = WhpProductSession.start(context, container, server) { status ->
-                                    if (status != 0) onGameLaunchError?.invoke("WHP terminated with status: $status")
-                                    PluviaApp.events.emit(AndroidEvent.GuestProgramTerminated)
+                                    view.post {
+                                        if (!isExiting.get()) {
+                                            if (status != 0) {
+                                                android.widget.Toast.makeText(context, "WHP 启动失败 ($status)，请查看 whp-startup.log", android.widget.Toast.LENGTH_LONG).show()
+                                                onGameLaunchError?.invoke("WHP terminated with status: $status")
+                                            }
+                                            PluviaApp.events.emit(AndroidEvent.GuestProgramTerminated)
+                                        }
+                                    }
                                 }
                                 if (isExiting.get()) { PluviaApp.shutdownEnvironment(); return@submit }
-                                CoroutineScope(Dispatchers.IO).launch { server.winHandler.start() }
-                                PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+                                log?.event("WHP environment published; waiting for first application window")
+                                view.postDelayed({
+                                    if (!isExiting.get() && PluviaApp.xEnvironment != null) log?.event("WHP session alive at 120s; check earlier window markers")
+                                }, 120000L)
                                 return@submit
                             }
                             containerManager.activateContainer(container)
@@ -2412,6 +2427,14 @@ fun XServerScreen(
                                 }
                             }
                         } catch (e: Exception) {
+                            if (WhpProductSession.isId(container.id)) {
+                                WhpSessionLog.current()?.failure("XServer setup", e)
+                                runCatching { getxServer().winHandler.stop() }
+                                view.post {
+                                    android.widget.Toast.makeText(context, "WHP 启动失败，请查看 Download/WoWForever/logs/whp", android.widget.Toast.LENGTH_LONG).show()
+                                    PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
+                                }
+                            }
                             Timber.e(e, "Error during wine setup operations")
                             try {
                                 PluviaApp.xEnvironment?.stopEnvironmentComponents()

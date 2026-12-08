@@ -8,6 +8,18 @@ import java.nio.file.StandardCopyOption
 
 /** Product imports only APK-signed build assets, never executable bytes from Downloads. */
 internal object WhpEmbeddedBundle {
+    private fun sameRecipe(old: JSONObject, new: JSONObject): Boolean = runCatching {
+        fun prefix(m: JSONObject): String {
+            val rows = m.getJSONArray("files")
+            return (0 until rows.length()).map { rows.getJSONObject(it) }
+                .single { it.getString("path") == "prefix.tzst" }.getString("sha256")
+        }
+        old.getInt("schema") == 1 && new.getInt("schema") == 1 &&
+            old.getString("runtime") == "p10-ge34" && old.getString("runtime") == new.getString("runtime") &&
+            old.getString("winePath") == new.getString("winePath") && old.getInt("entries") == new.getInt("entries") &&
+            old.getJSONObject("source").toString() == new.getJSONObject("source").toString() && prefix(old) == prefix(new)
+    }.getOrDefault(false)
+
     @Synchronized
     fun stage(context: Context, port: File): File {
         val raw = try {
@@ -29,7 +41,12 @@ internal object WhpEmbeddedBundle {
         val dir = File(port, "embedded-bundle")
         check(!Files.isSymbolicLink(dir.toPath()))
         if (dir.exists()) {
-            check(dir.isDirectory && File(dir, "manifest.json").readText() == raw) {
+            check(dir.isDirectory)
+            val cachedRaw = File(dir, "manifest.json").readText()
+            val cached = JSONObject(cachedRaw)
+            // This hotfix does not change the guest recipe. The old tar may differ in packing timestamp.
+            // Only reuse the previously verified private bundle; install re-verifies its hashes.
+            check(cachedRaw == raw || sameRecipe(cached, manifest)) {
                 "现有运行时版本不同；保留其数据，不自动覆盖"
             }
             return dir

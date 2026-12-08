@@ -10,6 +10,7 @@ internal class WhpSessionLauncher(
     private val guest: WhpGuestRoot.Guest,
     private val env: Map<String, String>,
     private val args: List<String>,
+    private val log: WhpSessionLog,
     private val onExit: (Int) -> Unit,
 ) : GuestProgramLauncherComponent() {
     private val lock = Any()
@@ -21,14 +22,20 @@ internal class WhpSessionLauncher(
         val executable = File(guest.wine, "bin/$binary")
         check(executable.isFile && executable.canonicalPath.startsWith(guest.wine.canonicalPath + File.separator))
         val pb = ProcessBuilder(listOf("/system/bin/linker64", executable.absolutePath) + argv)
-            .directory(guest.home).redirectErrorStream(true).redirectOutput(File("/dev/null"))
+            .directory(guest.home).redirectErrorStream(true)
         pb.environment().apply { clear(); putAll(env) }
-        return pb.start()
+        log.event("native spawn $binary argc=${argv.size}")
+        return pb.start().also { log.drain(binary, it.inputStream); log.event("native spawned $binary") }
     }
 
     override fun start() {
         synchronized(lock) {
             check(!running)
+            log.event("loader probe begin")
+            val version = WhpGuestProcess.execute(guest, "wine", listOf("--version"), env, 15)
+            version.output.lineSequence().forEach { log.output("loader", it) }
+            log.event("loader probe exit=${version.exitCode} timeout=${version.timeout} wineVersion=${version.output.contains("wine-", true)}")
+            check(!version.timeout && version.exitCode == 0) { "WHP Wine loader probe failed; see whp-startup.log" }
             val main = spawn("wine", args)
             running = true
             children.add(main)
@@ -36,6 +43,7 @@ internal class WhpSessionLauncher(
                 var status = -1
                 try {
                     status = main.waitFor()
+                    log.event("wine main exited status=$status")
                     val waiter = synchronized(lock) {
                         children.remove(main)
                         if (running && status == 0) spawn("wineserver", listOf("-w")).also { children.add(it) }
@@ -45,9 +53,12 @@ internal class WhpSessionLauncher(
                         status = waiter.waitFor()
                         synchronized(lock) { children.remove(waiter) }
                     }
+                } catch (e: Exception) {
+                    log.failure("native monitor", e)
+                    status = -1
                 } finally {
                     val notify = synchronized(lock) { running }
-                    android.util.Log.i("WHP", "Private native session exit=$status")
+                    log.event("private native session exit=$status")
                     if (notify) onExit(status)
                 }
             }
@@ -58,6 +69,7 @@ internal class WhpSessionLauncher(
         synchronized(lock) {
             if (!running) return
             running = false
+            log.event("private session stop")
             try {
                 val killer = spawn("wineserver", listOf("-k"))
                 if (!killer.waitFor(5, TimeUnit.SECONDS)) killer.destroyForcibly()

@@ -55,6 +55,7 @@ import app.gamenative.ui.screen.wow.auth.OfficialBattleNetLogin
 import app.gamenative.ui.screen.wow.auth.OfficialGpuEngine
 import app.gamenative.ui.screen.wow.auth.WowLoginProfiles
 import app.gamenative.ui.screen.wow.auth.WhpProductSession
+import app.gamenative.ui.screen.wow.auth.WhpSessionLog
 import app.gamenative.ui.screen.wow.WowClientDownloader.BUILD_INFO
 import app.gamenative.ui.screen.wow.WowClientDownloader.EXE_NAME
 import app.gamenative.ui.screen.wow.WowClientDownloader.FLAVOR_DIR
@@ -252,6 +253,7 @@ fun WoWForeverScreen(
                     "暂时无法读取游戏窗口尺寸，请稍后再试。"
                 }
                 if (whpCandidate) {
+                    WhpSessionLog.begin(context).event("launcher clicked official=$officialLogin portrait=$portrait size=$screenSize")
                     val containerId = withContext(Dispatchers.IO) {
                         val root = File(gamePath)
                         if (officialLogin) check(BuildPin.load(context) == null) { "请先解除版本锁定" }
@@ -259,9 +261,11 @@ fun WoWForeverScreen(
                         config.put("portraitMode", portrait)
                         val id = WhpProductSession.prepare(context, root, officialLogin, config)
                         prepareGameForWhp(context, root, screenSize, portrait)
+                        WhpSessionLog.current()?.event("game configuration prepared")
                         id
                     }
                     statusText = "正在启动 WHP 实验引擎…"
+                    WhpSessionLog.current()?.event("navigate to XServer")
                     onLaunch(containerId)
                     return@launch
                 }
@@ -286,6 +290,7 @@ fun WoWForeverScreen(
                 statusText = READY_STATUS
                 denyStorageAccess()
             } catch (e: Exception) {
+                if (whpCandidate) WhpSessionLog.current()?.failure("launcher", e)
                 Timber.e(e, "Error launching WoW Forever")
                 errorMessage = e.message ?: "启动失败"
                 statusText = "启动失败"

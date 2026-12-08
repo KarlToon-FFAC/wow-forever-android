@@ -47,8 +47,12 @@ internal object WhpProductSession {
         if (official) OfficialBattleNetLogin.validate(context, root)
         val mode = if (official) WhpGuestRoot.Mode.OFFICIAL else WhpGuestRoot.Mode.BROWSER
         val port = File(context.filesDir, "whp-runtime-port").apply { mkdirs() }
+        val log = WhpSessionLog.current()
+        log?.event("embedded bundle verify begin")
         val bundle = WhpEmbeddedBundle.stage(context, port)
+        log?.event("embedded bundle verified; guest install begin")
         val guest = WhpGuestRoot.install(port, bundle, mode)
+        log?.event("guest installed mode=${mode.id}")
         check(File(guest.root, "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json").isFile) {
             "WHP 运行时缺少 Vulkan wrapper，请使用新版运行时包"
         }
@@ -66,7 +70,11 @@ internal object WhpProductSession {
             })
             saveData()
         }
-        if (official) prepareOfficial(context, guest)
+        if (official) {
+            log?.event("official installer/client prepare begin")
+            prepareOfficial(context, guest)
+            log?.event("official installer/client prepared")
+        }
         prepared = Prepared(guest, container, mode)
         return mode.id
     }
@@ -94,10 +102,14 @@ internal object WhpProductSession {
         check(available(context))
         val session = checkNotNull(prepared?.takeIf { it.container === container })
         val guest = session.guest
-        val host = File(context.filesDir, "whp-host").apply { mkdirs() }
+        val log = checkNotNull(WhpSessionLog.current())
+        log.event("XServer session begin")
+        val host = File(context.filesDir, "w").apply { mkdirs() }
         check(host.isDirectory && !Files.isSymbolicLink(host.toPath()))
         val socketEnv = WhpHostSockets.connect(File(context.filesDir, "whp-runtime-port"), guest.root, host)
+        log.event("socket aliases ready tmpBytes=${socketEnv.getValue("TMPDIR").toByteArray().size}")
         val env = WhpGuestProcess.environment(guest, socketEnv).toMutableMap().apply {
+            put("WINEDEBUG", "-all,err+all")
             put("VK_ICD_FILENAMES", File(guest.root, "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json").absolutePath)
             put("GALLIUM_DRIVER", "zink")
             put("WRAPPER_VK_VERSION", "1.3")
@@ -130,6 +142,7 @@ internal object WhpProductSession {
             put("WINEDLLOVERRIDES", "dxgi,d3d11=n,b")
             put("ANDROID_ASERVER_USE_SHM", "true")
         }
+        log.event("guest environment ready turnip=${env.containsKey("ADRENOTOOLS_DRIVER_PATH")} esync=${env["WINEESYNC"]}")
         val args = if (session.mode == WhpGuestRoot.Mode.OFFICIAL)
             listOf("cmd.exe", "/d", "/c", "C:\\whp-bnet.bat")
         else {
@@ -144,7 +157,7 @@ internal object WhpProductSession {
             cache_path = File(guest.home, ".cache").absolutePath
             config_path = File(guest.home, ".config").absolutePath
         }
-        val environment = WhpSessionEnvironment(context, image)
+        val environment = WhpSessionEnvironment(context, image, log)
         try {
             environment.addComponent(SysVSharedMemoryComponent(xServer,
                 UnixSocketConfig.createSocket(host.path, UnixSocketConfig.SYSVSHM_SERVER_PATH)))
@@ -154,10 +167,12 @@ internal object WhpProductSession {
             environment.addComponent(ALSAServerComponent(
                 UnixSocketConfig.createSocket(host.path, UnixSocketConfig.ALSA_SERVER_PATH),
                 ALSAClient.Options.fromKeyValueSet(null)))
-            environment.addComponent(WhpSessionLauncher(guest, env, args, onExit))
+            environment.addComponent(WhpSessionLauncher(guest, env, args, log, onExit))
             environment.startEnvironmentComponents()
+            log.event("host and guest launch returned")
             return environment
         } catch (e: Exception) {
+            log.failure("environment", e)
             environment.stopEnvironmentComponents()
             BattleNetBrowserLogin.cancel()
             throw e

@@ -6,7 +6,7 @@ import com.winlator.xenvironment.ImageFs
 import com.winlator.xenvironment.XEnvironment
 
 /** Private environment: start in dependency order, stop in reverse even on partial failure. */
-internal class WhpSessionEnvironment(context: Context, image: ImageFs) : XEnvironment(context, image) {
+internal class WhpSessionEnvironment(context: Context, image: ImageFs, private val log: WhpSessionLog) : XEnvironment(context, image) {
     private val started = mutableListOf<EnvironmentComponent>()
 
     @Synchronized
@@ -15,7 +15,9 @@ internal class WhpSessionEnvironment(context: Context, image: ImageFs) : XEnviro
         try {
             for (component in this) {
                 started.add(component)
+                log.event("component start ${component.javaClass.simpleName}")
                 component.start()
+                log.event("component ready ${component.javaClass.simpleName}")
             }
         } catch (e: Exception) {
             stopEnvironmentComponents()
@@ -27,6 +29,7 @@ internal class WhpSessionEnvironment(context: Context, image: ImageFs) : XEnviro
     override fun stopEnvironmentComponents() {
         for (component in started.asReversed()) {
             try { component.stop() } catch (e: Exception) {
+                log.failure("stop-${component.javaClass.simpleName}", e)
                 android.util.Log.e("WHP", "Component stop failed", e)
             }
         }
