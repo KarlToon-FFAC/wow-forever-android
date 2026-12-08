@@ -100,6 +100,7 @@ jobs:
                   assert z.getinfo("assets/whp-guest/" + name).file_size > 0
               assert z.getinfo("assets/wow-session-bridge.exe").file_size > 0
           PY
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/whp-product/WoWForever-WHP-experimental.apk"
           (cd "$RUNNER_TEMP/whp-product" && sha256sum *.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
@@ -107,3 +108,47 @@ jobs:
           path: ${{ runner.temp }}/whp-product/
           if-no-files-found: error
           retention-days: 7
+
+  publish-prerelease:
+    name: Publish verified WHP APK (pre-release)
+    needs: reference
+    if: github.ref == 'refs/heads/feat/whp-runtime-port'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: whp-integrated-experimental-apk
+          path: whp-product
+      - name: Verify and publish raw APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd whp-product
+          sha256sum --check SHA256SUMS
+          tag="whp-test-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:8}-r${GITHUB_RUN_ATTEMPT}"
+          cat > release-notes.md <<EOF
+          Experimental isolated WHP portrait build for Adreno devices.
+
+          - Direct APK download; no ZIP extraction required.
+          - Package: app.wowforever.portrait.whpprobe (separate from normal portrait app).
+          - Debug signed with the existing experimental signing key; targetSdk 28.
+          - CI regression tests and packaging passed. Actual Android/Wine/game compatibility is not certified.
+          - Uses existing game files; no WoW game data is bundled.
+          - Source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}
+          - Pinned upstream source: https://github.com/ashmerra/wehavephones/tree/ebf46cf05434b5a25fb47afe4099fa96dcf31145
+          - Upstream runtime: https://github.com/ashmerra/wehavephones/releases/tag/v0.0.15
+          - Build: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          - See attached license, manifest, reference lock, build documentation and SHA256SUMS.
+          EOF
+          gh release create "$tag" \
+            WoWForever-WHP-experimental.apk SHA256SUMS runtime-manifest.json \
+            WHP_RUNTIME_PORT_PRODUCT.md WEHAVEPHONES-LICENSE.txt reference-lock.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "WoW Forever WHP experimental $tag" \
+            --notes-file release-notes.md \
+            --prerelease --latest=false
+          printf '### WHP pre-release\n\n[Download APK](https://github.com/%s/releases/download/%s/WoWForever-WHP-experimental.apk)\n' "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
