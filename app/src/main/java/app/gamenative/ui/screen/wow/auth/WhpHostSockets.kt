@@ -53,21 +53,26 @@ internal object WhpHostSockets {
         trace("socket guest tmp")
         // The upstream archive may ship usr/tmp as a relative in-tree symlink.
         // Resolve only inside this verified private guest; never traverse outside it.
-        val guestTmp = File(guest, "usr/tmp")
-        val resolvedTmp = guestTmp.canonicalFile
-        check(resolvedTmp.path.startsWith(guest.path + File.separator)) { "WHP guest tmp escapes root" }
-        val tmp = privateDir(guest, resolvedTmp.relativeTo(guest).invariantSeparatorsPath)
+        fun guestTmp(name: String): File {
+            val resolved = File(guest, name).canonicalFile
+            check(resolved.path.startsWith(guest.path + File.separator)) { "WHP guest tmp escapes root" }
+            return privateDir(guest, resolved.relativeTo(guest).invariantSeparatorsPath)
+        }
+        // Upstream exposes both usr/tmp and the legacy tmp namespace to native clients.
+        val tmpDirs = listOf(guestTmp("usr/tmp"), guestTmp("tmp")).distinct()
         trace("socket host tmp")
         val shortTmp = privateDir(host, "tmp")
         // wineserver appends .wine-UID/server-DEV-INODE/socket.
         check(shortTmp.absolutePath.toByteArray().size <= 62) { "WHP temporary socket path too long" }
         trace("socket alias plan")
-        val aliases = endpoints.map { endpoint ->
-            check(endpoint.startsWith("/tmp/"))
-            val relative = endpoint.removePrefix("/").substringBeforeLast('/')
-            val target = File(host, relative)
-            check(target.canonicalPath.startsWith(host.path + File.separator))
-            File(tmp, target.name) to target
+        val aliases = tmpDirs.flatMap { tmp ->
+            endpoints.map { endpoint ->
+                check(endpoint.startsWith("/tmp/"))
+                val relative = endpoint.removePrefix("/").substringBeforeLast('/')
+                val target = File(host, relative)
+                check(target.canonicalPath.startsWith(host.path + File.separator))
+                File(tmp, target.name) to target
+            }
         }.distinctBy { it.first }
         // Validate ALL endpoints before making any changes. Pre-created empty
         // socket directories are normal in ImageFS; never discard real contents.

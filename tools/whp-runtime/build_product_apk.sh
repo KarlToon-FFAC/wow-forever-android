@@ -21,6 +21,9 @@ PY
 mkdir "$dest"
 trap 'rm -rf "$dest"' EXIT
 cp "$bundle"/{manifest.json,guest.tzst,prefix.tzst} "$dest/"
+# Build the one-shot ARM64 X11 client against Android's native loader.
+"${ANDROID_HOME:?ANDROID_HOME required}/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang" \
+    -O2 -Wall -Wextra -Werror tools/whp-runtime/x11_probe.c -ldl -o "$dest/x11-probe"
 ./gradlew --no-daemon -PwhpProbeIsolated=true :app:testModernDebugUnitTest \
     --tests 'app.gamenative.ui.screen.wow.auth.WhpRuntimeStoreTest' \
     --tests 'app.gamenative.ui.screen.wow.auth.WhpGuestRootTest' \

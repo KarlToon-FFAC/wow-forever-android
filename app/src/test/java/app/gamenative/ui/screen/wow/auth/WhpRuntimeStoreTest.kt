@@ -71,6 +71,8 @@ class WhpRuntimeStoreTest {
         assertEquals(File(host, "tmp/.X11-unix").absolutePath,
             java.nio.file.Files.readSymbolicLink(File(guest, "usr/tmp/.X11-unix").toPath()).toString())
         assertEquals(env, WhpHostSockets.connect(port, guest, host))
+        assertEquals(File(host, "tmp/.X11-unix").absolutePath,
+            java.nio.file.Files.readSymbolicLink(File(guest, "tmp/.X11-unix").toPath()).toString())
         assertEquals("keep", keep.readText())
         assertFalse(File(host, "usr/tmp").exists())
     }
@@ -104,6 +106,15 @@ class WhpRuntimeStoreTest {
         assertFalse(link.exists())
         assertEquals(env, WhpHostSockets.connect(port, guest, host))
         assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
+    }
+
+    @Test fun officialDesktopCommandUsesUpstreamExplorerAndPreservesBatchPath() {
+        val args = WhpSessionLauncher.officialDesktopArgs("2146x966")
+        assertEquals("C:\\windows\\explorer.exe", args[0])
+        assertEquals("/desktop=shell,2146x966", args[1])
+        assertEquals("winhandler.exe", args[2])
+        assertEquals("C:\\whp-bnet.bat", args.last())
+        assertThrows(IllegalArgumentException::class.java) { WhpSessionLauncher.officialDesktopArgs("bad") }
     }
 
     @Test fun whpSocketsRejectUnexpectedExternalAlias() {

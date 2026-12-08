@@ -102,6 +102,8 @@ internal class WhpSessionLog private constructor(private val privateDir: File, p
                 "permission denied", "no such file or directory", "address already in use",
                 "file name too long", "connection refused", "could not connect", "cannot open display",
                 "nodrv_createwindow", "failed to load", "failed to initialize", "unhandled exception",
+                "cannot load", "could not load", "failed to open", "could not open", "failed to connect",
+                "dlopen failed", "cannot start", "could not start", "x11drv", "init_peb", "import_dll",
                 "wineserver", "fdsan", "vulkan", "dxvk", "fex", "segmentation fault"
             ).filter { lower.contains(it) }
             val channel = Regex("""\b(?:err|warn):[a-zA-Z0-9_]+:[a-zA-Z0-9_]+""").find(line)?.value

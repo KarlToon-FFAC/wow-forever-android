@@ -1,5 +1,6 @@
 package app.gamenative.ui.screen.wow.auth
 
+import android.content.Context
 import com.winlator.xenvironment.components.GuestProgramLauncherComponent
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -7,12 +8,14 @@ import kotlin.concurrent.thread
 
 /** Native session owner. No global PID enumeration, shared Proton or shell evaluation. */
 internal class WhpSessionLauncher(
+    private val context: Context,
     private val guest: WhpGuestRoot.Guest,
-    private val env: Map<String, String>,
+    initialEnv: Map<String, String>,
     private val args: List<String>,
     private val log: WhpSessionLog,
     private val onExit: (Int) -> Unit,
 ) : GuestProgramLauncherComponent() {
+    private var env = initialEnv
     private val lock = Any()
     private var running = false
     private val children = mutableSetOf<Process>()
@@ -57,6 +60,7 @@ internal class WhpSessionLauncher(
                 ).joinToString(":")))
                 error("WHP Wine loader probe failed; see whp-startup.log")
             }
+            env = WhpX11Probe.selectEnvironment(context, guest, env, log)
             val main = spawn("wine", args)
             running = true
             children.add(main)
@@ -130,6 +134,13 @@ internal class WhpSessionLauncher(
     }
 
     companion object {
+        internal fun officialDesktopArgs(screenSize: String): List<String> {
+            require(screenSize.matches(Regex("[0-9]{2,5}x[0-9]{2,5}")))
+            return listOf("C:\\windows\\explorer.exe", "/desktop=shell," + screenSize,
+                "winhandler.exe", "/dir", "C:\\", "C:\\windows\\system32\\cmd.exe",
+                "/d", "/c", "C:\\whp-bnet.bat")
+        }
+
         // Existing IME relay uses only a fixed executable in this prefix. No arbitrary shell.
         internal fun imeArgs(command: String): List<String>? {
             val args = command.trim().split(Regex("\\s+"))

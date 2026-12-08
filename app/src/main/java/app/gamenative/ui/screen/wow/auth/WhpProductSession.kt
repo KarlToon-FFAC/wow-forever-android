@@ -127,7 +127,7 @@ internal object WhpProductSession {
         val socketEnv = WhpHostSockets.connect(File(context.filesDir, "whp-runtime-port"), guest.root, host, log::event)
         log.event("socket aliases ready tmpBytes=${socketEnv.getValue("TMPDIR").toByteArray().size}")
         val env = WhpGuestProcess.environment(guest, socketEnv).toMutableMap().apply {
-            put("WINEDEBUG", "-all,err+all")
+            put("WINEDEBUG", "-all,err+all,warn+x11drv,warn+module")
             put("VK_ICD_FILENAMES", File(guest.root, "usr/share/vulkan/icd.d/wrapper_icd.aarch64.json").absolutePath)
             put("GALLIUM_DRIVER", "zink")
             put("WRAPPER_VK_VERSION", "1.3")
@@ -161,9 +161,18 @@ internal object WhpProductSession {
             put("ANDROID_ASERVER_USE_SHM", "true")
         }
         log.event("guest environment ready turnip=${env.containsKey("ADRENOTOOLS_DRIVER_PATH")} esync=${env["WINEESYNC"]}")
-        val args = if (session.mode == WhpGuestRoot.Mode.OFFICIAL)
-            listOf("cmd.exe", "/d", "/c", "C:\\whp-bnet.bat")
-        else {
+        val args = if (session.mode == WhpGuestRoot.Mode.OFFICIAL) {
+            val explorer = File(guest.prefix, "drive_c/windows/explorer.exe")
+            val winhandler = listOf("drive_c/windows/winhandler.exe", "drive_c/windows/system32/winhandler.exe")
+                .any { File(guest.prefix, it).isFile }
+            log.event("desktop helper explorer=" + explorer.isFile + " winhandler=" + winhandler)
+            if (explorer.isFile && winhandler) {
+                WhpSessionLauncher.officialDesktopArgs(xServer.screenInfo.toString())
+            } else {
+                log.event("desktop helper unavailable; direct official command")
+                listOf("cmd.exe", "/d", "/c", "C:\\whp-bnet.bat")
+            }
+        } else {
             check(BattleNetBrowserLogin.enabled(context)) { "请启用浏览器登录" }
             BattleNetBrowserLogin.start(context, container).trim().split(Regex("\\s+"))
         }
@@ -185,7 +194,7 @@ internal object WhpProductSession {
             environment.addComponent(ALSAServerComponent(
                 UnixSocketConfig.createSocket(host.path, UnixSocketConfig.ALSA_SERVER_PATH),
                 ALSAClient.Options.fromKeyValueSet(null)))
-            environment.addComponent(WhpSessionLauncher(guest, env, args, log, onExit))
+            environment.addComponent(WhpSessionLauncher(context, guest, env, args, log, onExit))
             environment.startEnvironmentComponents()
             log.event("host and guest launch returned")
             return environment
