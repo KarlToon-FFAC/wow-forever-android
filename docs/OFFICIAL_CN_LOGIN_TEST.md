@@ -36,3 +36,12 @@ VC1092 手机探针 cmd.exe PE=332，退出 3221225781（0xc0000135），Wine �
 - 浏览器登录仍选择原 `proton-11.0-90624-arm64ec`，不删除旧 runtime。官方模式只切换容器的 Wine runtime 版本，继续使用同一容器与 .wine prefix；官方模式 32 位补充包来自 11.0-3 自身，已有 prefix 文件不覆盖。旧 prefix DLL 与新 runtime 的混合兼容性是本轮明确测试项。
 - 安装新版 APK 时覆盖安装，不卸载旧 APK、不清理容器、不清理游戏目录。先测官方模式：战网窗口是否正常绘制、输入是否可用、登录是否完成；不要点击魔兽安装/更新/修复/卸载。再切回浏览器模式，确认旧登录仍可启动。
 - 若仍为空白/重复齿轮，退出并导出 `official-bnet.log`、`official-bnet-helper.log`、`last-run.log`；同时记录手机型号、Android 版本、GPU/驱动名称、官方模式首次/二次启动结果。此 APK 只验证上游补丁是否适配本机，不预先宣称 2800、243 或 CEF 故障已解决。
+
+
+## 2026-12-08：71309 国服同版本客户端清单校验（候选修复）
+- 保留当前官方战网登录、WHP/Proton/FEX/GPU 运行时和现有游戏目录；不改 BGS Challenge、账号凭据、平台身份或认证协议。
+- CN 版本表和 CDN 表必须都命中 CN 行；缺失时不再回退 US/第一行，避免把国际服 Build/CDN 元数据与国服客户端混用。
+- 版本检查同时比较 Build Key 与 CDN Key。新增「校验修复客户端」入口：重新读取官方 CN patch metadata，要求官方版本与本机版本一致，再按官方 install manifest 校验 ARM64 客户端文件，只下载 MD5 不匹配的文件；要求 manifest 必须包含 Wow-ARM64.exe。
+- 修复不会卸载游戏，不重置 WTF、Interface 或 Data 游戏资源。Data/config 与索引按官方 manifest 更新；客户端文件仅修复不匹配项。
+- 测试：保持 CN、1.60.1.71309；覆盖安装 APK 后点击「校验修复客户端」，等待日志显示 matched/need repair 数量，再按原来的官方战网登录方式进入角色。若官方版本已变化，先正常更新，不要回退 71139。
+- 若 manifest 校验后仍返回 243，说明本修复没有解决 Realm authentication；请提供 Download/WoWForever/logs/repair-client.log 与最新 official-bnet-Connection.log（分享前遮盖账号、Token 和私人 IP）。不要更改认证、反作弊或设备身份参数。

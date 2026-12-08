@@ -145,9 +145,7 @@ jobs:
           export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Drobolectric.dependency.repo.url=$mirror_url"
           "${build[@]}" --init-script tools/maven-central-mirror.init.gradle
 
-      - name: Verify APK and publish portrait release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify APK
         run: |
           set -euo pipefail
           apk=WoW-Forever-Portrait-arm64.apk
@@ -157,17 +155,34 @@ jobs:
           "$tools/aapt" dump badging "$apk" > badging.txt
           grep -F "package: name='app.wowforever.portrait' versionCode='$PORTRAIT_CODE'" badging.txt
           sha256sum "$apk" > SHA256SUMS.txt
+
+      - name: Upload CN 71309 test APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: portrait-cn-71309-test-vc${{ env.PORTRAIT_CODE }}
+          path: |
+            WoW-Forever-Portrait-arm64.apk
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish portrait release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=WoW-Forever-Portrait-arm64.apk
           tag="portrait-vc$PORTRAIT_CODE"
           if [ "$GITHUB_REF" = refs/heads/feat/official-battlenet-login ]; then
             tag="portrait-official-bnet-test-vc$PORTRAIT_CODE"
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release download "$tag" -p "$apk" --dir "$RUNNER_TEMP/check-release"
-            "$tools/apksigner" verify "$RUNNER_TEMP/check-release/$apk"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/check-release/$apk"
             exit 0
           fi
           release_flags=(--prerelease)
-          notes="竖屏分支提交 $GITHUB_SHA"
+          notes="71309 CN 客户端清单校验与同版本修复候选；保留当前官方战网登录和运行时。提交 $GITHUB_SHA"
           if [ "$GITHUB_REF" = refs/heads/feat/portrait-handheld ] && git log -1 --format=%s | grep -Fq '[stable]'; then
             release_flags=(--latest)
             notes="$(git log -1 --format=%b)"
