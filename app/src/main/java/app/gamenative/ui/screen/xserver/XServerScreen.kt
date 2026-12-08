@@ -1993,6 +1993,9 @@ fun XServerScreen(
             // Only the registration/installer desktop uses GL to isolate CEF window composition.
             // Once registered, the normal game session retains the configured renderer.
             val useGLRenderer = officialSetup || container.graphicsDriver == "virgl" || container.displayRenderer.equals("gl", true)
+            if (WhpProductSession.isId(container.id)) {
+                WhpSessionLog.current()?.event("host window renderer=" + if (useGLRenderer) "OpenGL" else "Vulkan")
+            }
             val xServerViewInstance: XServerRendererView = if (useGLRenderer) {
                 XServerViewGL(context, xServerToUse)
             } else {

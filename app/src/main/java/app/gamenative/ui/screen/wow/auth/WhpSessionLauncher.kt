@@ -18,6 +18,21 @@ internal class WhpSessionLauncher(
     private var env = initialEnv
     private val lock = Any()
     private var running = false
+    private var censusLines = 0
+    private val censusPattern = Regex("[A-Za-z /-]{1,75} [0-9]{1,10} [0-9]{1,10}")
+    private val censusFile = File(guest.prefix, "drive_c/whp-bnet-census.log")
+
+    // Bounded numeric-only report produced by our GUI launcher; never export command lines.
+    private fun drainCensus() {
+        if (!censusFile.isFile || censusFile.length() > 65536L) return
+        val lines = runCatching { censusFile.readLines() }.getOrNull() ?: return
+        val complete = lines.take(500)
+        for (line in complete.drop(censusLines)) {
+            if (!censusPattern.matches(line)) break
+            log.event("bnet census " + line)
+            censusLines++
+        }
+    }
     private val children = mutableSetOf<Process>()
 
     private fun spawn(binary: String, argv: List<String>): Process {
@@ -64,6 +79,17 @@ internal class WhpSessionLauncher(
             val main = spawn("wine", args)
             running = true
             children.add(main)
+            if (args.any { it.endsWith("whp-bnet-launch.exe", true) }) {
+                thread(name = "WHP-bnet-census", isDaemon = true) {
+                    repeat(95) {
+                        Thread.sleep(1000)
+                        synchronized(lock) {
+                            if (!running) return@thread
+                            drainCensus()
+                        }
+                    }
+                }
+            }
             thread(name = "WHP-session-monitor", isDaemon = true) {
                 var status = -1
                 try {
@@ -93,6 +119,7 @@ internal class WhpSessionLauncher(
     override fun stop() {
         synchronized(lock) {
             if (!running) return
+            drainCensus()
             running = false
             log.event("private session stop")
             try {
@@ -137,8 +164,7 @@ internal class WhpSessionLauncher(
         internal fun officialDesktopArgs(screenSize: String): List<String> {
             require(screenSize.matches(Regex("[0-9]{2,5}x[0-9]{2,5}")))
             return listOf("C:\\windows\\explorer.exe", "/desktop=shell," + screenSize,
-                "winhandler.exe", "/dir", "C:\\", "C:\\windows\\system32\\cmd.exe",
-                "/d", "/c", "C:\\whp-bnet.bat")
+                "winhandler.exe", "/dir", "C:\\", "C:\\whp-bnet-launch.exe")
         }
 
         // Existing IME relay uses only a fixed executable in this prefix. No arbitrary shell.

@@ -120,6 +120,7 @@ fun WoWForeverScreen(
     var browserLogin by remember { mutableStateOf(BattleNetBrowserLogin.enabled(context)) }
     var officialLogin by remember { mutableStateOf(OfficialBattleNetLogin.enabled(context)) }
     var officialUiProfile by remember { mutableStateOf(OfficialBattleNetLogin.uiProfile(context)) }
+    var whpHostGl by remember { mutableStateOf(WhpProductSession.officialGl(context)) }
     var sharedBrowserEngine by remember { mutableStateOf(OfficialBattleNetLogin.sharedBrowserEngine(context)) }
     var perfMode by remember { mutableStateOf(PerfMode.load(context)) }
     var identity by remember { mutableStateOf(WowMachineIdentity.load(context)) }
@@ -803,6 +804,13 @@ fun WoWForeverScreen(
                                 officialUiProfile = officialUiProfile.next()
                                 OfficialBattleNetLogin.setUiProfile(context, officialUiProfile)
                                 SnackbarManager.show("下次启动使用：${officialUiProfile.label}；无需重装战网")
+                            }
+                            if (whpCandidate) {
+                                LinkButton("WHP 窗口呈现：${if (whpHostGl) "OpenGL（上游）" else "Vulkan（对照）"}",
+                                    Icons.Default.Refresh, enabled = !isLaunching && !isUpdating && !signingOut) {
+                                    whpHostGl = !whpHostGl
+                                    WhpProductSession.setOfficialGl(context, whpHostGl)
+                                }
                             }
                         }
                         if (whpCandidate) {

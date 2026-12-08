@@ -79,6 +79,7 @@ jobs:
           echo "6e3342e2e0dfa56e9178f3c34b198f278bd5e603db4a759455d1439cc2230630  $RUNNER_TEMP/llvm-mingw.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP"
           sh tools/wow-session-bridge/build.sh "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" app/src/main/assets/wow-session-bridge.exe
+          "$RUNNER_TEMP/$LLVM_MINGW/bin/aarch64-w64-mingw32-clang" -O2 -municode -mwindows tools/whp-runtime/bnet_launch.c -ladvapi32 -luser32 -o app/src/main/assets/whp-bnet-launch.exe
       - name: Assemble integrated developer APK
         run: |
           chmod +x gradlew
@@ -99,6 +100,7 @@ jobs:
               for name in ("manifest.json", "guest.tzst", "prefix.tzst", "x11-probe"):
                   assert z.getinfo("assets/whp-guest/" + name).file_size > 0
               assert z.getinfo("assets/wow-session-bridge.exe").file_size > 0
+              assert z.getinfo("assets/whp-bnet-launch.exe").file_size > 0
           PY
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RUNNER_TEMP/whp-product/WoWForever-WHP-experimental.apk"
           (cd "$RUNNER_TEMP/whp-product" && sha256sum *.apk > SHA256SUMS)

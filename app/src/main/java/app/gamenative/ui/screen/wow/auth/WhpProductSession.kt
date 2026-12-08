@@ -27,6 +27,13 @@ internal object WhpProductSession {
     @Volatile private var prepared: Prepared? = null
 
     fun available(context: Context) = context.packageName == APK_ID
+    fun officialGl(context: Context) = context.getSharedPreferences("whp_engine", Context.MODE_PRIVATE)
+        .getBoolean("official_host_gl", true)
+    fun setOfficialGl(context: Context, enabled: Boolean) {
+        check(available(context))
+        context.getSharedPreferences("whp_engine", Context.MODE_PRIVATE).edit()
+            .putBoolean("official_host_gl", enabled).apply()
+    }
     fun isId(id: String) = WhpGuestRoot.Mode.entries.any { it.id == id }
     fun isOfficial(id: String) = id == WhpGuestRoot.Mode.OFFICIAL.id
     fun has(context: Context, id: String) = available(context) && prepared?.container?.id == id
@@ -66,7 +73,7 @@ internal object WhpProductSession {
                 put("fexcoreVersion", "2508-0")
                 put("drives", "G:" + root.canonicalPath)
                 put("audioDriver", "alsa")
-                put("displayRenderer", "vulkan")
+                put("displayRenderer", if (official && officialGl(context)) "gl" else "vulkan")
             })
             saveData()
         }
@@ -98,21 +105,33 @@ internal object WhpProductSession {
         val existing = listOf("Program Files (x86)", "Program Files").firstOrNull {
             File(c, "$it/Battle.net/Battle.net.exe").isFile
         }
-        val cmd = if (existing != null) {
-            "\"C:\\$existing\\Battle.net\\Battle.net.exe\" $flags"
-        } else {
+        if (existing == null) {
             val installer = OfficialBattleNetLogin.downloadInstaller(context)
             val dest = File(c, "whp-bnet-setup.exe")
             check(!Files.isSymbolicLink(dest.toPath()))
             Files.copy(installer.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            "\"C:\\whp-bnet-setup.exe\" $flags"
         }
         WhpSessionLog.current()?.event("official launch route=" + if (existing != null) "installed-client" else "installer")
-        val bat = File(c, "whp-bnet.bat")
-        check(!Files.isSymbolicLink(bat.toPath()))
-        val clientSideGraphics = if (profile.clientSideGraphics) "Y" else "N"
-        val workingDir = if (existing != null) "C:\\$existing\\Battle.net" else "C:\\"
-        bat.writeText("@echo off\r\nreg.exe add \"HKCU\\Software\\Wine\\AppDefaults\\Battle.net.exe\\X11 Driver\" /v ClientSideGraphics /t REG_SZ /d $clientSideGraphics /f >NUL\r\nif errorlevel 1 exit /b 1\r\ncd /d \"$workingDir\"\r\nif errorlevel 1 exit /b 1\r\n$cmd\r\n")
+        // Signed APK helper; native CreateProcessW with actual installed-client cwd.
+        val helper = File(c, "whp-bnet-launch.exe")
+        val stage = Files.createTempFile(c.toPath(), ".whp-launch-", ".tmp").toFile()
+        try {
+            check(!Files.isSymbolicLink(helper.toPath()))
+            context.assets.open("whp-bnet-launch.exe").use { input ->
+                stage.outputStream().use { input.copyTo(it) }
+            }
+            check(stage.length() > 0)
+            Files.move(stage.toPath(), helper.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally { stage.delete() }
+        for ((name, value) in listOf("whp-bnet-flags.txt" to flags,
+                "whp-bnet-graphics.txt" to if (profile.clientSideGraphics) "Y" else "N")) {
+            val file = File(c, name)
+            check(!Files.isSymbolicLink(file.toPath()))
+            file.writeText(value + "\n")
+        }
+        val report = File(c, "whp-bnet-census.log")
+        check(!Files.isSymbolicLink(report.toPath()))
+        report.writeText("")
         WhpSessionLog.current()?.event("Battle.net profile=${profile.id} gpu=${profile.gpu} clientSideGraphics=${profile.clientSideGraphics}")
     }
 
@@ -175,8 +194,8 @@ internal object WhpProductSession {
             if (explorer.isFile && winhandler) {
                 WhpSessionLauncher.officialDesktopArgs(xServer.screenInfo.toString())
             } else {
-                log.event("desktop helper unavailable; direct official command")
-                listOf("cmd.exe", "/d", "/c", "C:\\whp-bnet.bat")
+                log.event("desktop helper unavailable; direct native official launcher")
+                listOf("C:\\whp-bnet-launch.exe")
             }
         } else {
             check(BattleNetBrowserLogin.enabled(context)) { "请启用浏览器登录" }

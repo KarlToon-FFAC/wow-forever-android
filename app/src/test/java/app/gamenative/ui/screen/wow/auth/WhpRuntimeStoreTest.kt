@@ -113,7 +113,8 @@ class WhpRuntimeStoreTest {
         assertEquals("C:\\windows\\explorer.exe", args[0])
         assertEquals("/desktop=shell,2146x966", args[1])
         assertEquals("winhandler.exe", args[2])
-        assertEquals("C:\\whp-bnet.bat", args.last())
+        assertEquals("C:\\whp-bnet-launch.exe", args.last())
+        assertFalse(args.any { it.endsWith("cmd.exe", true) })
         assertThrows(IllegalArgumentException::class.java) { WhpSessionLauncher.officialDesktopArgs("bad") }
     }
 
