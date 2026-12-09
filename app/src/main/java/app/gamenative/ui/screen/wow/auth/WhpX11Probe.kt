@@ -23,13 +23,15 @@ internal object WhpX11Probe {
         } finally { tmp.delete() }
     }
 
-    private fun shortUsr(context: Context, guest: WhpGuestRoot.Guest): File {
-        val target = File(guest.root, "usr").canonicalFile
-        check(target.isDirectory && target.path.startsWith(guest.root.canonicalPath + File.separator))
-        val link = File(context.filesDir, "u")
+    // Keep the old runtime's /u alias untouched. The versioned full-2 root
+    // has its own short namespace, so a normal app upgrade needs no data reset.
+    internal fun shortUsr(filesDir: File, guestRoot: File): File {
+        val target = File(guestRoot, "usr").canonicalFile
+        check(target.isDirectory && target.path.startsWith(guestRoot.canonicalPath + File.separator))
+        val link = File(filesDir, "u2")
         if (Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             check(Files.isSymbolicLink(link.toPath()) && Files.isSameFile(link.toPath(), target.toPath())) {
-                "WHP short prefix conflicts with existing path"
+                "WHP full-2 short prefix conflicts with existing path"
             }
         } else {
             Files.createSymbolicLink(link.toPath(), target.toPath())
@@ -72,11 +74,14 @@ internal object WhpX11Probe {
 
     fun selectEnvironment(context: Context, guest: WhpGuestRoot.Guest,
                           env: Map<String, String>, log: WhpSessionLog): Map<String, String> {
+        log.event("X11 probe asset stage begin")
         val probe = stage(context)
-        val usr = shortUsr(context, guest)
+        log.event("X11 probe asset stage passed; short alias begin")
+        val usr = shortUsr(context.filesDir, guest.root)
+        log.event("X11 probe full-2 alias ready")
         val endpoint = File(context.filesDir, "w/tmp/.X11-unix/X0")
         val shortTmp = File(usr, "tmp")
-        check(shortTmp.absolutePath.toByteArray().size <= 62)
+        check(shortTmp.absolutePath.toByteArray().size <= 62) { "WHP X11 short TMPDIR exceeds supported length" }
         // Match upstream PREFIX/TMPDIR relationship, but keep UNIX socket names below sockaddr_un limits.
         val aligned = env + mapOf("PREFIX" to usr.absolutePath, "TMPDIR" to shortTmp.absolutePath)
         val extended = aligned + ("LD_LIBRARY_PATH" to listOf(
@@ -87,6 +92,7 @@ internal object WhpX11Probe {
         ).joinToString(":"))
         val profiles = listOf("upstream-short" to aligned, "host-tmp" to env, "extended-libs" to extended)
         for ((label, candidate) in profiles) {
+            log.event("X11 probe profile begin " + label)
             if (run(probe, guest, candidate, endpoint, label, log)) {
                 log.event("x11 environment selected " + label)
                 return candidate

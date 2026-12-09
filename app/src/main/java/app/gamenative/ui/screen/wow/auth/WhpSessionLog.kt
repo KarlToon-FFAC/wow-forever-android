@@ -35,6 +35,10 @@ internal class WhpSessionLog private constructor(private val privateDir: File, p
 
     fun failure(stage: String, t: Throwable) {
         event("$stage failed type=${t.javaClass.simpleName}")
+        // Expose code location only, not exception messages, paths, or credentials.
+        val frame = t.stackTrace.firstOrNull { it.className.startsWith("app.gamenative.ui.screen.wow.auth.Whp") }
+        if (frame != null) event("failure site=" + frame.className.substringAfterLast('.') + "." +
+            frame.methodName + ":" + frame.lineNumber)
         // Details remain private; never export raw exception paths or credentials.
         synchronized(this) {
             runCatching { if (native.length() < MAX_BYTES) native.appendText(t.stackTraceToString().take(8192) + "\n") }

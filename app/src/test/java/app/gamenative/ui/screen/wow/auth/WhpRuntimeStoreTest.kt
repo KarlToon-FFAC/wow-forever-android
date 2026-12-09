@@ -139,6 +139,31 @@ class WhpRuntimeStoreTest {
         assertThrows(IllegalArgumentException::class.java) { WhpSessionLauncher.officialDesktopArgs("bad") }
     }
 
+    @Test fun full2ShortUsrDoesNotConflictWithPreviousRuntime() {
+        val files = temp.newFolder("files")
+        val previous = File(files, "whp-runtime-port/guest-p10-ge34")
+        val current = File(files, "whp-runtime-port/guest-p10-ge34-full-2")
+        val oldUsr = File(previous, "usr").apply { mkdirs() }
+        val newUsr = File(current, "usr").apply { mkdirs() }
+        val old = File(files, "u")
+        java.nio.file.Files.createSymbolicLink(old.toPath(), oldUsr.toPath())
+        val alias = WhpX11Probe.shortUsr(files, current)
+        assertEquals("u2", alias.name)
+        assertEquals(newUsr.canonicalFile, alias.canonicalFile)
+        assertEquals(oldUsr.canonicalFile, old.canonicalFile)
+        assertEquals(alias, WhpX11Probe.shortUsr(files, current))
+    }
+
+    @Test fun full2ShortUsrRefusesUnrelatedExistingDirectory() {
+        val files = temp.newFolder("files")
+        val current = File(files, "whp-runtime-port/guest-p10-ge34-full-2")
+        File(current, "usr").mkdirs()
+        val existing = File(files, "u2").apply { mkdir() }
+        val keep = File(existing, "keep").apply { writeText("keep") }
+        assertThrows(IllegalStateException::class.java) { WhpX11Probe.shortUsr(files, current) }
+        assertEquals("keep", keep.readText())
+    }
+
     @Test fun whpSocketsRejectUnexpectedExternalAlias() {
         val port = temp.newFolder("whp-runtime-port")
         val guest = File(port, "guest").apply { mkdir() }

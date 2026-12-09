@@ -75,19 +75,18 @@ internal class WhpSessionLauncher(
                 ).joinToString(":")))
                 error("WHP Wine loader probe failed; see whp-startup.log")
             }
-            // Verify the isolated prefix can execute both the ARM64EC Wine host and its
-            // Windows command interpreter before starting any authenticated client.
-            val (prefixSmoke, prefixCleanup) = WhpGuestProcess.smoke(guest, env)
-            prefixSmoke.output.lineSequence().forEach { log.output("prefix-smoke", it) }
-            log.event("private prefix command smoke exit=${prefixSmoke.exitCode} timeout=${prefixSmoke.timeout} cleanup=${prefixCleanup.exitCode}")
-            check(WhpGuestProcess.passed(prefixSmoke, prefixCleanup)) {
-                "WHP private prefix cmd.exe smoke failed; see whp-startup.log"
-            }
+            // Match the upstream desktop lifecycle: do not run a separate cmd.exe
+            // and kill wineserver before the real launch. The strict prefix smoke
+            // remains available in the standalone diagnostic, not the product path.
+            log.event("product prefix smoke skipped; preserve upstream desktop startup")
+            log.event("X11 environment selection begin")
             env = WhpX11Probe.selectEnvironment(context, guest, env, log)
+            log.event("X11 environment selection passed")
             val main = spawn("wine", args)
             running = true
             children.add(main)
-            if (args.any { it.endsWith("whp-bnet-launch.exe", true) }) {
+            if (args.any { it.endsWith("whp-bnet-launch.exe", true) ||
+                    it.equals("wehavephones-font-startup.bat", true) }) {
                 thread(name = "WHP-bnet-census", isDaemon = true) {
                     repeat(95) {
                         Thread.sleep(1000)
