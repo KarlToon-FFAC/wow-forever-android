@@ -45,10 +45,15 @@ data class ShooterModeConfig(
     val leftDoubleTapBinding: String = "NONE",
     val rightDoubleTapBinding: String = "NONE",
     /**
-     * Landscape shooter hit radius as a fraction of the phone's short side. Touches outside the
-     * lower-left / lower-right corner sectors are ignored. Portrait dock behavior is unchanged.
+     * Legacy landscape sector radius (fraction of short side). Kept for migrating older configs
+     * into [landscapeLeftJoystickRect] / [landscapeRightJoystickRect]. Portrait dock is unchanged.
      */
     val landscapeCornerRadius: Float = DEFAULT_LANDSCAPE_CORNER_RADIUS,
+    /** Explicit left / right recognition rectangles as view fractions; null → derive from radius. */
+    val landscapeLeftJoystickRect: LandscapeJoystickRect? = null,
+    val landscapeRightJoystickRect: LandscapeJoystickRect? = null,
+    /** Which landscape joystick zones accept input: both, left only, or right only. */
+    val landscapeJoystickSides: String = JOYSTICK_SIDES_BOTH,
     val quadrantsEnabled: Boolean = false,
     val quadrantGuides: Boolean = true,
     val quadrants: List<ShooterQuadrant> = ShooterQuadrant.defaults,
@@ -94,6 +99,9 @@ data class ShooterModeConfig(
             put("leftDoubleTapBinding", leftDoubleTapBinding)
             put("rightDoubleTapBinding", rightDoubleTapBinding)
             put(KEY_LANDSCAPE_CORNER_RADIUS, landscapeCornerRadius.toDouble())
+            landscapeLeftJoystickRect?.let { put(KEY_LANDSCAPE_LEFT_JOYSTICK_RECT, it.toJson()) }
+            landscapeRightJoystickRect?.let { put(KEY_LANDSCAPE_RIGHT_JOYSTICK_RECT, it.toJson()) }
+            put(KEY_LANDSCAPE_JOYSTICK_SIDES, landscapeJoystickSides)
             put("quadrantsEnabled", quadrantsEnabled)
             put("quadrantGuides", quadrantGuides)
             put("quadrants", ShooterQuadrant.write(quadrants))
@@ -168,9 +176,17 @@ data class ShooterModeConfig(
         private const val KEY_WIN32_RELATIVE_MOUSE_INPUT = "win32RelativeMouseInput"
         private const val KEY_MOVEMENT_ZONE_SPLIT = "movementZoneSplit"
         private const val KEY_LANDSCAPE_CORNER_RADIUS = "landscapeCornerRadius"
+        private const val KEY_LANDSCAPE_LEFT_JOYSTICK_RECT = "landscapeLeftJoystickRect"
+        private const val KEY_LANDSCAPE_RIGHT_JOYSTICK_RECT = "landscapeRightJoystickRect"
+        private const val KEY_LANDSCAPE_JOYSTICK_SIDES = "landscapeJoystickSides"
         const val DEFAULT_LANDSCAPE_CORNER_RADIUS = 0.5f
         const val MIN_LANDSCAPE_CORNER_RADIUS = 0.15f
         const val MAX_LANDSCAPE_CORNER_RADIUS = 1.0f
+        const val MIN_JOYSTICK_RECT_FRACTION = 0.08f
+        const val JOYSTICK_SIDES_BOTH = "both"
+        const val JOYSTICK_SIDES_LEFT = "left"
+        const val JOYSTICK_SIDES_RIGHT = "right"
+        val JOYSTICK_SIDES = listOf(JOYSTICK_SIDES_BOTH, JOYSTICK_SIDES_LEFT, JOYSTICK_SIDES_RIGHT)
         private const val KEY_BUTTON_LOOK_THROUGH_ENABLED = "buttonLookThroughEnabled"
         private const val KEY_BUTTON_LOOK_THROUGH_DRAG_THRESHOLD = "buttonLookThroughDragThreshold"
         private const val KEY_JOYSTICK_BEHAVIOR = "joystickBehavior"
@@ -312,6 +328,15 @@ data class ShooterModeConfig(
                         MIN_LANDSCAPE_CORNER_RADIUS,
                         MAX_LANDSCAPE_CORNER_RADIUS,
                     ),
+                    landscapeLeftJoystickRect = LandscapeJoystickRect.fromJson(
+                        obj.optJSONObject(KEY_LANDSCAPE_LEFT_JOYSTICK_RECT),
+                    ),
+                    landscapeRightJoystickRect = LandscapeJoystickRect.fromJson(
+                        obj.optJSONObject(KEY_LANDSCAPE_RIGHT_JOYSTICK_RECT),
+                    ),
+                    landscapeJoystickSides = normalizeJoystickSides(
+                        obj.optString(KEY_LANDSCAPE_JOYSTICK_SIDES, JOYSTICK_SIDES_BOTH),
+                    ),
                     quadrantsEnabled = obj.optBoolean("quadrantsEnabled", false),
                     quadrantGuides = obj.optBoolean("quadrantGuides", true),
                     quadrants = ShooterQuadrant.read(obj.optJSONArray("quadrants")),
@@ -335,6 +360,10 @@ data class ShooterModeConfig(
 
         private fun normalizeJoystickBehavior(value: String): String {
             return if (value in JOYSTICK_BEHAVIORS) value else JOYSTICK_ANCHORED
+        }
+
+        private fun normalizeJoystickSides(value: String): String {
+            return if (value in JOYSTICK_SIDES) value else JOYSTICK_SIDES_BOTH
         }
 
         private fun normalizeTapBinding(value: String) = value.takeIf { it in SPRINT_BINDINGS } ?: "NONE"

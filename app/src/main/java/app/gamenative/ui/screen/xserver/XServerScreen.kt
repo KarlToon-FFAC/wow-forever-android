@@ -554,6 +554,10 @@ fun XServerScreen(
     var showPhysicalControllerDialog by remember { mutableStateOf(false) }
     var showTouchGestureDialog by remember { mutableStateOf(false) }
     var showShooterModeDialog by remember(container.id) { mutableStateOf(false) }
+    var showJoystickZoneEditor by remember { mutableStateOf(false) }
+    var shooterDialogDraft by remember(container.id) {
+        mutableStateOf(effectiveShooterConfig(context, container))
+    }
     var isTouchscreenModeActive by remember { mutableStateOf(container.isTouchscreenMode) }
     var isShooterModeActive by remember(container.id) { mutableStateOf(container.isShooterMode) }
     var currentGestureConfig by remember {
@@ -598,7 +602,7 @@ fun XServerScreen(
 
     val gyroOverlaySuppressed = showQuickMenu || keepPausedForEditor || showElementEditor ||
         showPhysicalControllerDialog || showTouchGestureDialog || showShooterModeDialog ||
-        isEditMode
+        showJoystickZoneEditor || isEditMode
     SyncGyroOverlaySuppression(
         suppressed = gyroOverlaySuppressed,
         viewKey = xServerView,
@@ -2913,6 +2917,29 @@ fun XServerScreen(
             )
         }
 
+        if (showJoystickZoneEditor) {
+            JoystickZoneEditorToolbar(
+                onCancel = {
+                    PluviaApp.inputControlsView?.cancelLandscapeJoystickZoneEdit()
+                    showJoystickZoneEditor = false
+                    keepPausedForEditor = false
+                    showShooterModeDialog = true
+                },
+                onDone = {
+                    val rects = PluviaApp.inputControlsView?.finishLandscapeJoystickZoneEdit()
+                    if (rects != null && rects.size >= 2) {
+                        shooterDialogDraft = shooterDialogDraft.copy(
+                            landscapeLeftJoystickRect = rects[0],
+                            landscapeRightJoystickRect = rects[1],
+                        )
+                    }
+                    showJoystickZoneEditor = false
+                    keepPausedForEditor = false
+                    showShooterModeDialog = true
+                },
+            )
+        }
+
         QuickMenu(
             isVisible = showQuickMenu,
             onDismiss = dismissOverlayMenu,
@@ -2953,7 +2980,10 @@ fun XServerScreen(
             isTouchscreenModeActive = isTouchscreenModeActive,
             onTouchGestureSettingsClick = { showTouchGestureDialog = true },
             isShooterModeActive = isShooterModeActive,
-            onShooterModeSettingsClick = { showShooterModeDialog = true },
+            onShooterModeSettingsClick = {
+                shooterDialogDraft = currentShooterConfig
+                showShooterModeDialog = true
+            },
             activeToggleIds = buildSet {
                 if (areControlsVisible) add(QuickMenuAction.INPUT_CONTROLS)
                 if (isTouchscreenModeActive) add(QuickMenuAction.TOUCHSCREEN_MODE)
@@ -3035,20 +3065,31 @@ fun XServerScreen(
     if (showShooterModeDialog) {
         app.gamenative.ui.component.dialog.ShooterModeSettingsDialog(
             portrait = isPortrait,
-            shooterConfig = currentShooterConfig,
+            shooterConfig = shooterDialogDraft,
             defaultShowRuntimeToggle = container.id != CONTAINER_ID,
             defaultJoystickOpacity = PrefManager.getFloat(
                 "controls_opacity",
                 InputControlsView.DEFAULT_OVERLAY_OPACITY,
             ),
-            onDismiss = { showShooterModeDialog = false },
+            onDismiss = {
+                showShooterModeDialog = false
+                shooterDialogDraft = currentShooterConfig
+            },
             onSave = { newConfig ->
                 if (container.id == CONTAINER_ID) saveWowMouseButton(context, newConfig.showRuntimeToggle)
                 currentShooterConfig = newConfig
+                shooterDialogDraft = newConfig
                 container.setShooterConfig(newConfig.toJson())
                 container.saveData()
                 PluviaApp.inputControlsView?.setShooterModeConfig(newConfig)
                 showShooterModeDialog = false
+            },
+            onAdjustJoystickZones = { draft ->
+                shooterDialogDraft = draft
+                showShooterModeDialog = false
+                keepPausedForEditor = true
+                showJoystickZoneEditor = true
+                PluviaApp.inputControlsView?.startLandscapeJoystickZoneEdit(draft)
             },
         )
     }
@@ -3179,6 +3220,43 @@ private fun ManualResumeOverlay(onResume: () -> Unit) {
                 tint = androidx.compose.ui.graphics.Color.Black,
                 modifier = Modifier.size(40.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun JoystickZoneEditorToolbar(
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .wrapContentSize()
+                .background(
+                    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.joystick_zone_editor_hint),
+                color = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.cancel), color = androidx.compose.ui.graphics.Color.White)
+            }
+            TextButton(onClick = onDone) {
+                Text(stringResource(R.string.done), color = androidx.compose.ui.graphics.Color.White)
+            }
         }
     }
 }

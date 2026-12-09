@@ -749,4 +749,14 @@
     <string name="zone_tap_right_double">右侧摇杆区双击</string>
     <string name="landscape_corner_radius">横屏角落识别半径</string>
     <string name="landscape_corner_radius_subtitle">左下/右下角扇形识别半径，按手机短边比例（默认 50%）</string>
+    <string name="adjust_joystick_zones">调整摇杆区域</string>
+    <string name="adjust_joystick_zones_subtitle">像编辑布局一样放置并调整左右摇杆识别矩形的位置和大小</string>
+    <string name="landscape_joystick_sides">摇杆区域</string>
+    <string name="landscape_joystick_sides_subtitle">横屏射击模式接受触摸的摇杆区域</string>
+    <string name="landscape_joystick_sides_both">左右摇杆</string>
+    <string name="landscape_joystick_sides_left">仅左摇杆</string>
+    <string name="landscape_joystick_sides_right">仅右摇杆</string>
+    <string name="landscape_joystick_left">左摇杆</string>
+    <string name="landscape_joystick_right">右摇杆</string>
+    <string name="joystick_zone_editor_hint">拖动区域移动；拖边缘或角点分别调整宽高</string>
 </resources>

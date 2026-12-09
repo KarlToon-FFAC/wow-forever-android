@@ -123,4 +123,29 @@ class ShooterModeConfigTest {
         assertEquals(0.35f, restored.landscapeCornerRadius, 0.0001f)
         assertEquals(0.5f, ShooterModeConfig.fromJson("{}").landscapeCornerRadius, 0.0001f)
     }
+
+    @Test
+    fun landscapeJoystickRectsAndSidesSurviveRoundTrip() {
+        val original = ShooterModeConfig(
+            landscapeLeftJoystickRect = LandscapeJoystickRect(0.0f, 0.4f, 0.3f, 1.0f),
+            landscapeRightJoystickRect = LandscapeJoystickRect(0.7f, 0.45f, 1.0f, 1.0f),
+            landscapeJoystickSides = ShooterModeConfig.JOYSTICK_SIDES_LEFT,
+        )
+        val restored = ShooterModeConfig.fromJson(original.toJson())
+        assertEquals(0.0f, restored.landscapeLeftJoystickRect!!.left, 0.0001f)
+        assertEquals(0.4f, restored.landscapeLeftJoystickRect!!.top, 0.0001f)
+        assertEquals(0.3f, restored.landscapeLeftJoystickRect!!.right, 0.0001f)
+        assertEquals(1.0f, restored.landscapeLeftJoystickRect!!.bottom, 0.0001f)
+        assertEquals(0.7f, restored.landscapeRightJoystickRect!!.left, 0.0001f)
+        assertEquals(ShooterModeConfig.JOYSTICK_SIDES_LEFT, restored.landscapeJoystickSides)
+    }
+
+    @Test
+    fun missingJoystickRectsStayNullForRadiusMigration() {
+        val restored = ShooterModeConfig.fromJson("""{"landscapeCornerRadius":0.35}""")
+        assertEquals(null, restored.landscapeLeftJoystickRect)
+        assertEquals(null, restored.landscapeRightJoystickRect)
+        assertEquals(ShooterModeConfig.JOYSTICK_SIDES_BOTH, restored.landscapeJoystickSides)
+        assertEquals(0.35f, restored.landscapeCornerRadius, 0.0001f)
+    }
 }
