@@ -99,6 +99,11 @@ final class ShooterQuadrantInput {
         return Math.max(700L, ViewConfiguration.getLongPressTimeout());
     }
 
+    /** Landscape classic-touchpad click-drag arming delay (shorter than portrait follow-finger). */
+    static long landscapeMouseHoldMillis() {
+        return Math.max(350L, ViewConfiguration.getLongPressTimeout() / 2);
+    }
+
     static int index(float x, float y, int width, int height) {
         return index(x, y, width, 0, height);
     }

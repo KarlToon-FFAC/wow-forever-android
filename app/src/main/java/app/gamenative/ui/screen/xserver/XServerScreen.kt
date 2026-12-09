@@ -554,6 +554,12 @@ fun XServerScreen(
     var showPhysicalControllerDialog by remember { mutableStateOf(false) }
     var showTouchGestureDialog by remember { mutableStateOf(false) }
     var showShooterModeDialog by remember(container.id) { mutableStateOf(false) }
+    var showJoystickZoneEditor by remember { mutableStateOf(false) }
+    // True when the editor had to un-hide a GONE InputControlsView; restored on 完成/取消.
+    var joystickZoneEditorRestoreHiddenControls by remember { mutableStateOf(false) }
+    var shooterDialogDraft by remember(container.id) {
+        mutableStateOf(effectiveShooterConfig(context, container))
+    }
     var isTouchscreenModeActive by remember { mutableStateOf(container.isTouchscreenMode) }
     var isShooterModeActive by remember(container.id) { mutableStateOf(container.isShooterMode) }
     var currentGestureConfig by remember {
@@ -598,7 +604,7 @@ fun XServerScreen(
 
     val gyroOverlaySuppressed = showQuickMenu || keepPausedForEditor || showElementEditor ||
         showPhysicalControllerDialog || showTouchGestureDialog || showShooterModeDialog ||
-        isEditMode
+        showJoystickZoneEditor || isEditMode
     SyncGyroOverlaySuppression(
         suppressed = gyroOverlaySuppressed,
         viewKey = xServerView,
@@ -1925,7 +1931,10 @@ fun XServerScreen(
                 if (isPortrait) {
                     gameRoot?.dispatchTouchEvent(event)
                 } else {
-                    val controlsHandled = if (areControlsVisible) {
+                    // The joystick-zone editor lives in InputControlsView, which is GONE while the
+                    // screen controls are hidden. Route touches to it while the editor is open.
+                    val zoneEditing = PluviaApp.inputControlsView?.isLandscapeJoystickZoneEditMode == true
+                    val controlsHandled = if (areControlsVisible || zoneEditing) {
                         PluviaApp.inputControlsView?.onTouchEvent(event) ?: false
                     } else {
                         false
@@ -2009,12 +2018,13 @@ fun XServerScreen(
                 getxServer().renderer = renderer
                 PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
                 PluviaApp.touchpadView?.apply {
-                    setPortraitHoldDragEnabled(container.id == CONTAINER_ID)
+                    // Portrait Forever: absolute follow-finger + hold-drag.
+                    // Landscape Forever: classic relative touchpad + shorter long-press click-drag.
+                    setPortraitHoldDragEnabled(isPortrait && container.id == CONTAINER_ID)
+                    setLandscapeTouchpadHoldDragEnabled(!isPortrait && container.id == CONTAINER_ID)
                     if (container.isDisableMouseInput()) {
                         setTouchscreenMouseDisabled(true)
-                    } else if (isPortrait || container.id == CONTAINER_ID || container.isTouchscreenMode()) {
-                        // Landscape Forever uses the same touchscreen gesture stack as portrait
-                        // (hold-drag, two-finger scroll wheel, etc.).
+                    } else if (isPortrait || container.isTouchscreenMode()) {
                         setTouchscreenMode(true)
                         setGestureConfig(currentGestureConfig)
                     }
@@ -2912,6 +2922,36 @@ fun XServerScreen(
             )
         }
 
+        if (showJoystickZoneEditor) {
+            val leaveJoystickZoneEditor = {
+                showJoystickZoneEditor = false
+                keepPausedForEditor = false
+                if (joystickZoneEditorRestoreHiddenControls) {
+                    // Put the controls view back to GONE without touching areControlsVisible,
+                    // profile, or touchpad settings.
+                    PluviaApp.inputControlsView?.setVisibility(View.GONE)
+                    joystickZoneEditorRestoreHiddenControls = false
+                }
+                showShooterModeDialog = true
+            }
+            JoystickZoneEditorToolbar(
+                onCancel = {
+                    PluviaApp.inputControlsView?.cancelLandscapeJoystickZoneEdit()
+                    leaveJoystickZoneEditor()
+                },
+                onDone = {
+                    val rects = PluviaApp.inputControlsView?.finishLandscapeJoystickZoneEdit()
+                    if (rects != null && rects.size >= 2) {
+                        shooterDialogDraft = shooterDialogDraft.copy(
+                            landscapeLeftJoystickRect = rects[0],
+                            landscapeRightJoystickRect = rects[1],
+                        )
+                    }
+                    leaveJoystickZoneEditor()
+                },
+            )
+        }
+
         QuickMenu(
             isVisible = showQuickMenu,
             onDismiss = dismissOverlayMenu,
@@ -2952,7 +2992,10 @@ fun XServerScreen(
             isTouchscreenModeActive = isTouchscreenModeActive,
             onTouchGestureSettingsClick = { showTouchGestureDialog = true },
             isShooterModeActive = isShooterModeActive,
-            onShooterModeSettingsClick = { showShooterModeDialog = true },
+            onShooterModeSettingsClick = {
+                shooterDialogDraft = currentShooterConfig
+                showShooterModeDialog = true
+            },
             activeToggleIds = buildSet {
                 if (areControlsVisible) add(QuickMenuAction.INPUT_CONTROLS)
                 if (isTouchscreenModeActive) add(QuickMenuAction.TOUCHSCREEN_MODE)
@@ -3034,20 +3077,41 @@ fun XServerScreen(
     if (showShooterModeDialog) {
         app.gamenative.ui.component.dialog.ShooterModeSettingsDialog(
             portrait = isPortrait,
-            shooterConfig = currentShooterConfig,
+            shooterConfig = shooterDialogDraft,
             defaultShowRuntimeToggle = container.id != CONTAINER_ID,
             defaultJoystickOpacity = PrefManager.getFloat(
                 "controls_opacity",
                 InputControlsView.DEFAULT_OVERLAY_OPACITY,
             ),
-            onDismiss = { showShooterModeDialog = false },
+            onDismiss = {
+                showShooterModeDialog = false
+                shooterDialogDraft = currentShooterConfig
+            },
             onSave = { newConfig ->
                 if (container.id == CONTAINER_ID) saveWowMouseButton(context, newConfig.showRuntimeToggle)
                 currentShooterConfig = newConfig
+                shooterDialogDraft = newConfig
                 container.setShooterConfig(newConfig.toJson())
                 container.saveData()
                 PluviaApp.inputControlsView?.setShooterModeConfig(newConfig)
                 showShooterModeDialog = false
+            },
+            onAdjustJoystickZones = { draft ->
+                shooterDialogDraft = draft
+                showShooterModeDialog = false
+                keepPausedForEditor = true
+                showJoystickZoneEditor = true
+                val ic = PluviaApp.inputControlsView
+                // hideInputControls() sets the view GONE, so it neither draws nor lays out.
+                // Show it only for the editor; do not flip areControlsVisible or re-enable
+                // the on-screen buttons (showTouchscreenControls stays as it was).
+                if (!isPortrait && ic != null && ic.visibility != View.VISIBLE) {
+                    joystickZoneEditorRestoreHiddenControls = true
+                    ic.visibility = View.VISIBLE
+                } else {
+                    joystickZoneEditorRestoreHiddenControls = false
+                }
+                ic?.startLandscapeJoystickZoneEdit(draft)
             },
         )
     }
@@ -3178,6 +3242,43 @@ private fun ManualResumeOverlay(onResume: () -> Unit) {
                 tint = androidx.compose.ui.graphics.Color.Black,
                 modifier = Modifier.size(40.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun JoystickZoneEditorToolbar(
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .wrapContentSize()
+                .background(
+                    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.joystick_zone_editor_hint),
+                color = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.cancel), color = androidx.compose.ui.graphics.Color.White)
+            }
+            TextButton(onClick = onDone) {
+                Text(stringResource(R.string.done), color = androidx.compose.ui.graphics.Color.White)
+            }
         }
     }
 }

@@ -29,6 +29,7 @@ import androidx.core.graphics.ColorUtils;
 
 import app.gamenative.R;
 import app.gamenative.data.GyroSettings;
+import app.gamenative.data.LandscapeJoystickRect;
 import app.gamenative.data.ShooterModeConfig;
 import com.winlator.inputcontrols.Binding;
 import com.winlator.inputcontrols.BindingCombo;
@@ -199,8 +200,10 @@ public class InputControlsView extends View {
 
     // Shooter mode state
     private boolean shooterModeActive = false;
-    /** When true (landscape Forever), stick/zone hits are limited to lower corner sectors. */
+    /** When true (landscape Forever), stick/zone hits are limited to joystick rectangles. */
     private boolean landscapeShooterCornersEnabled = false;
+    private boolean landscapeJoystickZoneEditMode = false;
+    private final LandscapeJoystickZoneEditor joystickZoneEditor = new LandscapeJoystickZoneEditor();
     // Dynamic joystick (left side in shooter mode)
     private int joystickPointerId = -1;
     private float joystickCenterX, joystickCenterY;
@@ -589,6 +592,9 @@ public class InputControlsView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         snappingSize = Math.max(1, w / 100);
+        if (landscapeJoystickZoneEditMode) {
+            joystickZoneEditor.ensureLaidOut(w, h);
+        }
         if (profile != null && profile.isElementsLoaded() && oldw > 0 && w != oldw) {
             stopAllAutoRepeats();
             cancelTouchRouting();
@@ -616,6 +622,15 @@ public class InputControlsView extends View {
         if (editMode) {
             drawGrid(canvas);
             drawCursor(canvas);
+        }
+        if (landscapeJoystickZoneEditMode) {
+            joystickZoneEditor.ensureLaidOut(width, height);
+            joystickZoneEditor.draw(
+                    canvas,
+                    paint,
+                    getResources().getString(R.string.landscape_joystick_left),
+                    getResources().getString(R.string.landscape_joystick_right)
+            );
         }
 
         if (profile != null) {
@@ -1316,6 +1331,41 @@ public class InputControlsView extends View {
         landscapeShooterCornersEnabled = enabled;
     }
 
+    public boolean isLandscapeJoystickZoneEditMode() {
+        return landscapeJoystickZoneEditMode;
+    }
+
+    public void startLandscapeJoystickZoneEdit(ShooterModeConfig config) {
+        joystickZoneEditor.setDensity(getResources().getDisplayMetrics().density);
+        joystickZoneEditor.begin(config != null ? config : shooterModeConfig, getWidth(), getHeight());
+        landscapeJoystickZoneEditMode = true;
+        invalidate();
+    }
+
+    /**
+     * @return edited rectangles, or null when the view never had a size (caller keeps its draft).
+     */
+    public LandscapeJoystickRect[] finishLandscapeJoystickZoneEdit() {
+        joystickZoneEditor.ensureLaidOut(getWidth(), getHeight());
+        LandscapeJoystickRect[] result = null;
+        if (joystickZoneEditor.isLaidOut()) {
+            result = new LandscapeJoystickRect[] {
+                    joystickZoneEditor.leftFractions(getWidth(), getHeight()),
+                    joystickZoneEditor.rightFractions(getWidth(), getHeight()),
+            };
+        }
+        landscapeJoystickZoneEditMode = false;
+        joystickZoneEditor.cancel();
+        invalidate();
+        return result;
+    }
+
+    public void cancelLandscapeJoystickZoneEdit() {
+        landscapeJoystickZoneEditMode = false;
+        joystickZoneEditor.cancel();
+        invalidate();
+    }
+
     public void setShooterModeConfig(ShooterModeConfig config) {
         releaseAllShooterInputs();
         commitGamepadState();
@@ -1867,12 +1917,33 @@ public class InputControlsView extends View {
     }
 
 
-    /** Landscape shooter: only the lower-left / lower-right corner sectors accept stick/zone input. */
-    private boolean inLandscapeShooterCorner(float x, float y, boolean left) {
-        if (!landscapeShooterCornersEnabled) return true;
-        if (shooterModeConfig == null) return true;
-        return LandscapeShooterCorners.contains(x, y, getWidth(), getHeight(), left,
-                shooterModeConfig.getLandscapeCornerRadius());
+    /**
+     * @return 0 left, 1 right, -1 outside / disabled side (pass through)
+     */
+    private int landscapeJoystickZoneHit(float x, float y) {
+        if (!landscapeShooterCornersEnabled) {
+            return isLeftSideTouch(x) ? 0 : 1;
+        }
+        boolean hitLeft = LandscapeShooterCorners.sideEnabled(true, shooterModeConfig)
+                && LandscapeShooterCorners.contains(
+                        x, y, LandscapeShooterCorners.resolve(getWidth(), getHeight(), true, shooterModeConfig));
+        boolean hitRight = LandscapeShooterCorners.sideEnabled(false, shooterModeConfig)
+                && LandscapeShooterCorners.contains(
+                        x, y, LandscapeShooterCorners.resolve(getWidth(), getHeight(), false, shooterModeConfig));
+        if (hitLeft && hitRight) {
+            android.graphics.RectF leftRect =
+                    LandscapeShooterCorners.resolve(getWidth(), getHeight(), true, shooterModeConfig);
+            android.graphics.RectF rightRect =
+                    LandscapeShooterCorners.resolve(getWidth(), getHeight(), false, shooterModeConfig);
+            float dl = (x - leftRect.centerX()) * (x - leftRect.centerX())
+                    + (y - leftRect.centerY()) * (y - leftRect.centerY());
+            float dr = (x - rightRect.centerX()) * (x - rightRect.centerX())
+                    + (y - rightRect.centerY()) * (y - rightRect.centerY());
+            return dl <= dr ? 0 : 1;
+        }
+        if (hitLeft) return 0;
+        if (hitRight) return 1;
+        return -1;
     }
 
     private boolean isLeftSideTouch(float x) {
@@ -2022,10 +2093,11 @@ public class InputControlsView extends View {
                 }
                 return true;
             }
-            boolean left = isLeftSideTouch(x);
-            if (!inLandscapeShooterCorner(x, y, left)) {
-                return false; // outside landscape corner sector — pass through to the game
+            int zone = landscapeJoystickZoneHit(x, y);
+            if (zone < 0) {
+                return false; // outside active landscape joystick rect — pass through to touchpad
             }
+            boolean left = zone == 0;
             if (left) {
                 handled = startShooterJoystickPointer(pointerId, x, y);
             } else {
@@ -2150,6 +2222,12 @@ public class InputControlsView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (landscapeJoystickZoneEditMode && getWidth() > 0 && getHeight() > 0) {
+            joystickZoneEditor.ensureLaidOut(getWidth(), getHeight());
+            boolean handled = joystickZoneEditor.onTouch(event, getWidth(), getHeight());
+            invalidate();
+            return handled;
+        }
         if (editMode && readyToDraw && multiSelecting) {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 ControlElement button = intersectElement(event.getX(), event.getY());
@@ -2335,7 +2413,10 @@ public class InputControlsView extends View {
                             }
                         }
                     }
-                    if (!(shooterModeActive || containerShooterModeRuntime)) touchpadPointers.move(touchpadView, event);
+                    // Always forward owned background fingers, including landscape Forever with
+                    // shooter corners on: empty-area downs register with the router, and MOVE must
+                    // keep reaching the classic touchpad (relative motion + long-press click-drag).
+                    touchpadPointers.move(touchpadView, event);
                     break;
                 }
                 case MotionEvent.ACTION_UP:
