@@ -555,6 +555,8 @@ fun XServerScreen(
     var showTouchGestureDialog by remember { mutableStateOf(false) }
     var showShooterModeDialog by remember(container.id) { mutableStateOf(false) }
     var showJoystickZoneEditor by remember { mutableStateOf(false) }
+    // True when the editor had to un-hide a GONE InputControlsView; restored on 完成/取消.
+    var joystickZoneEditorRestoreHiddenControls by remember { mutableStateOf(false) }
     var shooterDialogDraft by remember(container.id) {
         mutableStateOf(effectiveShooterConfig(context, container))
     }
@@ -1929,7 +1931,10 @@ fun XServerScreen(
                 if (isPortrait) {
                     gameRoot?.dispatchTouchEvent(event)
                 } else {
-                    val controlsHandled = if (areControlsVisible) {
+                    // The joystick-zone editor lives in InputControlsView, which is GONE while the
+                    // screen controls are hidden. Route touches to it while the editor is open.
+                    val zoneEditing = PluviaApp.inputControlsView?.isLandscapeJoystickZoneEditMode == true
+                    val controlsHandled = if (areControlsVisible || zoneEditing) {
                         PluviaApp.inputControlsView?.onTouchEvent(event) ?: false
                     } else {
                         false
@@ -2918,12 +2923,21 @@ fun XServerScreen(
         }
 
         if (showJoystickZoneEditor) {
+            val leaveJoystickZoneEditor = {
+                showJoystickZoneEditor = false
+                keepPausedForEditor = false
+                if (joystickZoneEditorRestoreHiddenControls) {
+                    // Put the controls view back to GONE without touching areControlsVisible,
+                    // profile, or touchpad settings.
+                    PluviaApp.inputControlsView?.setVisibility(View.GONE)
+                    joystickZoneEditorRestoreHiddenControls = false
+                }
+                showShooterModeDialog = true
+            }
             JoystickZoneEditorToolbar(
                 onCancel = {
                     PluviaApp.inputControlsView?.cancelLandscapeJoystickZoneEdit()
-                    showJoystickZoneEditor = false
-                    keepPausedForEditor = false
-                    showShooterModeDialog = true
+                    leaveJoystickZoneEditor()
                 },
                 onDone = {
                     val rects = PluviaApp.inputControlsView?.finishLandscapeJoystickZoneEdit()
@@ -2933,9 +2947,7 @@ fun XServerScreen(
                             landscapeRightJoystickRect = rects[1],
                         )
                     }
-                    showJoystickZoneEditor = false
-                    keepPausedForEditor = false
-                    showShooterModeDialog = true
+                    leaveJoystickZoneEditor()
                 },
             )
         }
@@ -3089,7 +3101,17 @@ fun XServerScreen(
                 showShooterModeDialog = false
                 keepPausedForEditor = true
                 showJoystickZoneEditor = true
-                PluviaApp.inputControlsView?.startLandscapeJoystickZoneEdit(draft)
+                val ic = PluviaApp.inputControlsView
+                // hideInputControls() sets the view GONE, so it neither draws nor lays out.
+                // Show it only for the editor; do not flip areControlsVisible or re-enable
+                // the on-screen buttons (showTouchscreenControls stays as it was).
+                if (!isPortrait && ic != null && ic.visibility != View.VISIBLE) {
+                    joystickZoneEditorRestoreHiddenControls = true
+                    ic.visibility = View.VISIBLE
+                } else {
+                    joystickZoneEditorRestoreHiddenControls = false
+                }
+                ic?.startLandscapeJoystickZoneEdit(draft)
             },
         )
     }

@@ -592,6 +592,9 @@ public class InputControlsView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         snappingSize = Math.max(1, w / 100);
+        if (landscapeJoystickZoneEditMode) {
+            joystickZoneEditor.ensureLaidOut(w, h);
+        }
         if (profile != null && profile.isElementsLoaded() && oldw > 0 && w != oldw) {
             stopAllAutoRepeats();
             cancelTouchRouting();
@@ -621,6 +624,7 @@ public class InputControlsView extends View {
             drawCursor(canvas);
         }
         if (landscapeJoystickZoneEditMode) {
+            joystickZoneEditor.ensureLaidOut(width, height);
             joystickZoneEditor.draw(
                     canvas,
                     paint,
@@ -1338,13 +1342,22 @@ public class InputControlsView extends View {
         invalidate();
     }
 
+    /**
+     * @return edited rectangles, or null when the view never had a size (caller keeps its draft).
+     */
     public LandscapeJoystickRect[] finishLandscapeJoystickZoneEdit() {
-        LandscapeJoystickRect left = joystickZoneEditor.leftFractions(getWidth(), getHeight());
-        LandscapeJoystickRect right = joystickZoneEditor.rightFractions(getWidth(), getHeight());
+        joystickZoneEditor.ensureLaidOut(getWidth(), getHeight());
+        LandscapeJoystickRect[] result = null;
+        if (joystickZoneEditor.isLaidOut()) {
+            result = new LandscapeJoystickRect[] {
+                    joystickZoneEditor.leftFractions(getWidth(), getHeight()),
+                    joystickZoneEditor.rightFractions(getWidth(), getHeight()),
+            };
+        }
         landscapeJoystickZoneEditMode = false;
         joystickZoneEditor.cancel();
         invalidate();
-        return new LandscapeJoystickRect[] { left, right };
+        return result;
     }
 
     public void cancelLandscapeJoystickZoneEdit() {
@@ -2209,7 +2222,8 @@ public class InputControlsView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (landscapeJoystickZoneEditMode && readyToDraw) {
+        if (landscapeJoystickZoneEditMode && getWidth() > 0 && getHeight() > 0) {
+            joystickZoneEditor.ensureLaidOut(getWidth(), getHeight());
             boolean handled = joystickZoneEditor.onTouch(event, getWidth(), getHeight());
             invalidate();
             return handled;

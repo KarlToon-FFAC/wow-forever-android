@@ -18,6 +18,9 @@ final class LandscapeJoystickZoneEditor {
 
     private final RectF leftRect = new RectF();
     private final RectF rightRect = new RectF();
+    /** Config used to seed the rectangles; kept so a start before layout can be resolved once sized. */
+    private ShooterModeConfig sourceConfig;
+    private boolean laidOut = false;
     private Side selected = Side.NONE;
     private Handle activeHandle = Handle.NONE;
     private float grabX;
@@ -32,15 +35,30 @@ final class LandscapeJoystickZoneEditor {
     }
 
     void begin(ShooterModeConfig config, int width, int height) {
-        leftRect.set(LandscapeShooterCorners.resolve(width, height, true, config));
-        rightRect.set(LandscapeShooterCorners.resolve(width, height, false, config));
+        sourceConfig = config;
+        laidOut = false;
         selected = Side.NONE;
         activeHandle = Handle.NONE;
+        ensureLaidOut(width, height);
+    }
+
+    /** Resolve the rectangles once the view has a real size (it may be GONE / unlaid when editing starts). */
+    void ensureLaidOut(int width, int height) {
+        if (laidOut || width <= 0 || height <= 0) return;
+        leftRect.set(LandscapeShooterCorners.resolve(width, height, true, sourceConfig));
+        rightRect.set(LandscapeShooterCorners.resolve(width, height, false, sourceConfig));
+        laidOut = true;
+    }
+
+    boolean isLaidOut() {
+        return laidOut;
     }
 
     void cancel() {
         selected = Side.NONE;
         activeHandle = Handle.NONE;
+        sourceConfig = null;
+        laidOut = false;
     }
 
     LandscapeJoystickRect leftFractions(int width, int height) {
