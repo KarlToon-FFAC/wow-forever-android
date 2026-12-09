@@ -76,8 +76,14 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private final float volumeWheelStep;
     private boolean isTouchscreenMode = false;
     private boolean portraitHoldDragEnabled;
+    private boolean landscapeTouchpadHoldDragEnabled;
     private java.util.function.Consumer<Boolean> landscapeDragHintListener;
     private long portraitFingerDownAt = -1;
+    private long landscapeFingerDownAt = -1;
+    private int landscapeHoldFingerId = -1;
+    private float landscapeTouchDownRawX, landscapeTouchDownRawY;
+    private boolean landscapeHoldCancelled;
+    private boolean landscapeHoldDragging;
     private final TouchMotionHysteresis portraitMotion;
     private PortraitMouseHold portraitMouseHold;
 
@@ -88,6 +94,11 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     public void setPortraitHoldDragEnabled(boolean enabled) {
         portraitHoldDragEnabled = enabled;
+    }
+
+    public void setLandscapeTouchpadHoldDragEnabled(boolean enabled) {
+        if (!enabled && landscapeFingerDownAt >= 0) clearLandscapeTouchpadHold(true);
+        landscapeTouchpadHoldDragEnabled = enabled;
     }
 
     public void setLandscapeDragHintListener(java.util.function.Consumer<Boolean> listener) {
@@ -629,6 +640,16 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 suppressNextLeftTap = false;
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
+                if (actionMasked == MotionEvent.ACTION_DOWN && landscapeTouchpadHoldDragEnabled) {
+                    landscapeFingerDownAt = event.getEventTime();
+                    landscapeHoldFingerId = pointerId;
+                    landscapeTouchDownRawX = event.getX(actionIndex);
+                    landscapeTouchDownRawY = event.getY(actionIndex);
+                    landscapeHoldCancelled = false;
+                    landscapeHoldDragging = false;
+                } else if (numFingers > 1) {
+                    clearLandscapeTouchpadHold(true);
+                }
                 if (simTouchScreen) {
                     if (pointerId == 0) {
                         continueClick = true;
@@ -674,6 +695,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                             }
                         }
                     }
+                    updateLandscapeTouchpadHold(event);
                 }
                 break;
             case MotionEvent.ACTION_UP:
@@ -685,14 +707,41 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                     numFingers--;
                     if (numFingers == 0) cancelSimulatedTouchPress();
                 }
+                if (pointerId == landscapeHoldFingerId) clearLandscapeTouchpadHold(true);
                 break;
         }
 
         return true;
     }
 
-    void cancelTouchInput() {
+    private void updateLandscapeTouchpadHold(MotionEvent event) {
+        if (landscapeFingerDownAt < 0 || landscapeHoldCancelled || landscapeHoldFingerId < 0) return;
+        int idx = event.findPointerIndex(landscapeHoldFingerId);
+        if (idx < 0) return;
+        float x = event.getX(idx);
+        float y = event.getY(idx);
+        if (landscapeHoldDragging) return;
+        if (Math.hypot(x - landscapeTouchDownRawX, y - landscapeTouchDownRawY) <= volumeTapSlop) return;
+        if (event.getEventTime() - landscapeFingerDownAt < ShooterQuadrantInput.landscapeMouseHoldMillis()) {
+            landscapeHoldCancelled = true;
+            return;
+        }
+        pressClickDragButton(Pointer.Button.BUTTON_LEFT);
+        landscapeHoldDragging = true;
+        setLandscapeDraggingHint(true);
+    }
+
+    private void clearLandscapeTouchpadHold(boolean releaseButtons) {
+        if (releaseButtons && landscapeHoldDragging) releaseClickDragButtons();
+        landscapeFingerDownAt = -1;
+        landscapeHoldFingerId = -1;
+        landscapeHoldCancelled = false;
+        landscapeHoldDragging = false;
         setLandscapeDraggingHint(false);
+    }
+
+    void cancelTouchInput() {
+        clearLandscapeTouchpadHold(true);
         endVolumeRightDrag();
         if (fingerStreamActive) ignoreFingerUntilDown = true;
         cancelSimulatedTouchPress();
@@ -2349,9 +2398,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 if (!this.moveCursorToTouchpoint || b != 1) {
                 int dx = finger1.deltaX();
                 int dy = finger1.deltaY();
-                    WinHandler winHandler = this.xServer.getWinHandler();
                     if (this.xServer.isRelativeMouseMovement()) {
-                        winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+                        this.xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
                         return;
                     } else {
                         this.xServer.injectPointerMoveDelta(dx, dy);

@@ -1,6 +1,14 @@
 package app.gamenative.ui.component.dialog
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -46,6 +54,7 @@ fun ShooterModeSettingsDialog(
     defaultShowRuntimeToggle: Boolean,
     onDismiss: () -> Unit,
     onSave: (ShooterModeConfig) -> Unit,
+    onAdjustJoystickZones: ((ShooterModeConfig) -> Unit)? = null,
 ) {
     var config by remember(shooterConfig) { mutableStateOf(shooterConfig) }
     val locale = Locale.getDefault()
@@ -169,17 +178,17 @@ fun ShooterModeSettingsDialog(
                                 onBindingSelected = { config = config.copy(rightDoubleTapBinding = it) },
                             )
                             if (!portrait) {
-                                SliderSettingBlock(
-                                    title = stringResource(R.string.landscape_corner_radius),
-                                    subtitle = stringResource(R.string.landscape_corner_radius_subtitle),
-                                    value = config.landscapeCornerRadius,
-                                    valueRange = ShooterModeConfig.MIN_LANDSCAPE_CORNER_RADIUS..ShooterModeConfig.MAX_LANDSCAPE_CORNER_RADIUS,
-                                    valueText = percentText(config.landscapeCornerRadius, locale),
-                                    onValueChange = {
-                                        config = config.copy(landscapeCornerRadius =
-                                            ((it * 100f).roundToInt() / 100f)
-                                                .coerceIn(ShooterModeConfig.MIN_LANDSCAPE_CORNER_RADIUS, ShooterModeConfig.MAX_LANDSCAPE_CORNER_RADIUS))
-                                    },
+                                ShooterDropdownBlock(
+                                    title = stringResource(R.string.landscape_joystick_sides),
+                                    subtitle = stringResource(R.string.landscape_joystick_sides_subtitle),
+                                    value = config.landscapeJoystickSides,
+                                    values = ShooterModeConfig.JOYSTICK_SIDES,
+                                    labels = landscapeJoystickSidesLabels(),
+                                    onValueChange = { config = config.copy(landscapeJoystickSides = it) },
+                                )
+                                AdjustJoystickZonesRow(
+                                    enabled = onAdjustJoystickZones != null,
+                                    onClick = { onAdjustJoystickZones?.invoke(config) },
                                 )
                             }
                         }
@@ -480,6 +489,56 @@ private fun SliderSettingBlock(
 ) {
     SettingsSliderBlock(title, subtitle, value, valueRange, valueText, onValueChange, compact = compact)
 }
+
+@Composable
+private fun AdjustJoystickZonesRow(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 1.dp)
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = RoundedCornerShape(10.dp),
+        color = app.gamenative.ui.theme.PluviaSurfaceElevated,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            app.gamenative.ui.theme.PluviaBorder.copy(alpha = 0.5f),
+        ),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(stringResource(R.string.adjust_joystick_zones))
+                Text(
+                    text = stringResource(R.string.adjust_joystick_zones_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun landscapeJoystickSidesLabels(): List<String> = listOf(
+    stringResource(R.string.landscape_joystick_sides_both),
+    stringResource(R.string.landscape_joystick_sides_left),
+    stringResource(R.string.landscape_joystick_sides_right),
+)
 
 @Composable
 private fun movementTypeLabels(): List<String> = listOf(
