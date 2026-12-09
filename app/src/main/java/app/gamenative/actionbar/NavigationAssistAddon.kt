@@ -20,9 +20,7 @@ object NavigationAssistAddon {
     private const val TOC = "WFP_NavigationAssist.toc"
 
     @Synchronized fun install(context: Context, addons: File): File {
-        val dir = install(addons, FILES.associateWith { name ->
-            context.assets.open("$ASSET_DIR/$name").use { it.readBytes() }
-        })
+        val dir = install(addons, app.gamenative.ui.screen.wow.AddonAssetCache.map(context, ASSET_DIR, FILES))
         NavigationAutoRun.setRequestFile(File(dir, NavigationAutoRun.REQUEST_NAME))
         return dir
     }

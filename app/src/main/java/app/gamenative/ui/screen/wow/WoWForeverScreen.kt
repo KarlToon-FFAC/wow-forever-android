@@ -91,7 +91,6 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val CONTAINER_ID = "wow_forever"
 private const val READY_STATUS = "就绪，可启动"
@@ -1422,8 +1421,7 @@ private class StorageAccessDeniedException(cause: Throwable) : Exception(cause)
 private fun Throwable.isPermissionDenied() =
     message?.let { "EPERM" in it || "Operation not permitted" in it } == true
 
-private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
-private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
+// PROTON_VERSION / DXVK_VERSION live in BundledComponentsWarmup.kt (shared with process prewarm).
 
 private data class GpuProfile(val screenSize: String, val label: String, val family: String) {
     companion object {
@@ -1462,9 +1460,10 @@ private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: 
 
 private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, screenSize: String, driver: DriverEntry, portrait: Boolean, onStatus: (String) -> Unit): String {
     // Proton/DXVK/drivers are independent of Config.wtf / addon installs. Overlap them so a cold
-    // extract does not sit in front of file prep (and so a screen prewarm can finish in parallel).
+    // extract does not sit in front of file prep (and so Application / screen prewarm can finish in parallel).
+    val launchT0 = LaunchTiming.start("prepareLaunch")
     val appContext = context.applicationContext
-    val pool = Executors.newSingleThreadExecutor()
+    val pool = Executors.newFixedThreadPool(6)
     val components = pool.submit<Unit> {
         BundledComponentsWarmup.ensure(appContext, onStatus)
     }
@@ -1475,12 +1474,23 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
             // A switch interrupted by a crash is finished here, before anything reads Config.wtf. The order matters:
             // the profile's Config.wtf is moved in first, then the resolution/region overrides land in that file, and
             // only then are the sync cvars forced so the local bindings/macros win at login.
+            val recoverT0 = LaunchTiming.start("config-recover")
             ConfigProfileStore.recover(gameRoot, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-            app.gamenative.actionbar.ActionBarAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-            app.gamenative.actionbar.GamepadCursorFixAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-            app.gamenative.actionbar.NavigationAssistAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-            app.gamenative.actionbar.SoftKeyboardAddon.install(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"))
-            prepareHudAddon(context, File(gameRoot, "$FLAVOR_DIR/Interface/AddOns"), portrait && SPLIT_HUD_ENABLED)
+            LaunchTiming.end(recoverT0, "config-recover")
+
+            val addonsDir = File(gameRoot, "$FLAVOR_DIR/Interface/AddOns")
+            // Independent addon folders: install in parallel after recover finishes.
+            val addonsT0 = LaunchTiming.start("addons-install")
+            val addonJobs = listOf(
+                pool.submit<Unit> { app.gamenative.actionbar.ActionBarAddon.install(appContext, addonsDir) },
+                pool.submit<Unit> { app.gamenative.actionbar.GamepadCursorFixAddon.install(appContext, addonsDir) },
+                pool.submit<Unit> { app.gamenative.actionbar.NavigationAssistAddon.install(appContext, addonsDir) },
+                pool.submit<Unit> { app.gamenative.actionbar.SoftKeyboardAddon.install(appContext, addonsDir) },
+                pool.submit<Unit> { prepareHudAddon(appContext, addonsDir, portrait && SPLIT_HUD_ENABLED) },
+            )
+            for (job in addonJobs) job.get(2, TimeUnit.MINUTES)
+            LaunchTiming.end(addonsT0, "addons-install")
+
             ensureGameConfig(gameRoot, screenSize, GameRegion.saved(context))
             ConfigProfileStore.applyLaunchPolicy(gameRoot)
         } catch (e: Exception) {
@@ -1518,12 +1528,43 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
         checkNotNull(containerManager.createContainer(CONTAINER_ID, config)) { "Container creation failed. Check system storage and logs." }
     }
     WowFrameGeneration.prepare(context, container)
-    container.saveData()
+    // Avoid rewriting .container JSON when launch config is unchanged (common warm path).
+    saveContainerIfChanged(container, config)
     if (BattleNetBrowserLogin.enabled(context)) {
         // Even an empty login.txt can select the password path instead of the launcher session.
         File(gameRoot, "${FLAVOR_DIR}/login.txt").delete()
     }
+    LaunchTiming.end(launchT0, "prepareLaunch")
     return CONTAINER_ID
+}
+
+/** Writes container config only when key launch fields differ from the on-disk JSON. */
+private fun saveContainerIfChanged(container: Container, config: org.json.JSONObject) {
+    val file = container.configFile
+    val previous = runCatching { if (file.isFile) org.json.JSONObject(file.readText()) else null }.getOrNull()
+    if (previous != null && containerLaunchFieldsMatch(previous, config)) {
+        LaunchTiming.mark("container-save-skipped")
+        return
+    }
+    container.saveData()
+    LaunchTiming.mark("container-save-wrote")
+}
+
+private fun containerLaunchFieldsMatch(onDisk: org.json.JSONObject, desired: org.json.JSONObject): Boolean {
+    // Fields prepareLaunch always sets via containerConfig + portraitMode.
+    val keys = listOf(
+        "screenSize", "envVars", "graphicsDriver", "graphicsDriverVersion", "graphicsDriverConfig",
+        "dxwrapper", "dxwrapperConfig", "wineVersion", "containerVariant", "fexcoreVersion",
+        "drives", "executablePath", "execArgs", "showFPS", "suspendPolicy", "startupSelection",
+        "wow64Mode", "wincomponents", "portraitMode",
+    )
+    for (key in keys) {
+        if (!desired.has(key)) continue
+        val want = desired.opt(key)?.toString() ?: continue
+        val have = onDisk.opt(key)?.toString()
+        if (have != want) return false
+    }
+    return true
 }
 
 /** Two container profiles: Standard for passive cooling, Max for playing on a cooler. */
@@ -1687,61 +1728,3 @@ private fun portalOf(root: File) =
         ?: WowClientDownloader.readBuildInfo(File(root, BUILD_INFO))?.get("Branch")?.takeIf { it.isNotBlank() }?.uppercase()
         ?: WowClientDownloader.defaultBranch().uppercase()
 
-/**
- * Extracts Proton / DXVK / Turnip once per process. [ensure] is safe to call from the launcher
- * screen (prewarm) and again from [prepareLaunch]; a second call after success is a no-op.
- */
-private object BundledComponentsWarmup {
-    private val lock = Any()
-    private val ready = AtomicBoolean(false)
-
-    fun ensure(context: Context, onStatus: (String) -> Unit = {}) {
-        if (ready.get()) return
-        synchronized(lock) {
-            if (ready.get()) return
-            installBundledComponents(context, onStatus)
-            ready.set(true)
-        }
-    }
-
-}
-
-private fun installBundledComponents(context: Context, onStatus: (String) -> Unit) {
-    DriverCatalog.BUNDLED_ASSETS.forEach { (name, asset) ->
-        installDriver(context, name, asset, onStatus)
-    }
-
-    val protonDir = File(ImageFs.getSharedProtonDir(context), PROTON_VERSION)
-    if (!File(protonDir, "profile.json").exists() || !File(protonDir, "bin/wine").exists()) {
-        onStatus("解压 Proton 11 ARM64EC（约 10 秒）…")
-        check(extractBundledWcp(context, "$PROTON_VERSION.wcp", protonDir)) { "Failed to extract Proton or graphics components." }
-        File(protonDir, "bin").listFiles()?.forEach {
-            it.setExecutable(true, false)
-            it.setReadable(true, false)
-        }
-    }
-
-    val dxvkDir = File(ContentsManager.getContentTypeDir(context, ContentProfile.ContentType.CONTENT_TYPE_DXVK), DXVK_VERSION)
-    if (!File(dxvkDir, "profile.json").exists()) {
-        onStatus("解压 DXVK ARM64…")
-        if (!extractBundledWcp(context, "dxvk-$DXVK_VERSION.wcp", dxvkDir)) Timber.e("Failed to extract DXVK")
-    }
-
-    ImageFsInstaller.ensureBionicLib(context, ImageFs.find(context).rootDir)
-    ContentsManager(context).syncContents()
-}
-
-private fun installDriver(context: Context, driverName: String, assetZip: String, onStatus: (String) -> Unit) {
-    val driverDir = File(context.filesDir, "contents/adrenotools/$driverName")
-    if (File(driverDir, "meta.json").exists()) return
-    onStatus("正在安装驱动 $driverName…")
-    driverDir.mkdirs()
-    if (!FileUtils.extractZipFromAssets(context, "bundled_components/$assetZip", driverDir)) {
-        Timber.e("Error extracting driver $driverName from $assetZip")
-    }
-}
-
-private fun extractBundledWcp(context: Context, assetName: String, destination: File): Boolean {
-    destination.mkdirs()
-    return TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, "bundled_components/$assetName", destination)
-}

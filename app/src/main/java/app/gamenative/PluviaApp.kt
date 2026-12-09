@@ -25,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import app.gamenative.ui.screen.wow.BundledComponentsWarmup
+import app.gamenative.ui.screen.wow.LaunchTiming
 
 typealias NavChangedListener = NavController.OnDestinationChangedListener
 
@@ -44,6 +46,16 @@ class PluviaApp : Application() {
 
         CrashHandler.initialize(this)
         PrefManager.init(this)
+
+        // Overlap Proton/DXVK/driver extract with launcher UI so a cold first launch pays less
+        // wall-clock after the user taps Start. Safe no-op once components are on disk / warm.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                LaunchTiming.mark("app-prewarm-start")
+                BundledComponentsWarmup.ensure(applicationContext)
+                LaunchTiming.mark("app-prewarm-done")
+            }.onFailure { Timber.w(it, "Bundled components prewarm failed") }
+        }
     }
 
     companion object {

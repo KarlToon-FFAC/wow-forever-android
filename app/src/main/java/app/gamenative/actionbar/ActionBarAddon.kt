@@ -19,7 +19,7 @@ object ActionBarAddon {
         val dir = File(addons, "WFP_ActionBars")
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建动作条插件目录")
         for (name in listOf("ActionBars.lua", "WFP_ActionBars.toc")) {
-            write(dir, name, context.assets.open("actionbar/$name").use { it.readBytes() })
+            write(dir, name, app.gamenative.ui.screen.wow.AddonAssetCache.bytes(context, "actionbar/$name"))
         }
         directory = dir
         update(context, dir)
@@ -129,14 +129,29 @@ object ActionBarAddon {
         val dirs = enemies.entries.filter { it.value != null }.joinToString(",") { "[${it.key}]=${it.value}" }
         append("ns.enemy = {count=$count$target, dirs={$dirs}}\n")
     }
+    // Skip re-scanning .icp profiles when their mtime/size stamp matches the last update this process.
+    @Volatile private var profilesStamp: String? = null
+    @Volatile private var cachedHasSlots = false
+    @Volatile private var cachedEnemy = false
+    @Volatile private var cachedParty = false
+
     private fun update(context: Context, dir: File) {
+        val profilesDir = InputControlsManager.getProfilesDir(context)
+        val stamp = profileStamp(profilesDir)
+        if (stamp != null && stamp == profilesStamp && File(dir, "Slots.lua").isFile) {
+            ActionBarSync.hasActionSlots = cachedHasSlots
+            EnemySync.enabled = cachedEnemy
+            PartySync.enabled = cachedParty
+            ActionBarSync.enabled = true
+            return
+        }
         val slots = sortedSetOf<Int>()
         val enemies = sortedMapOf<Int, Int?>()
         var targetPlate = false
         var party = false
         var threat = false
         var raidMarks = false
-        InputControlsManager.getProfilesDir(context).listFiles { f -> f.name.endsWith(".icp") }?.forEach { f ->
+        profilesDir.listFiles { f -> f.name.endsWith(".icp") }?.forEach { f ->
             runCatching {
                 val text = AtomicFile(f).openRead().bufferedReader().use { it.readText() }
                 val profile = JSONObject(text)
@@ -153,6 +168,20 @@ object ActionBarAddon {
         PartySync.enabled = party || (threat && enemies.isNotEmpty())
         ActionBarSync.enabled = true
         write(dir, "Slots.lua", slotsLua(slots, enemies, targetPlate, party, threat, raidMarks).toByteArray())
+        profilesStamp = stamp
+        cachedHasSlots = ActionBarSync.hasActionSlots
+        cachedEnemy = EnemySync.enabled
+        cachedParty = PartySync.enabled
+    }
+
+    private fun profileStamp(profilesDir: File): String? {
+        if (!profilesDir.isDirectory) return ""
+        val files = profilesDir.listFiles { f -> f.name.endsWith(".icp") } ?: return ""
+        return buildString {
+            files.sortedBy { it.name }.forEach { f ->
+                append(f.name).append(':').append(f.length()).append(':').append(f.lastModified()).append('|')
+            }
+        }
     }
     private fun write(dir: File, name: String, bytes: ByteArray) {
         val f = AtomicFile(File(dir, name))

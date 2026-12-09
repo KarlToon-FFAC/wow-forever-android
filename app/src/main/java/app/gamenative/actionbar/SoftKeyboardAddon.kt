@@ -16,7 +16,7 @@ object SoftKeyboardAddon {
     internal val FILES = listOf("WFP_SoftKeyboard.toc", "SoftKeyboard.lua", "README.txt")
 
     @Synchronized fun install(context: Context, addons: File): File =
-        install(addons, FILES.associateWith { name -> context.assets.open("$ASSET_DIR/$name").use { it.readBytes() } })
+        install(addons, app.gamenative.ui.screen.wow.AddonAssetCache.map(context, ASSET_DIR, FILES))
 
     @Synchronized internal fun install(addons: File, files: Map<String, ByteArray>): File {
         require(files.isNotEmpty() && files.keys.all { it.isNotBlank() && '/' !in it && '\\' !in it && it != "." && it != ".." })
