@@ -2335,7 +2335,10 @@ public class InputControlsView extends View {
                             }
                         }
                     }
-                    if (!(shooterModeActive || containerShooterModeRuntime)) touchpadPointers.move(touchpadView, event);
+                    // Always forward owned background fingers, including landscape Forever with
+                    // shooter corners on: empty-area downs register with the router, and MOVE must
+                    // keep reaching the classic touchpad (relative motion + long-press click-drag).
+                    touchpadPointers.move(touchpadView, event);
                     break;
                 }
                 case MotionEvent.ACTION_UP:

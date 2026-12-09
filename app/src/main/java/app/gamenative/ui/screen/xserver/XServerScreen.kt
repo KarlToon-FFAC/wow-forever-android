@@ -2009,12 +2009,13 @@ fun XServerScreen(
                 getxServer().renderer = renderer
                 PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
                 PluviaApp.touchpadView?.apply {
-                    setPortraitHoldDragEnabled(container.id == CONTAINER_ID)
+                    // Portrait Forever: absolute follow-finger + hold-drag.
+                    // Landscape Forever: classic relative touchpad + shorter long-press click-drag.
+                    setPortraitHoldDragEnabled(isPortrait && container.id == CONTAINER_ID)
+                    setLandscapeTouchpadHoldDragEnabled(!isPortrait && container.id == CONTAINER_ID)
                     if (container.isDisableMouseInput()) {
                         setTouchscreenMouseDisabled(true)
-                    } else if (isPortrait || container.id == CONTAINER_ID || container.isTouchscreenMode()) {
-                        // Landscape Forever uses the same touchscreen gesture stack as portrait
-                        // (hold-drag, two-finger scroll wheel, etc.).
+                    } else if (isPortrait || container.isTouchscreenMode()) {
                         setTouchscreenMode(true)
                         setGestureConfig(currentGestureConfig)
                     }
