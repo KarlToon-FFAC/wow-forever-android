@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -83,6 +84,9 @@ internal fun CharacterLayoutActions(
                 .heightIn(max = configuration.screenHeightDp.dp * 0.94f),
             shape = RoundedCornerShape(28.dp),
             color = Color(0xFF2B2B2E),
+            // AlertDialog used to provide a light content color; a plain Surface defaults to the
+            // theme's onSurface (dark), which made the body text nearly black on this dark dialog.
+            contentColor = Color(0xFFE6E1E5),
         ) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                 // Portrait is narrow: title on the first line with 完成, the 竖屏/横屏 chips on the next line,
@@ -90,17 +94,24 @@ internal fun CharacterLayoutActions(
                 val doneButton: @Composable () -> Unit = {
                     TextButton(onClick = { open = false }) { Text("完成") }
                 }
+                val orientationChipColors = FilterChipDefaults.filterChipColors(
+                    labelColor = Color(0xFFE6E1E5),
+                    selectedContainerColor = Color(0xFFE8DEF8),
+                    selectedLabelColor = Color(0xFF1D192B),
+                )
                 val orientationChips: @Composable () -> Unit = {
                     Text("屏幕方向", color = Color(0xFFBDBDBD))
                     Spacer(Modifier.width(8.dp))
                     FilterChip(
                         selected = orientation == LayoutOrientation.PORTRAIT, onClick = { orientation = LayoutOrientation.PORTRAIT },
                         label = { Text("竖屏") },
+                        colors = orientationChipColors,
                     )
                     Spacer(Modifier.width(8.dp))
                     FilterChip(
                         selected = orientation == LayoutOrientation.LANDSCAPE, onClick = { orientation = LayoutOrientation.LANDSCAPE },
                         label = { Text("横屏") },
+                        colors = orientationChipColors,
                     )
                 }
                 if (sideBySide) {
