@@ -76,6 +76,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private final float volumeWheelStep;
     private boolean isTouchscreenMode = false;
     private boolean portraitHoldDragEnabled;
+    private java.util.function.Consumer<Boolean> landscapeDragHintListener;
     private long portraitFingerDownAt = -1;
     private final TouchMotionHysteresis portraitMotion;
     private PortraitMouseHold portraitMouseHold;
@@ -87,6 +88,15 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
     public void setPortraitHoldDragEnabled(boolean enabled) {
         portraitHoldDragEnabled = enabled;
+    }
+
+    public void setLandscapeDragHintListener(java.util.function.Consumer<Boolean> listener) {
+        landscapeDragHintListener = listener;
+        if (listener != null) listener.accept(false);
+    }
+
+    private void setLandscapeDraggingHint(boolean dragging) {
+        if (landscapeDragHintListener != null) landscapeDragHintListener.accept(dragging);
     }
     private boolean hudDirectTouch, hudTouchStream;
     public void setHudDirectTouch(boolean enabled) {
@@ -682,6 +692,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     }
 
     void cancelTouchInput() {
+        setLandscapeDraggingHint(false);
         endVolumeRightDrag();
         if (fingerStreamActive) ignoreFingerUntilDown = true;
         cancelSimulatedTouchPress();
@@ -1130,6 +1141,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             if (time - portraitFingerDownAt >= ShooterQuadrantInput.portraitMouseHoldMillis()) {
                 pressClickDragButton(Pointer.Button.BUTTON_LEFT);
                 dragButtonPressed = true;
+                setLandscapeDraggingHint(true);
                 if (portraitMouseHold != null) portraitMouseHold.pressed(Pointer.Button.BUTTON_LEFT);
             } else if (portraitMouseHold != null) {
                 portraitMouseHold.clear();
@@ -1366,18 +1378,33 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
         // ── Two-finger drag / pan (only in pan mode) ────────────────
         if (twoFingerGestureMode == TWO_FINGER_GESTURE_PAN) {
-            String twoFingerDragAction = gestureConfig.getTwoFingerDragAction();
-            if (isClickDragAction(twoFingerDragAction)) {
-                if (useRelativeMouseDragMovement()) {
-                    twoFingerDragging = true;
-                    performClickDragWithRelativeMovement(dx, dy, twoFingerDragAction);
-                } else {
-                    twoFingerDragging = true;
-                    performClickDragAt(midX, midY, twoFingerDragAction);
+            // Same two-finger scroll wheel as touchpad mode when the fingers stay close.
+            float span = (float) Math.hypot(x0 - x1, y0 - y1);
+            ScreenInfo screenInfo = this.xServer.screenInfo;
+            float resolutionScale = 1000.0f / Math.min((int) screenInfo.width, (int) screenInfo.height);
+            float scaledSpan = span * resolutionScale;
+            if (scaledSpan < MAX_TWO_FINGERS_SCROLL_DISTANCE && Math.abs(dy) >= Math.abs(dx) && Math.abs(dy) > 3f) {
+                scrollAccumY += dy;
+                if (Math.abs(scrollAccumY) > 100.0f) {
+                    sendSwipeWheelTicks(scrollAccumY > 0 ? -1 : 1);
+                    scrollAccumY = 0.0f;
                 }
-            } else if (Math.abs(dx) > 3f || Math.abs(dy) > 3f) {
+                scrolling = true;
                 twoFingerDragging = true;
-                performPanAction(dx, dy, twoFingerDragAction);
+            } else {
+                String twoFingerDragAction = gestureConfig.getTwoFingerDragAction();
+                if (isClickDragAction(twoFingerDragAction)) {
+                    if (useRelativeMouseDragMovement()) {
+                        twoFingerDragging = true;
+                        performClickDragWithRelativeMovement(dx, dy, twoFingerDragAction);
+                    } else {
+                        twoFingerDragging = true;
+                        performClickDragAt(midX, midY, twoFingerDragAction);
+                    }
+                } else if (Math.abs(dx) > 3f || Math.abs(dy) > 3f) {
+                    twoFingerDragging = true;
+                    performPanAction(dx, dy, twoFingerDragAction);
+                }
             }
         }
 
@@ -1418,6 +1445,8 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         accumulatedPinchDelta = 0;
         accumulatedPanDelta = 0;
         reclassifyPinchDelta = 0;
+        scrollAccumY = 0;
+        scrolling = false;
         reclassifyPanDelta = 0;
         twoFingerLockTime = 0;
         // Suppress single-finger tap/drag when last finger lifts after any 2F gesture
@@ -1441,6 +1470,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 sendTap(gestureConfig.getTapAction(), x, y);
             }
             portraitFingerDownAt = -1;
+            setLandscapeDraggingHint(false);
             cancelDrag();
             return;
         }
@@ -1513,6 +1543,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     // ── Cancel ───────────────────────────────────────────────────────
     private void handleTsCancel() {
         if (portraitMouseHold != null) portraitMouseHold.clear();
+        setLandscapeDraggingHint(false);
         portraitFingerDownAt = -1;
         cancelLongPressTimer();
         cancelTwoFingerHoldTimer();

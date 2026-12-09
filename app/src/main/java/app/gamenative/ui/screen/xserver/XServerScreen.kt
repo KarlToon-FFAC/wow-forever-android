@@ -615,16 +615,17 @@ fun XServerScreen(
         if (liveCharacter != null) manualCharacter = null
     }
     var bindingRevision by remember { mutableIntStateOf(0) }
-    var lastResolvedLayout by remember(container) { mutableStateOf<Pair<app.gamenative.actionbar.WowCharacter?, Int?>?>(null) }
+    var lastResolvedLayout by remember(container) { mutableStateOf<Triple<app.gamenative.actionbar.WowCharacter?, LayoutOrientation, Int?>?>(null) }
+    val layoutOrientation = if (container.isPortraitMode) LayoutOrientation.PORTRAIT else LayoutOrientation.LANDSCAPE
     DisposableEffect(container) { onDispose { container.sessionLayoutId = null } }
-    LaunchedEffect(gameRoot, xServerView, physicalControllerHandler, wowCharacter, bindingRevision, gyroOverlaySuppressed) {
+    LaunchedEffect(gameRoot, xServerView, physicalControllerHandler, wowCharacter, bindingRevision, gyroOverlaySuppressed, layoutOrientation) {
         val account = wowLayoutAccount ?: return@LaunchedEffect
         if (gyroOverlaySuppressed || gameRoot == null) return@LaunchedEffect
         val server = xServerView ?: return@LaunchedEffect
         val view = PluviaApp.inputControlsView ?: return@LaunchedEffect
         val manager = PluviaApp.inputControlsManager ?: return@LaunchedEffect
-        val bound = layoutBindings.resolve(account, wowCharacter) { manager.getProfile(it) != null }
-        val selection = wowCharacter to bound
+        val bound = layoutBindings.resolve(account, wowCharacter, layoutOrientation) { manager.getProfile(it) != null }
+        val selection = Triple(wowCharacter, layoutOrientation, bound)
         if (lastResolvedLayout == selection) return@LaunchedEffect
         if (bound == null && container.sessionLayoutId == null) {
             lastResolvedLayout = selection
@@ -2008,10 +2009,12 @@ fun XServerScreen(
                 getxServer().renderer = renderer
                 PluviaApp.touchpadView = TouchpadView(context, getxServer(), PrefManager.getBoolean("capture_pointer_on_external_mouse", true))
                 PluviaApp.touchpadView?.apply {
-                    setPortraitHoldDragEnabled(isPortrait && container.id == CONTAINER_ID)
+                    setPortraitHoldDragEnabled(container.id == CONTAINER_ID)
                     if (container.isDisableMouseInput()) {
                         setTouchscreenMouseDisabled(true)
-                    } else if (isPortrait || container.isTouchscreenMode()) {
+                    } else if (isPortrait || container.id == CONTAINER_ID || container.isTouchscreenMode()) {
+                        // Landscape Forever uses the same touchscreen gesture stack as portrait
+                        // (hold-drag, two-finger scroll wheel, etc.).
                         setTouchscreenMode(true)
                         setGestureConfig(currentGestureConfig)
                     }
@@ -2458,6 +2461,7 @@ fun XServerScreen(
                 setXServer(xServerView.getxServer())
                 setTouchpadView(PluviaApp.touchpadView)
                 setSeparateGameSurface(isPortrait)
+                setLandscapeShooterCornersEnabled(!isPortrait)
                 setSplitHudMode(splitHud)
                 setVolumeModeShiftEnabled(container.isVolumeModeShiftEnabled)
                 setModeShiftToggle(container.isModeShiftToggle)
@@ -2474,7 +2478,9 @@ fun XServerScreen(
                     // Check if container has a custom profile associated
                     if (wowLayoutAccount != null && manager != null && container.sessionLayoutId == null) {
                         container.sessionLayoutId = layoutBindings.resolve(wowLayoutAccount,
-                            app.gamenative.actionbar.ActionBarSync.character.value) { manager.getProfile(it) != null }
+                            app.gamenative.actionbar.ActionBarSync.character.value, layoutOrientation) {
+                            manager.getProfile(it) != null
+                        }
                     }
                     val profileId = container.selectedLayoutId()
                     Timber.d("=== Profile Loading Start ===")
@@ -2624,6 +2630,11 @@ fun XServerScreen(
             } else {
                 frameLayout.addView(icView)
                 performanceHudHost = frameLayout
+                if (container.id == CONTAINER_ID) {
+                    val dragHint = LandscapeDragHint(context)
+                    dragHint.attachTo(frameLayout)
+                    PluviaApp.touchpadView?.setLandscapeDragHintListener { dragHint.setDragging(it) }
+                }
             }
             val configuredExternalMode = ExternalDisplayInputController.fromConfig(container.externalDisplayMode)
             val swapEnabled = container.isExternalDisplaySwap
@@ -2851,7 +2862,7 @@ fun XServerScreen(
                     if (wowLayoutAccount != null) {
                         val profiles = PluviaApp.inputControlsManager?.getProfiles(false).orEmpty()
                         CharacterLayoutActions(wowLayoutAccount, liveCharacter, manualCharacter, { manualCharacter = it },
-                            profiles, layoutBindings, bindingRevision) { bindingRevision++ }
+                            profiles, layoutBindings, bindingRevision, { bindingRevision++ }, layoutOrientation)
                     }
                 },
                 onAdd = {

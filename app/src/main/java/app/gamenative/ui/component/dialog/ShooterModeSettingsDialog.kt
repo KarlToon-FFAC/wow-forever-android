@@ -151,12 +151,37 @@ fun ShooterModeSettingsDialog(
                                 onBindingSelected = { config = config.copy(leftTapBinding = it) },
                             )
                             BindingActionPicker(
+                                rowLabel = stringResource(R.string.zone_tap_left_double), currentBinding = config.leftDoubleTapBinding,
+                                includeKeyboard = true, includeGamepad = true,
+                                allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
+                                onBindingSelected = { config = config.copy(leftDoubleTapBinding = it) },
+                            )
+                            BindingActionPicker(
                                 rowLabel = stringResource(R.string.zone_tap_right), currentBinding = config.rightTapBinding,
                                 includeKeyboard = true, includeGamepad = true,
                                 allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
                                 onBindingSelected = { config = config.copy(rightTapBinding = it) },
                             )
-
+                            BindingActionPicker(
+                                rowLabel = stringResource(R.string.zone_tap_right_double), currentBinding = config.rightDoubleTapBinding,
+                                includeKeyboard = true, includeGamepad = true,
+                                allowedBindings = ShooterModeConfig.SPRINT_BINDINGS.toSet(), quickSection = tapShortcuts,
+                                onBindingSelected = { config = config.copy(rightDoubleTapBinding = it) },
+                            )
+                            if (!portrait) {
+                                SliderSettingBlock(
+                                    title = stringResource(R.string.landscape_corner_radius),
+                                    subtitle = stringResource(R.string.landscape_corner_radius_subtitle),
+                                    value = config.landscapeCornerRadius,
+                                    valueRange = ShooterModeConfig.MIN_LANDSCAPE_CORNER_RADIUS..ShooterModeConfig.MAX_LANDSCAPE_CORNER_RADIUS,
+                                    valueText = percentText(config.landscapeCornerRadius, locale),
+                                    onValueChange = {
+                                        config = config.copy(landscapeCornerRadius =
+                                            ((it * 100f).roundToInt() / 100f)
+                                                .coerceIn(ShooterModeConfig.MIN_LANDSCAPE_CORNER_RADIUS, ShooterModeConfig.MAX_LANDSCAPE_CORNER_RADIUS))
+                                    },
+                                )
+                            }
                         }
 
                         SettingsDialogSectionHeader(stringResource(R.string.shooter_section_runtime))

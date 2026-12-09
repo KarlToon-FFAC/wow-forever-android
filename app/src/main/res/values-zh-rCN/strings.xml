@@ -745,4 +745,8 @@
     <string name="zone_tap_disabled">关闭</string>
     <string name="zone_tap_jump">跳跃（空格）</string>
     <string name="zone_tap_run">自动奔跑（Num Lock）</string>
+    <string name="zone_tap_left_double">左侧摇杆区双击</string>
+    <string name="zone_tap_right_double">右侧摇杆区双击</string>
+    <string name="landscape_corner_radius">横屏角落识别半径</string>
+    <string name="landscape_corner_radius_subtitle">左下/右下角扇形识别半径，按手机短边比例（默认 50%）</string>
 </resources>

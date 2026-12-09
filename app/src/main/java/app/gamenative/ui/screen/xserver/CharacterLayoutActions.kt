@@ -2,9 +2,11 @@ package app.gamenative.ui.screen.xserver
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -22,7 +24,8 @@ import com.winlator.inputcontrols.ControlsProfile
 @Composable
 internal fun CharacterLayoutActions(account: Int, live: WowCharacter?, manual: WowCharacter?, onManual: (WowCharacter?) -> Unit,
                                    profiles: List<ControlsProfile>,
-                                   bindings: CharacterLayoutBindings, revision: Int, onChanged: () -> Unit) {
+                                   bindings: CharacterLayoutBindings, revision: Int, onChanged: () -> Unit,
+                                   currentOrientation: LayoutOrientation) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }) { Text("布局绑定", color = Color.White) }
     if (!open) return
@@ -36,14 +39,22 @@ internal fun CharacterLayoutActions(account: Int, live: WowCharacter?, manual: W
         }
     }
     var choosingRole by remember { mutableStateOf(false) }
+    var orientation by remember(currentOrientation) { mutableStateOf(currentOrientation) }
     AlertDialog(onDismissRequest = { open = false }, title = { Text("布局绑定") }, text = {
         Column {
-            Text("账号 $account 默认布局")
-            BoundLayoutPicker(profiles, remember(account, revision) { bindings.get(account, null) }, "使用手动布局") {
-                bindings.set(account, null, it)
+            Text("当前编辑的屏幕方向")
+            Row {
+                FilterChip(selected = orientation == LayoutOrientation.PORTRAIT, onClick = { orientation = LayoutOrientation.PORTRAIT },
+                    label = { Text("竖屏") })
+                FilterChip(selected = orientation == LayoutOrientation.LANDSCAPE, onClick = { orientation = LayoutOrientation.LANDSCAPE },
+                    label = { Text("横屏") })
+            }
+            Text(if (orientation == LayoutOrientation.PORTRAIT) "竖屏 · 账号 $account 默认布局" else "横屏 · 账号 $account 默认布局")
+            BoundLayoutPicker(profiles, remember(account, revision, orientation) { bindings.get(account, null, orientation) }, "使用手动布局") {
+                bindings.set(account, null, it, orientation)
                 onChanged()
             }
-            Text("角色专属布局")
+            Text(if (orientation == LayoutOrientation.PORTRAIT) "竖屏 · 角色专属布局" else "横屏 · 角色专属布局")
             if (live == null) {
                 Text("识别状态：${status.message}")
                 Box {
@@ -66,8 +77,8 @@ internal fun CharacterLayoutActions(account: Int, live: WowCharacter?, manual: W
             if (character != null) {
                 Text(listOf(character.name, character.realm).filter { it.isNotEmpty() }.joinToString(" · "))
                 if (live == null) Text("本次手动选中") else if (live.realm.isEmpty()) Text("已自动识别 · 游戏未提供服务器名")
-                BoundLayoutPicker(profiles, remember(account, character, revision) { bindings.get(account, character) }, "跟随账号默认布局") {
-                    bindings.set(account, character, it)
+                BoundLayoutPicker(profiles, remember(account, character, revision, orientation) { bindings.get(account, character, orientation) }, "跟随账号默认布局") {
+                    bindings.set(account, character, it, orientation)
                     onChanged()
                 }
             }

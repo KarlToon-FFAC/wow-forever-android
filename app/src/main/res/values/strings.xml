@@ -734,4 +734,8 @@
     <string name="zone_tap_disabled">Off</string>
     <string name="zone_tap_jump">Jump (Space)</string>
     <string name="zone_tap_run">Auto-run (Num Lock)</string>
+    <string name="zone_tap_left_double">Double-tap left joystick area</string>
+    <string name="zone_tap_right_double">Double-tap right joystick area</string>
+    <string name="landscape_corner_radius">Landscape corner recognition radius</string>
+    <string name="landscape_corner_radius_subtitle">Each lower corner recognizes a sector whose radius is this fraction of the phone short side (default 50%)</string>
 </resources>

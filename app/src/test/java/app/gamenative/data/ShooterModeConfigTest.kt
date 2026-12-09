@@ -105,4 +105,22 @@ class ShooterModeConfigTest {
 
         assertEquals(ShooterModeConfig.SPRINT_BINDING_SHIFT, config.sprintBinding)
     }
+
+    @Test
+    fun landscapeCornerAndDoubleTapSurviveRoundTrip() {
+        val original = ShooterModeConfig(
+            leftTapBinding = "KEY_SPACE",
+            leftDoubleTapBinding = "KEY_NUM_LOCK",
+            rightTapBinding = "NONE",
+            rightDoubleTapBinding = "KEY_R",
+            landscapeCornerRadius = 0.35f,
+        )
+        val restored = ShooterModeConfig.fromJson(original.toJson())
+        assertEquals("KEY_SPACE", restored.leftTapBinding)
+        assertEquals("KEY_NUM_LOCK", restored.leftDoubleTapBinding)
+        assertEquals("NONE", restored.rightTapBinding)
+        assertEquals("KEY_R", restored.rightDoubleTapBinding)
+        assertEquals(0.35f, restored.landscapeCornerRadius, 0.0001f)
+        assertEquals(0.5f, ShooterModeConfig.fromJson("{}").landscapeCornerRadius, 0.0001f)
+    }
 }
