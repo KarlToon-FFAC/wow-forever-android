@@ -107,9 +107,9 @@ class ShooterZoneTapTest {
 
     @Test
     fun holdingOneSideAllowsAnIndependentTapOnTheOtherSide() {
-        val taps = ShooterZoneTaps()
-        taps.start(7, 30f, 20f, 5L, Binding.KEY_NUM_LOCK)
-        taps.start(4, 90f, 20f, 500L, Binding.KEY_SPACE)
+        val taps = ShooterZoneTaps(32f)
+        taps.start(7, 30f, 20f, 5L, 0, Binding.KEY_NUM_LOCK, Binding.NONE)
+        taps.start(4, 90f, 20f, 500L, 1, Binding.KEY_SPACE, Binding.NONE)
         assertEquals(Binding.KEY_SPACE, taps.finish(4, 90f, 20f, 560L, 8, false))
         assertEquals(Binding.NONE, taps.finish(7, 30f, 20f, 570L, 8, false))
     }

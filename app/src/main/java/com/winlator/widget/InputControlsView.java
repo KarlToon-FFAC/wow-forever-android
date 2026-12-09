@@ -199,6 +199,8 @@ public class InputControlsView extends View {
 
     // Shooter mode state
     private boolean shooterModeActive = false;
+    /** When true (landscape Forever), stick/zone hits are limited to lower corner sectors. */
+    private boolean landscapeShooterCornersEnabled = false;
     // Dynamic joystick (left side in shooter mode)
     private int joystickPointerId = -1;
     private float joystickCenterX, joystickCenterY;
@@ -218,7 +220,7 @@ public class InputControlsView extends View {
     private final TouchpadPointerRouter touchpadPointers = new TouchpadPointerRouter();
     private final int lookThroughTouchSlop;
     private final ShooterQuadrantInput quadrantInput;
-    private final ShooterZoneTaps zoneTaps = new ShooterZoneTaps();
+    private final ShooterZoneTaps zoneTaps;
     private final Map<Binding, Runnable> zoneTapReleases = new EnumMap<>(Binding.class);
     // Right dynamic joystick (for gamepad_right_stick look type)
     private int rightJoystickPointerId = -1;
@@ -352,6 +354,8 @@ public class InputControlsView extends View {
     @SuppressLint("ResourceType")
     public InputControlsView(Context context) {
         super(context);
+        float zoneSlop = getResources().getDisplayMetrics().density * QuadrantDoubleTap.SLOP_DP;
+        zoneTaps = new ShooterZoneTaps(zoneSlop);
         quadrantInput = new ShooterQuadrantInput(this);
         gyroController = new GyroController(context, new GyroController.Listener() {
             @Override
@@ -1308,6 +1312,10 @@ public class InputControlsView extends View {
         invalidate();
     }
 
+    public void setLandscapeShooterCornersEnabled(boolean enabled) {
+        landscapeShooterCornersEnabled = enabled;
+    }
+
     public void setShooterModeConfig(ShooterModeConfig config) {
         releaseAllShooterInputs();
         commitGamepadState();
@@ -1858,6 +1866,15 @@ public class InputControlsView extends View {
         drawDynamicJoystick(canvas, joystickCenterX, joystickCenterY, joystickCurrentX, joystickCurrentY, joystickSizeMultiplier);
     }
 
+
+    /** Landscape shooter: only the lower-left / lower-right corner sectors accept stick/zone input. */
+    private boolean inLandscapeShooterCorner(float x, float y, boolean left) {
+        if (!landscapeShooterCornersEnabled) return true;
+        if (shooterModeConfig == null) return true;
+        return LandscapeShooterCorners.contains(x, y, getWidth(), getHeight(), left,
+                shooterModeConfig.getLandscapeCornerRadius());
+    }
+
     private boolean isLeftSideTouch(float x) {
         float split = shooterModeConfig != null ? shooterModeConfig.getMovementZoneSplit() : 0.5f;
         return x < getWidth() * split;
@@ -2005,14 +2022,20 @@ public class InputControlsView extends View {
                 }
                 return true;
             }
-            if (isLeftSideTouch(x)) {
+            boolean left = isLeftSideTouch(x);
+            if (!inLandscapeShooterCorner(x, y, left)) {
+                return false; // outside landscape corner sector — pass through to the game
+            }
+            if (left) {
                 handled = startShooterJoystickPointer(pointerId, x, y);
             } else {
                 handled = startRightSideShooterPointer(pointerId, x, y, null);
             }
             if (handled && !overControl && shooterModeConfig != null) {
-                String name = isLeftSideTouch(x) ? shooterModeConfig.getLeftTapBinding() : shooterModeConfig.getRightTapBinding();
-                zoneTaps.start(pointerId, x, y, eventTime, Binding.fromString(name));
+                String singleName = left ? shooterModeConfig.getLeftTapBinding() : shooterModeConfig.getRightTapBinding();
+                String doubleName = left ? shooterModeConfig.getLeftDoubleTapBinding() : shooterModeConfig.getRightDoubleTapBinding();
+                zoneTaps.start(pointerId, x, y, eventTime, left ? 0 : 1,
+                        Binding.fromString(singleName), Binding.fromString(doubleName));
                 if (radialMenuOpen) zoneTaps.suppressPendingTaps();
             }
         }

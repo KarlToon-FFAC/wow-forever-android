@@ -92,4 +92,21 @@ class CharacterLayoutBindingsTest {
         reopened.set(1, null, null)
         assertNull(resolve(1, main))
     }
+
+    @Test fun landscapeBindingsAreIndependentOfPortraitAndPreserveLegacyKeys() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = CharacterLayoutBindings(context)
+        val hero = WowCharacter("鬼头大王", "一服", "Player-1")
+        store.set(1, null, 2) // legacy portrait default
+        store.set(1, hero, 6) // legacy portrait character
+        store.set(1, null, 4, LayoutOrientation.LANDSCAPE)
+        store.set(1, hero, 8, LayoutOrientation.LANDSCAPE)
+        assertEquals(6, store.resolve(1, hero) { true }) // portrait character binding unchanged
+        assertEquals(6, store.get(1, hero, LayoutOrientation.PORTRAIT))
+        assertEquals(4, store.resolve(1, null, LayoutOrientation.LANDSCAPE) { true })
+        assertEquals(8, store.resolve(1, hero, LayoutOrientation.LANDSCAPE) { true })
+        store.set(1, hero, null, LayoutOrientation.LANDSCAPE)
+        assertEquals(4, store.resolve(1, hero, LayoutOrientation.LANDSCAPE) { true })
+        assertEquals(6, store.resolve(1, hero, LayoutOrientation.PORTRAIT) { true })
+    }
 }
