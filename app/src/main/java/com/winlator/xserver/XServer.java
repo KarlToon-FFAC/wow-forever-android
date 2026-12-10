@@ -95,6 +95,21 @@ public class XServer {
         return until != 0 && System.nanoTime() / 1_000_000L < until;
     }
 
+    /**
+     * Updates {@link #screenInfo} and resizes the root (and matching desktop) windows.
+     * Call under the window-manager lock from the UI thread or a controlled worker.
+     *
+     * @return number of root children resized (0 if only the root changed or size was unchanged)
+     */
+    public int resizeScreen(int width, int height) {
+        if (width <= 0 || height <= 0) throw new IllegalArgumentException("invalid screen size");
+        if (screenInfo.width == width && screenInfo.height == height) return 0;
+        try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.DRAWABLE_MANAGER)) {
+            screenInfo.setSize(width, height);
+            return windowManager.resizeScreen((short) width, (short) height);
+        }
+    }
+
     public boolean isRelativeMouseMovement() {
         return relativeMouseMovement;
     }

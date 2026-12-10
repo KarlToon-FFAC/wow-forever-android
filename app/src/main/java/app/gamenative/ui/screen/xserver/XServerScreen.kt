@@ -2,11 +2,11 @@ package app.gamenative.ui.screen.xserver
 
 import androidx.core.view.doOnLayout
 import app.gamenative.ui.screen.wow.PORTRAIT_GAME_PERCENT
+import app.gamenative.ui.screen.wow.SPLIT_HUD_ENABLED
 import app.gamenative.ui.screen.wow.PORTRAIT_CONTROLS_PERCENT
 import app.gamenative.ui.screen.wow.CONTAINER_ID
 import app.gamenative.ui.screen.wow.effectiveShooterConfig
 import app.gamenative.ui.screen.wow.saveWowMouseButton
-import app.gamenative.ui.screen.wow.SPLIT_HUD_ENABLED
 import com.winlator.inputcontrols.ControlElement
 import android.app.Activity
 import android.content.Context
@@ -108,6 +108,7 @@ import app.gamenative.externaldisplay.ExternalDisplaySwapController
 import app.gamenative.externaldisplay.SwapInputOverlayView
 import app.gamenative.ui.component.LsfgQuickMenuState
 import app.gamenative.ui.component.PerformanceQuickMenuState
+import app.gamenative.ui.component.OrientationQuickMenuState
 import app.gamenative.ui.component.QuickMenu
 import app.gamenative.ui.component.dialog.labelResource
 import app.gamenative.ui.component.QuickMenuAction
@@ -279,6 +280,7 @@ private data class XServerViewReleaseBinding(
     val screenWidth: Int,
     var hudPanel: FrameLayout? = null,
     var layoutToggle: android.widget.Button? = null,
+    var orientationSlots: OrientationViewSlots? = null,
 )
 
 private data class ControllerSlotUiState(
@@ -479,9 +481,13 @@ fun XServerScreen(
         PluviaApp.setActiveSuspendPolicy(suspendPolicy)
     }
 
+    // Runtime portrait flag: can flip in-game without recreating the X server view.
+    var livePortrait by remember(container.id) { mutableStateOf(container.isPortraitMode) }
+    var orientationSwitchBusy by remember { mutableStateOf(false) }
+
     PluviaApp.events.emit(
         AndroidEvent.SetAllowedOrientation(
-            if (container.isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
+            if (livePortrait) EnumSet.of(Orientation.PORTRAIT)
             else PrefManager.allowedOrientation,
         ),
     )
@@ -622,7 +628,7 @@ fun XServerScreen(
     }
     var bindingRevision by remember { mutableIntStateOf(0) }
     var lastResolvedLayout by remember(container) { mutableStateOf<Triple<app.gamenative.actionbar.WowCharacter?, LayoutOrientation, Int?>?>(null) }
-    val layoutOrientation = if (container.isPortraitMode) LayoutOrientation.PORTRAIT else LayoutOrientation.LANDSCAPE
+    val layoutOrientation = if (livePortrait) LayoutOrientation.PORTRAIT else LayoutOrientation.LANDSCAPE
     DisposableEffect(container) { onDispose { container.sessionLayoutId = null } }
     LaunchedEffect(gameRoot, xServerView, physicalControllerHandler, wowCharacter, bindingRevision, gyroOverlaySuppressed, layoutOrientation) {
         val account = wowLayoutAccount ?: return@LaunchedEffect
@@ -1838,11 +1844,11 @@ fun XServerScreen(
         }
     }
 
-    val isPortrait = container.isPortraitMode
+    val isPortrait = livePortrait
     val splitHud = isPortrait && SPLIT_HUD_ENABLED
     // var launchedView by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
-        key(isPortrait) {
+        // Do not key(isPortrait): recreating AndroidView can black-screen the GL/Vulkan surface.
         AndroidView(
         modifier = Modifier
             .fillMaxSize()
@@ -1948,24 +1954,23 @@ fun XServerScreen(
         factory = { context ->
             Timber.i("Creating XServerView and XServer")
             val dm = context.resources.displayMetrics
-            val screenWidth = if (isPortrait) minOf(dm.widthPixels, dm.heightPixels) else dm.widthPixels
+            val screenWidth = if (isPortrait) minOf(dm.widthPixels, dm.heightPixels) else maxOf(dm.widthPixels, dm.heightPixels)
             val mainRoot = FrameLayout(context)
-            val split = if (isPortrait) {
-                LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setBackgroundColor(Color.TRANSPARENT)
-                }
-            } else null
-            if (split != null && !splitHud) mainRoot.addView(split)
+            // Always build the portrait-capable split so in-game orientation flips can relayout
+            // without recreating this AndroidView / XServerView.
+            val split = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.TRANSPARENT)
+            }
+            if (!splitHud) mainRoot.addView(split)
             val frameLayout = if (splitHud) {
                 FrameLayout(context).also { mainRoot.addView(it) }
-            } else if (split != null) {
+            } else {
                 val top = FrameLayout(context)
                 top.setBackgroundColor(Color.BLACK)
-                split.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, PORTRAIT_GAME_PERCENT.toFloat()))
+                val gameWeight = if (isPortrait) PORTRAIT_GAME_PERCENT.toFloat() else 100f
+                split.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, gameWeight))
                 top
-            } else {
-                mainRoot
             }
             val appId = appId
             val usrGlibc: Boolean = container.getContainerVariant().equals(Container.GLIBC, ignoreCase = true)
@@ -2403,10 +2408,9 @@ fun XServerScreen(
             PluviaApp.xServerView = xServerView
 
             val zoomEnabled = isPortrait && !splitHud
-            val gameHost = (if (isPortrait) PortraitZoomHost(context, zoomEnabled = zoomEnabled).apply {
+            val gameHost = PortraitZoomHost(context, zoomEnabled = zoomEnabled).apply {
                 onWheel = { x, y, ticks -> PluviaApp.touchpadView?.sendWheelAt(x, y, ticks) }
                 useThreeFingerWheel = { !currentGestureConfig.threeFingerDragEnabled }
-            } else FrameLayout(context)).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     portraitGameHostHeight(
@@ -2443,7 +2447,7 @@ fun XServerScreen(
                     )
                 }
             }
-            val touchpadHost = if (isPortrait) gameContent else frameLayout
+            val touchpadHost = gameContent
             touchpadHost.addView(PluviaApp.touchpadView)
 
             PluviaApp.inputControlsManager = InputControlsManager(context)
@@ -2564,88 +2568,91 @@ fun XServerScreen(
 
             xServerView.getxServer().winHandler.setInputControlsView(PluviaApp.inputControlsView)
 
-            // Add InputControlsView (portrait: inside fixed-height container at bottom; landscape: overlay)
-            if (split != null) {
-                if (splitHud) {
-                    // The renderer spans the phone. Empty upper overlay passes input through to it.
-                    split.addView(View(context), LinearLayout.LayoutParams(-1, 0, PORTRAIT_GAME_PERCENT.toFloat()))
-                    mainRoot.addView(split)
-                }
-                val controlsContainer = FrameLayout(context).apply {
-                    setBackgroundColor(if (splitHud) Color.TRANSPARENT else Color.BLACK)
-                }
-                split.addView(controlsContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, PORTRAIT_CONTROLS_PERCENT.toFloat()))
-                // Overlay the whole phone so buttons can sit on the game (upper half). Saved Y stays
-                // relative to this dock so existing portrait layouts do not jump. InputControlsView
-                // must pass empty upper-half taps through to the canvas and keep shooter quadrants
-                // inside the lower dock — the overlay is not a full-screen four-quadrant surface.
-                icView.setLayoutOriginFraction(PORTRAIT_GAME_PERCENT / 100f)
-                val overlayIndex = (0 until mainRoot.childCount).firstOrNull { child ->
-                    val v = mainRoot.getChildAt(child)
-                    v is RadialMenuOverlayView || v is NameplateHighlightView
-                } ?: mainRoot.childCount
-                mainRoot.addView(icView, overlayIndex, FrameLayout.LayoutParams(
+            // Dual-mode split: portrait keeps a lower controls band; landscape collapses it.
+            if (splitHud) {
+                // The renderer spans the phone. Empty upper overlay passes input through to it.
+                split.addView(View(context), LinearLayout.LayoutParams(-1, 0, PORTRAIT_GAME_PERCENT.toFloat()))
+                mainRoot.addView(split)
+            }
+            val controlsContainer = FrameLayout(context).apply {
+                setBackgroundColor(if (splitHud) Color.TRANSPARENT else Color.BLACK)
+            }
+            val controlsWeight = if (isPortrait) PORTRAIT_CONTROLS_PERCENT.toFloat() else 0f
+            split.addView(
+                controlsContainer,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, controlsWeight),
+            )
+            if (!isPortrait) controlsContainer.visibility = View.GONE
+            // Overlay the whole phone so buttons can sit on the game (upper half). Saved Y stays
+            // relative to this dock so existing portrait layouts do not jump. InputControlsView
+            // must pass empty upper-half taps through to the canvas and keep shooter quadrants
+            // inside the lower dock — the overlay is not a full-screen four-quadrant surface.
+            icView.setLayoutOriginFraction(if (isPortrait) PORTRAIT_GAME_PERCENT / 100f else 0f)
+            val overlayIndex = (0 until mainRoot.childCount).firstOrNull { child ->
+                val v = mainRoot.getChildAt(child)
+                v is RadialMenuOverlayView || v is NameplateHighlightView
+            } ?: mainRoot.childCount
+            mainRoot.addView(icView, overlayIndex, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ))
+            val density = context.resources.displayMetrics.density
+            val floatingChrome = FrameLayout(context).apply {
+                isClickable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                visibility = if (isPortrait) View.VISIBLE else View.GONE
+            }
+            mainRoot.addView(
+                floatingChrome,
+                mainRoot.indexOfChild(icView) + 1,
+                FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                ))
-                // 「还原屏幕」 used to sit as a sibling above icView inside controlsContainer. After
-                // #20/#23 icView became a full-screen overlay that claims the lower dock (shooter
-                // quadrants), so the button under it stopped receiving taps. Keep a pass-through
-                // chrome layer above icView so only the floating column intercepts.
-                val density = context.resources.displayMetrics.density
-                val floatingChrome = FrameLayout(context).apply {
-                    isClickable = false
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-                mainRoot.addView(
-                    floatingChrome,
-                    mainRoot.indexOfChild(icView) + 1,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    ),
-                )
-                val zoomHost = gameHost as PortraitZoomHost
-                fun controlsBandTop(): Int =
-                    (mainRoot.height * PORTRAIT_GAME_PERCENT / 100f).roundToInt()
-                val floatingControls = zoomHost.attachFloatingControls(floatingChrome, controlsBandTop())
-                val floatingChromeLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                    zoomHost.setFloatingControlsTopInset(controlsBandTop())
-                }
-                mainRoot.addOnLayoutChangeListener(floatingChromeLayoutListener)
-                (mainRoot.tag as? XServerViewReleaseBinding)?.floatingChromeLayoutListener =
-                    floatingChromeLayoutListener
-                mainRoot.post { zoomHost.setFloatingControlsTopInset(controlsBandTop()) }
-                if (splitHud) {
-                    val binding = mainRoot.tag as XServerViewReleaseBinding
-                    binding.hudPanel = controlsContainer
-                    binding.layoutToggle = android.widget.Button(context).apply {
-                        isAllCaps = false
-                        textSize = 12f
-                        minHeight = 0
-                        minimumHeight = 0
-                        setOnClickListener { onQuickMenuItemSelected(QuickMenuAction.INPUT_CONTROLS) }
-                        floatingControls.addView(this, LinearLayout.LayoutParams(-2, -2))
-                    }
-                }
-                if (container.id == CONTAINER_ID) {
-                    val mouseHoldHint = PortraitMouseHoldHint(context)
-                    floatingControls.addView(mouseHoldHint, LinearLayout.LayoutParams(-2, -2).apply {
-                        topMargin = (4 * density).toInt()
-                    })
-                    PluviaApp.touchpadView?.setPortraitMouseHoldListener(mouseHoldHint::updateUpper)
-                    icView.setPortraitMouseHoldListener(mouseHoldHint::updateLower)
-                }
-                performanceHudHost = controlsContainer
-            } else {
-                frameLayout.addView(icView)
-                performanceHudHost = frameLayout
-                if (container.id == CONTAINER_ID) {
-                    val dragHint = LandscapeDragHint(context)
-                    dragHint.attachTo(frameLayout)
-                    PluviaApp.touchpadView?.setLandscapeDragHintListener { dragHint.setDragging(it) }
+                ),
+            )
+            val zoomHost = gameHost
+            fun controlsBandTop(): Int =
+                (mainRoot.height * PORTRAIT_GAME_PERCENT / 100f).roundToInt()
+            val floatingControls = zoomHost.attachFloatingControls(floatingChrome, controlsBandTop())
+            val floatingChromeLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                if (livePortrait) zoomHost.setFloatingControlsTopInset(controlsBandTop())
+            }
+            mainRoot.addOnLayoutChangeListener(floatingChromeLayoutListener)
+            (mainRoot.tag as? XServerViewReleaseBinding)?.floatingChromeLayoutListener =
+                floatingChromeLayoutListener
+            mainRoot.post { if (isPortrait) zoomHost.setFloatingControlsTopInset(controlsBandTop()) }
+            if (splitHud) {
+                val binding = mainRoot.tag as XServerViewReleaseBinding
+                binding.hudPanel = controlsContainer
+                binding.layoutToggle = android.widget.Button(context).apply {
+                    isAllCaps = false
+                    textSize = 12f
+                    minHeight = 0
+                    minimumHeight = 0
+                    setOnClickListener { onQuickMenuItemSelected(QuickMenuAction.INPUT_CONTROLS) }
+                    floatingControls.addView(this, LinearLayout.LayoutParams(-2, -2))
                 }
             }
+            if (container.id == CONTAINER_ID) {
+                val mouseHoldHint = PortraitMouseHoldHint(context)
+                floatingControls.addView(mouseHoldHint, LinearLayout.LayoutParams(-2, -2).apply {
+                    topMargin = (4 * density).toInt()
+                })
+                PluviaApp.touchpadView?.setPortraitMouseHoldListener(mouseHoldHint::updateUpper)
+                icView.setPortraitMouseHoldListener(mouseHoldHint::updateLower)
+                val dragHint = LandscapeDragHint(context)
+                dragHint.attachTo(frameLayout)
+                PluviaApp.touchpadView?.setLandscapeDragHintListener { dragHint.setDragging(it) }
+            }
+            performanceHudHost = if (isPortrait) controlsContainer else frameLayout
+            (mainRoot.tag as? XServerViewReleaseBinding)?.orientationSlots = OrientationViewSlots(
+                mainRoot = mainRoot,
+                split = split,
+                gamePane = frameLayout,
+                controlsPane = controlsContainer,
+                floatingChrome = floatingChrome,
+                landscapeDragHintHost = frameLayout,
+            )
             val configuredExternalMode = ExternalDisplayInputController.fromConfig(container.externalDisplayMode)
             val swapEnabled = container.isExternalDisplaySwap
 
@@ -2832,7 +2839,6 @@ fun XServerScreen(
             view.tag = null
         },
     )
-        }
 
         // Click highlight overlay (gesture overhaul)
         if (currentGestureConfig.showClickHighlight && clickHighlightPoints.isNotEmpty()) {
@@ -2952,6 +2958,80 @@ fun XServerScreen(
             )
         }
 
+        fun switchInGameOrientation() {
+            if (orientationSwitchBusy) return
+            val toPortrait = !livePortrait
+            val root = gameRoot ?: return
+            val binding = root.tag as? XServerViewReleaseBinding ?: return
+            val slots = binding.orientationSlots ?: return
+            val server = (xServerView ?: binding.xServerView).getxServer()
+            val dm = root.resources.displayMetrics
+            val windowW = root.width.takeIf { it > 0 } ?: dm.widthPixels
+            val windowH = root.height.takeIf { it > 0 } ?: dm.heightPixels
+            val storedPortrait = container.getExtra(app.gamenative.ui.screen.wow.InGameOrientation.EXTRA_PORTRAIT_SIZE)
+            val storedLandscape = container.getExtra(app.gamenative.ui.screen.wow.InGameOrientation.EXTRA_LANDSCAPE_SIZE)
+            val landscapeBase = storedLandscape?.takeIf { app.gamenative.ui.screen.wow.InGameOrientation.parseSize(it) != null }
+                ?: PrefManager.screenSize.takeIf { app.gamenative.ui.screen.wow.InGameOrientation.parseSize(it) != null }
+                ?: "1920x1080"
+            val target = app.gamenative.ui.screen.wow.InGameOrientation.sizeForSwitch(
+                toPortrait = toPortrait,
+                storedPortrait = storedPortrait,
+                storedLandscape = storedLandscape,
+                windowWidth = windowW,
+                windowHeight = windowH,
+                landscapeBaseSize = landscapeBase,
+            ) ?: return
+            orientationSwitchBusy = true
+            dismissOverlayMenu()
+            val portraitSize = storedPortrait ?: if (toPortrait) target else container.screenSize
+            val landscapeSize = storedLandscape ?: if (!toPortrait) target else container.screenSize
+            try {
+                InGameOrientationSwitch.applyAndroidLayout(
+                    slots = slots,
+                    portrait = toPortrait,
+                    icView = PluviaApp.inputControlsView,
+                    touchpad = PluviaApp.touchpadView,
+                    containerId = container.id,
+                    wowContainerId = CONTAINER_ID,
+                )
+                (slots.gamePane.getChildAt(0) as? PortraitZoomHost)?.setZoomEnabled(toPortrait && !SPLIT_HUD_ENABLED)
+                val children = InGameOrientationSwitch.resizeDesktopAndRestartGx(server, toPortrait, target)
+                Timber.i(
+                    "In-game orientation -> %s size=%s xChildren=%s",
+                    if (toPortrait) "portrait" else "landscape",
+                    target,
+                    children,
+                )
+                InGameOrientationSwitch.persistChoice(
+                    context = context,
+                    container = container,
+                    portrait = toPortrait,
+                    screenSize = target,
+                    portraitSize = if (toPortrait) target else portraitSize,
+                    landscapeSize = if (!toPortrait) target else landscapeSize,
+                )
+                livePortrait = toPortrait
+                lastResolvedLayout = null
+                // Force layout binding refresh for the new orientation.
+                bindingRevision++
+                PluviaApp.events.emit(
+                    AndroidEvent.SetAllowedOrientation(
+                        if (toPortrait) EnumSet.of(Orientation.PORTRAIT)
+                        else PrefManager.allowedOrientation,
+                    ),
+                )
+                // Ask the renderer to recompute letterbox against the new screenInfo.
+                (xServerView?.renderer as? GLRenderer)?.setViewportNeedsUpdate(true)
+                (xServerView as? XServerView)?.post {
+                    runCatching { (xServerView as XServerView).refreshPresentationSurface() }
+                }
+            } catch (t: Throwable) {
+                Timber.e(t, "In-game orientation switch failed")
+            } finally {
+                orientationSwitchBusy = false
+            }
+        }
+
         QuickMenu(
             isVisible = showQuickMenu,
             onDismiss = dismissOverlayMenu,
@@ -2961,6 +3041,7 @@ fun XServerScreen(
             glRenderer = xServerView?.renderer as? GLRenderer,
             container = container,
             displaySizes = displaySizes,
+            orientation = OrientationQuickMenuState(isPortrait = livePortrait, onSwitch = { switchInGameOrientation() }),
             onDisplayRefresh = (xServerView as? XServerView)?.takeIf { isPortrait && it.renderer is VulkanRenderer }?.let { surface ->
                 { dismissOverlayMenu(); surface.post { surface.refreshPresentationSurface() }; Unit }
             },

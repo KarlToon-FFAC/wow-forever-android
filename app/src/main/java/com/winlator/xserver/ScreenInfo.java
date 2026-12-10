@@ -1,8 +1,8 @@
 package com.winlator.xserver;
 
 public class ScreenInfo {
-    public final short width;
-    public final short height;
+    public short width;
+    public short height;
 
     public ScreenInfo(String value) {
         String[] parts = value.split("x");
@@ -11,6 +11,12 @@ public class ScreenInfo {
     }
 
     public ScreenInfo(int width, int height) {
+        this.width = (short)width;
+        this.height = (short)height;
+    }
+
+    /** Updates the logical screen size in place so clients keep the same ScreenInfo instance. */
+    public void setSize(int width, int height) {
         this.width = (short)width;
         this.height = (short)height;
     }
