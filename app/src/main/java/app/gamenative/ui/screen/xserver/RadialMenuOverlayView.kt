@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
@@ -246,18 +248,20 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
 
-    /** Level + name under an enemy badge; colour matches the number. Allows wrap/truncation. */
+    private val enemyNameShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = PorterDuffColorFilter(Color.BLACK, PorterDuff.Mode.SRC_IN)
+    }
+    private val enemyNameTintPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val enemyNameTintFilters = HashMap<Int, PorterDuffColorFilter>(12)
+    private val enemyNameRect = RectF()
+
+    /** Level + name under an enemy badge; colour matches the number. Allows wrap/truncation, and falls back to the rendered WoW FontString bitmap for Midnight secret names inside dungeons. */
     private fun drawEnemySubtitle(canvas: Canvas, enemy: Int, x: Float, top: Float, maxWidth: Float, maxHeight: Float) {
         val slot = EnemySync.slot(enemy) ?: return
         val level = slot.level
         val name = slot.unitName.trim()
-        if (level <= 0 && name.isEmpty()) return
-        val line = buildString {
-            if (level > 0) append(level)
-            if (level > 0 && name.isNotEmpty()) append(' ')
-            append(name)
-        }
-        if (line.isEmpty()) return
+        val nameBmp = if (name.isEmpty()) EnemySync.nameBitmap(enemy) else null
+        if (level <= 0 && name.isEmpty() && nameBmp == null) return
         val oldSize = textPaint.textSize
         val oldBold = textPaint.isFakeBoldText
         val oldColor = textPaint.color
@@ -265,20 +269,51 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.isFakeBoldText = false
         textPaint.textSize = min(textSizePx * 0.72f, maxHeight * 0.45f).coerceAtLeast(8f * density)
-        textPaint.color = enemyColor(enemy)
+        val color = enemyColor(enemy)
+        textPaint.color = color
         val width = maxWidth.coerceAtLeast(1f)
-        // Prefer two lines: first "Lv.N", second truncated name when both present and wide.
-        if (level > 0 && name.isNotEmpty() && textPaint.measureText(line) > width) {
-            val lv = "Lv.$level"
-            val nameFitted = fitLabel(name, width)
+        if (name.isEmpty() && nameBmp != null && !nameBmp.isRecycled && nameBmp.width > 0 && nameBmp.height > 0) {
             val lineH = -textPaint.ascent() + textPaint.descent()
-            canvas.drawText(lv, x, top - textPaint.ascent(), textPaint)
-            if (nameFitted.isNotEmpty() && lineH * 2 <= maxHeight * 1.15f) {
-                canvas.drawText(nameFitted, x, top - textPaint.ascent() + lineH * 1.05f, textPaint)
+            var bmpTop = top
+            if (level > 0) {
+                canvas.drawText("Lv.$level", x, top - textPaint.ascent(), textPaint)
+                bmpTop = top + lineH * 1.02f
             }
+            val availH = ((top + maxHeight * 1.18f) - bmpTop).coerceAtLeast(lineH * 0.85f)
+            val targetH = min(availH, lineH * 1.15f).coerceAtLeast(8f * density)
+            val scale = min(width / nameBmp.width.toFloat(), targetH / nameBmp.height.toFloat())
+            val drawW = nameBmp.width * scale
+            val drawH = nameBmp.height * scale
+            val left = x - drawW * 0.5f
+            val offset = 0.9f * density
+            enemyNameRect.set(left + offset, bmpTop + offset, left + drawW + offset, bmpTop + drawH + offset)
+            canvas.drawBitmap(nameBmp, null, enemyNameRect, enemyNameShadowPaint)
+            enemyNameTintPaint.colorFilter = enemyNameTintFilters.getOrPut(color) {
+                PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+            }
+            enemyNameRect.set(left, bmpTop, left + drawW, bmpTop + drawH)
+            canvas.drawBitmap(nameBmp, null, enemyNameRect, enemyNameTintPaint)
         } else {
-            val fitted = fitLabel(line, width)
-            if (fitted.isNotEmpty()) canvas.drawText(fitted, x, top - textPaint.ascent(), textPaint)
+            val line = buildString {
+                if (level > 0) append(level)
+                if (level > 0 && name.isNotEmpty()) append(' ')
+                append(name)
+            }
+            if (line.isNotEmpty()) {
+                // Prefer two lines: first "Lv.N", second truncated name when both present and wide.
+                if (level > 0 && name.isNotEmpty() && textPaint.measureText(line) > width) {
+                    val lv = "Lv.$level"
+                    val nameFitted = fitLabel(name, width)
+                    val lineH = -textPaint.ascent() + textPaint.descent()
+                    canvas.drawText(lv, x, top - textPaint.ascent(), textPaint)
+                    if (nameFitted.isNotEmpty() && lineH * 2 <= maxHeight * 1.15f) {
+                        canvas.drawText(nameFitted, x, top - textPaint.ascent() + lineH * 1.05f, textPaint)
+                    }
+                } else {
+                    val fitted = fitLabel(line, width)
+                    if (fitted.isNotEmpty()) canvas.drawText(fitted, x, top - textPaint.ascent(), textPaint)
+                }
+            }
         }
         textPaint.textSize = oldSize
         textPaint.isFakeBoldText = oldBold

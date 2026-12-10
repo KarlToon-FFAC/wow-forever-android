@@ -100,4 +100,30 @@ class PartyMonitorFaceTest {
         assertFalse(copied.isPartyMonitorShowSelf)
         assertTrue(loaded.boundingBox.width() > 0 && loaded.boundingBox.height() > 0)
     }
+
+    @Test
+    fun drawsTargetedPartyMemberMarkerAcrossNormalThreatAndCompactTiles() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        val view = android.view.View(context)
+        val members = listOf(
+            PartyMember(1, true, 2, false, false, 10, "自己", 100, threatStatus = -1, targeted = false),
+            PartyMember(2, true, 1, false, false, 11, "坦克队友", 80, threatStatus = 3, targeted = true),
+            PartyMember(3, true, 5, false, false, 12, "治疗队友", 90, threatStatus = 0, targeted = true),
+        )
+        val now = android.os.SystemClock.uptimeMillis()
+        PartySync.update(PartyFrame(members), now)
+
+        val slots = PartyMonitorFace.buildSlots(showSelf = true, editMode = false, members, emptyList())
+        assertFalse(slots[0].member!!.targeted)
+        assertTrue(slots[1].member!!.targeted)
+        assertTrue(slots[2].member!!.targeted)
+
+        val bmp = android.graphics.Bitmap.createBitmap(320, 240, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        // Wide grid (pill badge) and compact horizontal strip (reticle-only).
+        PartyMonitorFace.draw(view, canvas, Rect(0, 0, 300, 180), PartyMonitorFace.LAYOUT_GRID_2X3, true, 0, 255, false, false)
+        PartyMonitorFace.draw(view, canvas, Rect(0, 190, 220, 214), PartyMonitorFace.LAYOUT_HORIZONTAL_5X1, true, 0, 255, false, false)
+        // Edit mode preview also highlights targeted member 2.
+        PartyMonitorFace.draw(view, canvas, Rect(0, 0, 300, 180), PartyMonitorFace.LAYOUT_GRID_2X3, true, 0, 255, true, true)
+    }
 }

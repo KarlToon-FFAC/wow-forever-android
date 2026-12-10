@@ -12,6 +12,8 @@ internal data class PartyMember(
     val healthMeasured: Boolean = false,
     /** Member's own threat status 0..3 from UnitThreatSituation(unit), or -1 when none/unknown. */
     val threatStatus: Int = -1,
+    /** True when this member is the player's current target (`UnitIsUnit(unit, "target")`). */
+    val targeted: Boolean = false,
 ) {
     /** Class token ("WARRIOR"...), or an empty string while the class is unknown. */
     val classToken: String get() = PartyClasses.token(classId)
@@ -62,6 +64,7 @@ internal object PartyWire {
         var sum = 0
         for (pos in start until start + 4) sum = wireSum(sum, grid.word(pos))
         val members = ArrayList<PartyMember>(ENTRIES)
+        val secretTargetFlags = BooleanArray(ENTRIES)
         for (e in 0 until ENTRIES) {
             val base = start + 4 + e * ENTRY_CELLS
             val bits = grid.word(base)
@@ -71,7 +74,11 @@ internal object PartyWire {
             val classId = bits ushr 1 and 15
             val exists = bits and 1 != 0
             val threatCode = bits ushr 7 and 7
-            if (bits > 639 || threatCode > 4 || classId > PartyClasses.LAST || key > 511 || size > NAME_BYTES ||
+            val targetedReadable = bits and 1024 != 0
+            val targetedSecret = bits and 2048 != 0
+            val lowBits = bits and 1023
+            if (lowBits > 639 || bits > 3071 || (targetedReadable && targetedSecret) || threatCode > 4 ||
+                classId > PartyClasses.LAST || key > 511 || size > NAME_BYTES ||
                 (health > 100 && health != UNKNOWN_HEALTH) || (!exists && (bits != 0 || size != 0))) return null
             for (pos in base until base + 4) sum = wireSum(sum, grid.word(pos))
             val bytes = ByteArray(size)
@@ -83,17 +90,26 @@ internal object PartyWire {
             }
             // A name that is not valid UTF-8 is dropped; the member still counts.
             val name = try { bytes.decodeToString(0, size, true) } catch (_: java.nio.charset.CharacterCodingException) { "" }
+            secretTargetFlags[e] = exists && targetedSecret
             members += PartyMember(e + 1, exists, classId, bits and 32 != 0, bits and 64 != 0, key, name,
                 if (health == UNKNOWN_HEALTH) -1 else health,
-                threatStatus = if (threatCode in 1..4) threatCode - 1 else -1)
+                threatStatus = if (threatCode in 1..4) threatCode - 1 else -1,
+                targeted = exists && targetedReadable)
         }
         if (sum != grid.word(start + 4 + ENTRIES * ENTRY_CELLS)) return null
         val row = stripRow(start)
         return PartyFrame(members.mapIndexed { e, m ->
-            if (!m.exists || m.healthPercent >= 0) m
+            var updated = m
+            if (secretTargetFlags[e]) {
+                val cellPos = start + CELLS + e
+                if (grid.fits(cellPos) && grid.word(cellPos) >= 0x888) {
+                    updated = updated.copy(targeted = true)
+                }
+            }
+            if (!updated.exists || updated.healthPercent >= 0) updated
             else {
                 val fill = grid.partyStripFill(e, row)
-                if (fill < 0f) m else m.copy(healthPercent = Math.round(fill * 100f).coerceIn(0, 100), healthMeasured = true)
+                if (fill < 0f) updated else updated.copy(healthPercent = Math.round(fill * 100f).coerceIn(0, 100), healthMeasured = true)
             }
         })
     }

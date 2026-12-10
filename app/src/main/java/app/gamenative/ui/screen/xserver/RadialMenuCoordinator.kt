@@ -540,6 +540,12 @@ class RadialMenuCoordinator(
         } else clampCenter(point)
         wheelCenter.set(center)
         overlayView.show(menu, center.x, center.y, grid, slots, inputControlsView?.activeControlLayer)
+        if (menu.isNearbyEnemies || slots.any { it.enemyIndex > 0 }) {
+            app.gamenative.actionbar.EnemySync.onNameBitmapsUpdated = { overlayView.postInvalidate() }
+            if (app.gamenative.actionbar.EnemySync.nearby().any { it.unitName.isBlank() }) {
+                app.gamenative.actionbar.EnemyNameAtlas.requestCapture()
+            }
+        }
         return true
     }
 
@@ -550,6 +556,7 @@ class RadialMenuCoordinator(
         val fireDefaultTap = commit && slot == null && !browsedSelection && !menu.tapBindingCombo.isEmpty
         selectSlot(-1)
         stopNameplatePreview(forget = true)
+        app.gamenative.actionbar.EnemySync.onNameBitmapsUpdated = null
         overlayView.hide()
         inputControlsView?.setRadialMenuOpen(false)
         openMenu = null

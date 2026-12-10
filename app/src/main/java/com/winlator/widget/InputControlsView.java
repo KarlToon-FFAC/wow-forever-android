@@ -1248,6 +1248,7 @@ public class InputControlsView extends View {
         this.xServer = xServer;
         app.gamenative.actionbar.NavigationAutoRun.attachServer(xServer);
         app.gamenative.actionbar.RaidMarks.attachServer(xServer);
+        app.gamenative.actionbar.EnemyNameAtlas.attachServer(xServer);
         applyShooterMouseInputMode();
         createMouseMoveTimer();
     }

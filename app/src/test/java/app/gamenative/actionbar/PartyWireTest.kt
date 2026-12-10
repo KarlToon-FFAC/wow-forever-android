@@ -201,4 +201,34 @@ class PartyWireTest {
         })
         assertNull(frame(invalidThreat))
     }
+
+    @Test fun decodesReadableAndSecretTargetedPartyMember() {
+        // Readable target flag (bit 1024) on party1 (index 2) alongside threat status 3.
+        val readableTarget = resum(words.toMutableList().apply {
+            this[entryBase(1)] = this[entryBase(1)] + 4 * 128 + 1024
+        })
+        val decoded = frame(readableTarget)!!
+        assertFalse(decoded.member(1)!!.targeted)
+        assertTrue(decoded.member(2)!!.targeted)
+        assertEquals(3, decoded.member(2)!!.threatStatus)
+        assertFalse(decoded.member(3)!!.targeted)
+
+        // Secret target flag (bit 2048): lit cell right after party checksum marks party2 (index 3) as target.
+        val secretWords = resum(words.toMutableList().apply {
+            this[entryBase(1)] = this[entryBase(1)] + 2048
+            this[entryBase(2)] = this[entryBase(2)] + 2048
+            while (size <= start + PartyWire.CELLS + PartyWire.ENTRIES) add(0)
+            this[start + PartyWire.CELLS + 1] = 0x000
+            this[start + PartyWire.CELLS + 2] = 0xFFF
+        })
+        val secretDecoded = frame(secretWords)!!
+        assertFalse(secretDecoded.member(2)!!.targeted)
+        assertTrue(secretDecoded.member(3)!!.targeted)
+
+        // Setting both readable (1024) and secret (2048) bits together is rejected.
+        val invalidBoth = resum(words.toMutableList().apply {
+            this[entryBase(1)] = this[entryBase(1)] + 1024 + 2048
+        })
+        assertNull(frame(invalidBoth))
+    }
 }

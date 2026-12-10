@@ -82,6 +82,7 @@ class PhysicalControllerHandler(
     init {
         xServer?.let { app.gamenative.actionbar.NavigationAutoRun.attachServer(it) }
         xServer?.let { app.gamenative.actionbar.RaidMarks.attachServer(it) }
+        xServer?.let { app.gamenative.actionbar.EnemyNameAtlas.attachServer(it) }
     }
 
     private fun releaseActiveAxes(

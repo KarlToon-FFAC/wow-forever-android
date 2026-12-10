@@ -27,9 +27,10 @@ object PartyMonitorFace {
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tileRect = RectF()
     private val clipPath = Path()
+    private val innerRect = RectF()
     private val previewMembers = listOf(
         PartyMember(1, true, 1, false, false, 0, "自己", 100, threatStatus = -1),
-        PartyMember(2, true, 2, false, false, 0, "圣骑队友", 84, threatStatus = 3),
+        PartyMember(2, true, 2, false, false, 0, "圣骑队友", 84, threatStatus = 3, targeted = true),
         PartyMember(3, true, 5, false, false, 0, "牧师队友", 62, threatStatus = 0),
         PartyMember(4, true, 8, false, false, 0, "法师队友", 95, threatStatus = 2),
         PartyMember(5, true, 11, false, false, 0, "德鲁伊", 38, threatStatus = 1),
@@ -210,27 +211,44 @@ object PartyMonitorFace {
                 canvas.restore()
             }
 
-            // Border: threat urgency takes priority over class border when threatened (>= 1)
+            // Border: threat urgency stays visible on the outside; current target adds a crisp gold/white
+            // highlight (and an inner white frame when threatened so both states stay legible together).
+            val targeted = m.targeted
             val threatColor = threatColor(slot.effectiveThreat)
             strokePaint.color = when {
                 pressed -> Color.WHITE
                 threatColor != 0 -> scaleAlpha(threatColor, maxOf(0.85f, alphaScale))
+                targeted -> TARGET_COLOR
                 else -> scaleAlpha(look.stroke, alphaScale)
             }
             strokePaint.strokeWidth = when {
                 pressed -> 2.4f * density
                 slot.effectiveThreat >= 2 -> 2.1f * density
+                targeted -> 2.2f * density
                 slot.effectiveThreat == 1 -> 1.6f * density
                 else -> 1.1f * density
             }
             canvas.drawRoundRect(tileRect, corner, corner, strokePaint)
+            if (targeted && !pressed && threatColor != 0) {
+                val inset = 2.1f * density
+                if (tileRect.width() > inset * 4 && tileRect.height() > inset * 4) {
+                    innerRect.set(tileRect.left + inset, tileRect.top + inset, tileRect.right - inset, tileRect.bottom - inset)
+                    strokePaint.color = TARGET_COLOR
+                    strokePaint.strokeWidth = 1.4f * density
+                    canvas.drawRoundRect(innerRect, (corner - inset * 0.5f).coerceAtLeast(1f), (corner - inset * 0.5f).coerceAtLeast(1f), strokePaint)
+                }
+            }
 
             // Name & status text
             val nameSize = (cellH * 0.30f).coerceIn(8.5f * density, 14f * density)
             val statusSize = (nameSize * 0.82f).coerceAtLeast(7.5f * density)
             val padX = 4f * density
             val textY = if (cellH >= 28f * density) tileRect.top + cellH * 0.36f else tileRect.centerY()
-            drawOutlinedText(canvas, fitText(slot.label, cellW - padX * 2, nameSize, bold = true),
+            val targetReserve = if (targeted) {
+                drawTargetMarker(canvas, tileRect, textY, statusSize * 0.85f, padX, density, cellW >= 68f * density && cellH >= 28f * density)
+            } else 0f
+            val nameMaxW = (cellW - padX * 2 - targetReserve).coerceAtLeast(8f * density)
+            drawOutlinedText(canvas, fitText(slot.label, nameMaxW, nameSize, bold = true),
                 tileRect.left + padX, textY, nameSize, Paint.Align.LEFT, bold = true, alphaScale = alphaScale)
 
             val statusText = when {
@@ -252,6 +270,69 @@ object PartyMonitorFace {
                 canvas.drawCircle(tileRect.right - 5f * density, tileRect.top + 5f * density, 3f * density, fillPaint)
             }
         }
+    }
+
+    private const val TARGET_COLOR = 0xFFFDE047.toInt()
+
+    /**
+     * Draws a crisp target reticle (and "目标" pill on wider tiles) at top-right of a targeted party tile,
+     * returning the horizontal width reserved so the member's name never overlaps the marker.
+     */
+    private fun drawTargetMarker(
+        canvas: Canvas,
+        tile: RectF,
+        centerY: Float,
+        textSize: Float,
+        padX: Float,
+        density: Float,
+        showPillText: Boolean,
+    ): Float {
+        if (showPillText) {
+            val tag = "目标"
+            textPaint.textSize = textSize
+            textPaint.isFakeBoldText = true
+            textPaint.textAlign = Paint.Align.RIGHT
+            val tw = textPaint.measureText(tag)
+            val iconR = 3.2f * density
+            val pad = 2.8f * density
+            val pillW = pad + iconR * 2 + 2.5f * density + tw + pad
+            val baseline = centerY - (textPaint.ascent() + textPaint.descent()) * 0.5f
+            val top = baseline + textPaint.ascent() - 1f * density
+            val bottom = baseline + textPaint.descent() + 1f * density
+            val right = tile.right - padX
+            val left = right - pillW
+            fillPaint.color = Color.argb(225, 20, 24, 32)
+            canvas.drawRoundRect(left, top, right, bottom, 3f * density, 3f * density, fillPaint)
+            strokePaint.color = TARGET_COLOR
+            strokePaint.strokeWidth = 1f * density
+            canvas.drawRoundRect(left, top, right, bottom, 3f * density, 3f * density, strokePaint)
+            drawReticle(canvas, left + pad + iconR, (top + bottom) * 0.5f, iconR, density)
+            textPaint.style = Paint.Style.FILL
+            textPaint.color = TARGET_COLOR
+            canvas.drawText(tag, right - pad, baseline, textPaint)
+            return pillW + 3f * density
+        }
+        val r = minOf(4.2f * density, tile.height() * 0.22f)
+        val cx = tile.right - padX - r - 1f * density
+        val cy = centerY
+        fillPaint.color = Color.argb(210, 15, 20, 28)
+        canvas.drawCircle(cx, cy, r + 1.4f * density, fillPaint)
+        drawReticle(canvas, cx, cy, r, density)
+        return (r + 1.4f * density) * 2 + 3f * density
+    }
+
+    private fun drawReticle(canvas: Canvas, cx: Float, cy: Float, r: Float, density: Float) {
+        strokePaint.color = TARGET_COLOR
+        strokePaint.strokeWidth = 1.25f * density
+        canvas.drawCircle(cx, cy, r * 0.72f, strokePaint)
+        fillPaint.color = TARGET_COLOR
+        canvas.drawCircle(cx, cy, r * 0.24f, fillPaint)
+        val tick = r * 1.05f
+        val inner = r * 0.48f
+        canvas.drawLine(cx - tick, cy, cx - inner, cy, strokePaint)
+        canvas.drawLine(cx + inner, cy, cx + tick, cy, strokePaint)
+        canvas.drawLine(cx, cy - tick, cx, cy - inner, strokePaint)
+        canvas.drawLine(cx, cy + inner, cx, cy + tick, strokePaint)
     }
 
     private fun threatColor(status: Int): Int = when (status) {
