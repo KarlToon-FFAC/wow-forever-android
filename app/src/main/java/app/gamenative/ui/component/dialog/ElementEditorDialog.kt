@@ -1049,7 +1049,7 @@ fun ElementEditorDialog(
                                     Box(
                                         modifier = Modifier
                                             .size(26.dp)
-                                            .background(Color(0xFF000000 or previewRgb), CircleShape)
+                                            .background(Color(0xFF000000L or (previewRgb.toLong() and 0xFFFFFFL)), CircleShape)
                                             .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
                                     )
                                     NoExtractOutlinedTextField(
@@ -1103,7 +1103,7 @@ fun ElementEditorDialog(
                                         Box(
                                             modifier = Modifier
                                                 .size(26.dp)
-                                                .background(Color(0xFF000000 or preset), CircleShape)
+                                                .background(Color(0xFF000000L or (preset.toLong() and 0xFFFFFFL)), CircleShape)
                                                 .border(
                                                     width = if (isSelected) 3.dp else 1.dp,
                                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
