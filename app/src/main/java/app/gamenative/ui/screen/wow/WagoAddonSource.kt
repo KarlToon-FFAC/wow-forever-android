@@ -89,7 +89,13 @@ internal object WagoAddonSource {
         val data = addons?.optJSONArray("data") ?: JSONArray()
         val results = ArrayList<SearchResult>(data.length())
         for (i in 0 until data.length()) {
-            parseCard(data.optString(i))?.let(results::add)
+            // Newer Wago pages send each hit as an object; older pages sent a rendered HTML card string.
+            val row = when (val item = data.opt(i)) {
+                is JSONObject -> parseObjectCard(item)
+                is String -> parseCard(item)
+                else -> null
+            }
+            row?.let(results::add)
         }
         return SearchPage(results, page, lastPage)
     }
@@ -139,12 +145,45 @@ internal object WagoAddonSource {
         return SearchResult(name, slug, summary, author, updated)
     }
 
+    private fun parseObjectCard(card: JSONObject): SearchResult? {
+        val slug = text(card.optString("slug")).takeIf { it.isNotBlank() } ?: return null
+        return SearchResult(
+            name = text(card.optString("display_name")).ifBlank { slug },
+            slug = slug,
+            summary = text(card.optString("summary")),
+            author = text(card.optString("owner")),
+            updated = text(card.optString("updated")),
+        )
+    }
+
     private fun parseInertiaProps(html: String): JSONObject {
-        val encoded = DATA_PAGE.find(html)?.groupValues?.get(1)
-            ?: throw IOException("Wago 页面格式已变化，找不到目录数据")
-        return runCatching { JSONObject(decodeEntities(encoded)).optJSONObject("props") }
-            .getOrNull()
-            ?: throw IOException("Wago 页面格式已变化，目录数据无法解析")
+        val candidates = inertiaPayloadCandidates(html)
+        if (candidates.isEmpty()) throw IOException("Wago 页面格式已变化，找不到目录数据")
+        for (payload in candidates) {
+            // Attribute payloads arrive entity-encoded; script-body payloads are raw JSON and may contain
+            // literal entities such as "&laquo;", so try the text as-is first and only then decode.
+            val props = runCatching { JSONObject(payload) }.getOrNull()
+                ?: runCatching { JSONObject(decodeEntities(payload)) }.getOrNull()
+            props?.optJSONObject("props")?.let { return it }
+        }
+        throw IOException("Wago 页面格式已变化，目录数据无法解析")
+    }
+
+    /**
+     * Wago moved the Inertia payload from an HTML attribute (`<div id="app" data-page="{...}">`) into the body of a
+     * script tag (`<script data-page="app" type="application/json">{...}</script>`). For script tags the body is
+     * tried first; the attribute value (a bare element id such as "app" in the new markup) is only a fallback.
+     */
+    private fun inertiaPayloadCandidates(html: String): List<String> {
+        val candidates = ArrayList<String>()
+        for (script in SCRIPT_TAG.findAll(html)) {
+            val attributes = script.groupValues[1]
+            if (!DATA_PAGE_ATTR.containsMatchIn(attributes)) continue
+            script.groupValues[2].trim().takeIf { it.isNotEmpty() }?.let(candidates::add)
+            DATA_PAGE.find(attributes)?.groupValues?.get(1)?.let(candidates::add)
+        }
+        DATA_PAGE.findAll(html).forEach { candidates.add(it.groupValues[1]) }
+        return candidates
     }
 
     // The Inertia payload is an HTML attribute: quotes, angle brackets and ampersands arrive entity-encoded.
@@ -174,6 +213,11 @@ internal object WagoAddonSource {
         value.replace(TAG, "").let(::decodeEntities).trim()
 
     private val DATA_PAGE = Regex("""data-page="([^"]*)"""")
+    private val DATA_PAGE_ATTR = Regex("""\bdata-page\s*=""", RegexOption.IGNORE_CASE)
+    private val SCRIPT_TAG = Regex(
+        """<script\b([^>]*)>(.*?)</script\s*>""",
+        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+    )
     private val CARD_LINK = Regex("""href="[^"]*/addons/([^"?#/]+)"""")
     private val H3 = Regex("""<h3[^>]*>(.*?)</h3>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
     private val P = Regex("""<p[^>]*>(.*?)</p>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))

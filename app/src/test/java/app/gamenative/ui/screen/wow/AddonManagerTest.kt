@@ -75,6 +75,83 @@ class AddonManagerTest {
         assertEquals("Nov 18, 2026", result.results[0].updated)
     }
 
+    private fun resource(path: String): String =
+        checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) { "missing test resource $path" }
+            .bufferedReader(Charsets.UTF_8)
+            .use { it.readText() }
+
+    @Test
+    fun search_readsObjectCardsFromTheScriptTagPayload() {
+        // Live Wago markup since Dec 2026: the Inertia payload is the body of a script tag whose data-page
+        // attribute is just "app", and each search hit is a JSON object instead of an HTML card.
+        val html = resource("wago/search-questie-script-payload.html")
+        assertTrue(html.contains("""<script data-page="app" type="application/json">"""))
+
+        val result = WagoAddonSource.parseSearch(html)
+
+        assertEquals(9, result.results.size)
+        assertEquals(1, result.page)
+        assertEquals(1, result.lastPage)
+        val questie = result.results[0]
+        assertEquals("Questie", questie.name)
+        assertEquals("questie", questie.slug)
+        assertEquals("Questie: the vanilla quest helper", questie.summary)
+        assertEquals("Aero", questie.author)
+        assertEquals("Dec 9, 2026", questie.updated)
+        assertEquals("questietrace", result.results[1].slug)
+        // Escaped quotes and non-ASCII text inside the JSON survive.
+        assertTrue(result.results.any { it.slug == "questie-jobs-done" && it.name == "Questie: Job's Done" })
+        assertTrue(result.results.any { it.slug == "azeroth-cesky-questie" && it.name == "Azeroth česky: Questie" })
+    }
+
+    @Test
+    fun search_readsObjectCardsFromAnInlineScriptTagPayload() {
+        val payload = JSONObject().put(
+            "props",
+            JSONObject().put(
+                "addons",
+                JSONObject()
+                    .put(
+                        "data",
+                        JSONArray()
+                            .put(
+                                JSONObject()
+                                    .put("slug", "questie")
+                                    .put("display_name", "Questie")
+                                    .put("summary", "Questie: the vanilla quest helper")
+                                    .put("updated", "Dec 9, 2026")
+                                    .put("owner", "Aero"),
+                            )
+                            .put(JSONObject().put("slug", "no-name").put("owner", JSONObject.NULL)),
+                    )
+                    .put("current_page", 1)
+                    .put("last_page", 2),
+            ),
+        )
+        val html = """<html><body><script type="application/json" data-page="app">$payload</script></body></html>"""
+
+        val result = WagoAddonSource.parseSearch(html)
+
+        assertEquals(2, result.results.size)
+        assertEquals(2, result.lastPage)
+        assertEquals(WagoAddonSource.SearchResult("Questie", "questie", "Questie: the vanilla quest helper", "Aero", "Dec 9, 2026"), result.results[0])
+        assertEquals(WagoAddonSource.SearchResult("no-name", "no-name", "", "", ""), result.results[1])
+    }
+
+    @Test
+    fun addon_readsTheForeverReleaseFromTheScriptTagPayload() {
+        val addon = WagoAddonSource.parseAddon(resource("wago/addon-questie-script-payload.html"))!!
+
+        assertEquals("Questie", addon.name)
+        assertEquals("questie", addon.slug)
+        assertEquals("Questie: the vanilla quest helper", addon.summary)
+        assertEquals("Aero", addon.author)
+        assertEquals("", addon.website)
+        assertEquals("v12.19.0+v1.1.12", addon.release?.version)
+        assertEquals("https://addons.wago.io/download/example", addon.release?.downloadUrl)
+        assertEquals("1.60.1", addon.release?.patch)
+    }
+
     @Test
     fun addon_readsTheForeverReleaseAndAuthor() {
         val html = page(
