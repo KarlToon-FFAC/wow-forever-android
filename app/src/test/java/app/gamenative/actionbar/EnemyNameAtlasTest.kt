@@ -135,7 +135,7 @@ class EnemyNameAtlasTest {
         val keyboard = mockk<Keyboard>(relaxed = true)
         every { keyboard.pressedKeys } returns ArraySet()
         val xServer = mockk<XServer>(relaxed = true)
-        every { xServer.keyboard } returns keyboard
+        XServer::class.java.getDeclaredField("keyboard").apply { isAccessible = true }.set(xServer, keyboard)
 
         var now = 1_000L
         EnemyNameAtlas.clock = { now }

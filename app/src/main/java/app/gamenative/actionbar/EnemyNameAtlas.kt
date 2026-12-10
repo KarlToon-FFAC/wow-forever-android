@@ -53,6 +53,7 @@ object EnemyNameAtlas {
     /** Requests a fresh secret-name bitmap capture from WoW; safe to call during combat. */
     fun requestCapture(): Boolean {
         val xServer = server ?: return false
+        if (xServer.keyboard == null) return false
         val now = clock()
         pendingUntilMs = now + CAPTURE_WINDOW_MS
         EnemySync.capturingNames = true
@@ -219,8 +220,8 @@ object EnemyNameAtlas {
     }
 
     private fun tapChord(xServer: XServer) {
+        val held = xServer.keyboard?.pressedKeys ?: return
         val mods = listOf(XKeycode.KEY_ALT_L, XKeycode.KEY_CTRL_L, XKeycode.KEY_SHIFT_L)
-        val held = xServer.keyboard.pressedKeys
         val pressed = ArrayList<XKeycode>(mods.size)
         for (mod in mods) {
             if (!held.contains(mod.id)) {
