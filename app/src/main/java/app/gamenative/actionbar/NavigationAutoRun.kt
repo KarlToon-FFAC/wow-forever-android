@@ -1,6 +1,8 @@
 package app.gamenative.actionbar
 
+import android.content.Context
 import android.os.Looper
+import app.gamenative.utils.SharedCache
 import com.winlator.inputcontrols.Binding
 import com.winlator.winhandler.MouseEventFlags
 import com.winlator.xserver.Pointer
@@ -8,6 +10,11 @@ import com.winlator.xserver.XKeycode
 import com.winlator.xserver.XServer
 import java.io.File
 import java.nio.IntBuffer
+import java.text.SimpleDateFormat
+import java.util.ArrayDeque
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The "导航自动奔跑" control-button function ([Binding.NAVIGATION_AUTO_RUN]).
@@ -20,13 +27,14 @@ import java.nio.IntBuffer
  * - [CHORD_TURN_RIGHT] (`RIGHT`) -> `TURNRIGHT` (unmodified key so Wine/X11 key-up never sticks)
  * and paints requests on the pixel strip ([NavRequestWire]).
  *
- * When right-mouse mouselook is active (Android shooter camera mode), turning is steered via
- * relative pointer deltas (`injectPointerMoveDelta`) instead of holding `LEFT`/`RIGHT` (which
- * WoW converts to strafe during mouselook). Otherwise plain `KEY_LEFT`/`KEY_RIGHT` is held and
- * automatically released on `KIND_IDLE`, edge actions, or after [TURN_WATCHDOG_MS].
+ * When a real right-mouse button hold is active, turning steers via relative pointer deltas so
+ * `LEFT`/`RIGHT` is never converted into strafing. Without right-mouse held (including GamePad
+ * Freelook, which WoW does NOT turn on bare mouse moves), plain `KEY_LEFT`/`KEY_RIGHT` is held
+ * and automatically released on `KIND_IDLE`, edge actions, or after [TURN_WATCHDOG_MS].
  */
 object NavigationAutoRun {
     const val REQUEST_NAME = "nav-request.txt"
+    const val DEBUG_LOG_NAME = "nav-debug.log"
     /** Must match `KEY` in Navigation.lua. Not shown in the game's keybinding UI. */
     const val CHORD = "ALT-CTRL-SHIFT-F12"
     /** Must match `AUTORUN_KEY` in Navigation.lua (override-bound to TOGGLEAUTORUN). */
@@ -54,10 +62,12 @@ object NavigationAutoRun {
     }
     private val turnWatchdog = Runnable {
         desiredTurnKey = null
-        server?.let { releaseTurn(it) }
+        server?.let { releaseTurn(it, "watchdog") }
     }
     @Volatile private var server: XServer? = null
     @Volatile private var requestFile: File? = null
+    @Volatile private var logDir: File? = null
+    @Volatile private var wowRootDir: File? = null
     private var polling = false
     private var lastPressMs = Long.MIN_VALUE
     private var lastSeq = 0
@@ -65,12 +75,29 @@ object NavigationAutoRun {
     @Volatile private var heldTurnKey: XKeycode? = null
     private var lastMouselookSteerMs = 0L
 
+    // Diagnostic telemetry (thread-safe ring buffer + counters, exported on demand).
+    private val diagLock = Any()
+    private val diagLines = ArrayDeque<String>(MAX_DIAG_LINES)
+    private val framesSeen = AtomicLong()
+    private val framesDecoded = AtomicLong()
+    private val framesMissed = AtomicLong()
+    @Volatile private var lastDecodedSummary = "none"
+    @Volatile private var lastDecodedKind = -1
+    @Volatile private var lastDecodedSeq = -1
+    @Volatile private var lastFrameDim = "0x0"
+
+    @JvmStatic fun setLogContext(context: Context, wowRoot: File? = null) {
+        logDir = runCatching { SharedCache.dir(context.applicationContext, "logs") }.getOrNull()
+        if (wowRoot != null) wowRootDir = wowRoot
+    }
+
     @JvmStatic fun handle(binding: Binding?, isActionDown: Boolean): Boolean {
         if (binding != Binding.NAVIGATION_AUTO_RUN) return false
         if (isActionDown) {
             val now = clock()
             if (lastPressMs == Long.MIN_VALUE || now - lastPressMs >= REPEAT_GUARD_MS) {
                 lastPressMs = now
+                recordDiag("BTN_TOGGLE", "custom=${handler != null} srv=${server != null} ${serverStateSummary(server)}")
                 val custom = handler
                 if (custom != null) custom.onPress() else server?.let { tapChord(it) }
             }
@@ -89,10 +116,11 @@ object NavigationAutoRun {
     @JvmStatic fun attachServer(xServer: XServer?) {
         val prev = server
         server = xServer
+        recordDiag("ATTACH", "server=${xServer != null}")
         if (xServer == null) {
             polling = false
             desiredTurnKey = null
-            if (prev != null) main.post { releaseTurn(prev) }
+            if (prev != null) main.post { releaseTurn(prev, "detach") }
         } else {
             ensurePolling()
         }
@@ -103,6 +131,8 @@ object NavigationAutoRun {
         clock = { System.currentTimeMillis() }
         server = null
         requestFile = null
+        logDir = null
+        wowRootDir = null
         val stopPolling = polling
         polling = false
         lastPressMs = Long.MIN_VALUE
@@ -110,6 +140,14 @@ object NavigationAutoRun {
         desiredTurnKey = null
         heldTurnKey = null
         lastMouselookSteerMs = 0L
+        framesSeen.set(0)
+        framesDecoded.set(0)
+        framesMissed.set(0)
+        lastDecodedSummary = "none"
+        lastDecodedKind = -1
+        lastDecodedSeq = -1
+        lastFrameDim = "0x0"
+        synchronized(diagLock) { diagLines.clear() }
         if (stopPolling) main.removeCallbacks(tick)
     }
 
@@ -117,17 +155,41 @@ object NavigationAutoRun {
      * Reads the addon's color-strip request from a presented game frame. Posted key
      * injections run on the main thread, same as the leftover nav-request.txt poll.
      */
-    @JvmStatic fun consumePixels(pixels: IntBuffer, width: Int, height: Int, stride: Int,
-                                 hintOx: Int? = null, hintOy: Int? = null, swapped: Boolean? = null) {
-        val request = NavRequestWire.decode(pixels, width, height, stride, hintOx, hintOy, swapped) ?: return
+    @JvmStatic @JvmOverloads fun consumePixels(
+        pixels: IntBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        hintOx: Int? = null,
+        hintOy: Int? = null,
+        swapped: Boolean? = null,
+        hintRightX: Int? = null,
+    ) {
+        framesSeen.incrementAndGet()
+        lastFrameDim = "${width}x${height}(s=$stride)"
+        val decoded = NavRequestWire.decodeDetailed(pixels, width, height, stride, hintOx, hintOy, swapped, hintRightX)
+        if (decoded == null) {
+            framesMissed.incrementAndGet()
+            return
+        }
+        framesDecoded.incrementAndGet()
+        lastDecodedSummary = "seq=${decoded.seq} kind=${kindName(decoded.kind)}(${decoded.kind}) @(${decoded.x},${decoded.y}) cell=${decoded.cellSize} swap=${decoded.swapped}"
+        if (decoded.kind != lastDecodedKind || (decoded.kind != NavRequestWire.KIND_IDLE && decoded.seq != lastDecodedSeq)) {
+            val prevKind = lastDecodedKind
+            lastDecodedKind = decoded.kind
+            lastDecodedSeq = decoded.seq
+            if (decoded.kind != prevKind || decoded.kind == NavRequestWire.KIND_CLICK || decoded.kind == NavRequestWire.KIND_AUTORUN) {
+                recordDiag("DECODE", "$lastDecodedSummary dim=$lastFrameDim ${serverStateSummary(server)}")
+            }
+        }
         val xServer = server ?: return
-        when (request.kind) {
+        when (decoded.kind) {
             NavRequestWire.KIND_IDLE -> {
                 lastSeq = 0
                 val wasWanted = desiredTurnKey != null || heldTurnKey != null
                 desiredTurnKey = null
                 if (wasWanted) {
-                    main.post { releaseTurn(xServer) }
+                    main.post { releaseTurn(xServer, "idle") }
                 }
                 return
             }
@@ -141,29 +203,126 @@ object NavigationAutoRun {
                 main.post { holdTurn(xServer, XKeycode.KEY_RIGHT) }
                 return
             }
-            NavRequestWire.KIND_LOOK_LEFT -> {
-                desiredTurnKey = null
-                main.post { steerMouselook(xServer, left = true) }
-                return
-            }
-            NavRequestWire.KIND_LOOK_RIGHT -> {
-                desiredTurnKey = null
-                main.post { steerMouselook(xServer, left = false) }
+            NavRequestWire.KIND_LOOK_LEFT, NavRequestWire.KIND_LOOK_RIGHT -> {
+                val left = decoded.kind == NavRequestWire.KIND_LOOK_LEFT
+                val fallbackKey = if (left) XKeycode.KEY_LEFT else XKeycode.KEY_RIGHT
+                // Safety guard: bare mouse moves without right-mouse held rotate 0 degrees in WoW
+                // (e.g., stuck GamePad Freelook). Fall back to KEY_LEFT/KEY_RIGHT unless right mouse
+                // is actually held on Android.
+                if (isRightMouseHeld(xServer)) {
+                    desiredTurnKey = null
+                    main.post { steerMouselook(xServer, left) }
+                } else {
+                    if (desiredTurnKey != fallbackKey) {
+                        recordDiag("LOOK_FALLBACK_KEY", "left=$left ${serverStateSummary(xServer)}")
+                    }
+                    desiredTurnKey = fallbackKey
+                    main.post { holdTurn(xServer, fallbackKey) }
+                }
                 return
             }
             NavRequestWire.KIND_CLICK, NavRequestWire.KIND_AUTORUN -> {
-                if (request.seq == lastSeq) return
-                lastSeq = request.seq
+                if (decoded.seq == lastSeq) return
+                lastSeq = decoded.seq
                 desiredTurnKey = null
                 main.post {
-                    releaseTurn(xServer)
-                    when (request.kind) {
-                        NavRequestWire.KIND_CLICK -> tapChord(xServer)
-                        NavRequestWire.KIND_AUTORUN -> tapAutorunChord(xServer)
+                    releaseTurn(xServer, "edge")
+                    when (decoded.kind) {
+                        NavRequestWire.KIND_CLICK -> {
+                            recordDiag("INJECT", "tap_F12 seq=${decoded.seq}")
+                            tapChord(xServer)
+                        }
+                        NavRequestWire.KIND_AUTORUN -> {
+                            recordDiag("INJECT", "tap_F11 seq=${decoded.seq}")
+                            tapAutorunChord(xServer)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /** Formats Android + (if readable) WoW SavedVariables navigation logs and writes nav-debug.log. */
+    @JvmStatic fun dumpDiagnostics(context: Context? = null): String {
+        if (context != null && logDir == null) setLogContext(context)
+        val sb = StringBuilder()
+        sb.appendLine("=== WFP Navigation Diagnostics ===")
+        sb.appendLine("frames: seen=${framesSeen.get()} decoded=${framesDecoded.get()} missed=${framesMissed.get()} dim=$lastFrameDim")
+        sb.appendLine("lastDecoded: $lastDecodedSummary")
+        sb.appendLine("turnState: desired=$desiredTurnKey held=$heldTurnKey ${serverStateSummary(server)}")
+        sb.appendLine("--- Android Events ---")
+        synchronized(diagLock) {
+            if (diagLines.isEmpty()) sb.appendLine("(empty)")
+            else diagLines.forEach { sb.appendLine(it) }
+        }
+        val luaTail = readWowSavedDiagLog()
+        if (!luaTail.isNullOrBlank()) {
+            sb.appendLine("--- WoW SavedVariables WFP_NavigationAssistDB.log ---")
+            sb.appendLine(luaTail)
+        }
+        val report = sb.toString()
+        val dir = logDir
+        if (dir != null) {
+            runCatching {
+                dir.mkdirs()
+                File(dir, DEBUG_LOG_NAME).writeText(report)
+            }
+        }
+        return report
+    }
+
+    private fun readWowSavedDiagLog(): String? {
+        val root = wowRootDir ?: return null
+        val wtfAccount = File(root, "WTF/Account")
+        if (!wtfAccount.isDirectory) return null
+        val newest = wtfAccount.listFiles()
+            ?.map { File(it, "SavedVariables/WFP_NavigationAssist.lua") }
+            ?.filter { it.isFile }
+            ?.maxByOrNull { it.lastModified() }
+            ?: return null
+        return runCatching {
+            val text = newest.readText()
+            if (text.length <= 6000) text else text.takeLast(6000)
+        }.getOrNull()
+    }
+
+    internal fun isRightMouseHeld(xServer: XServer): Boolean {
+        val x11Right = runCatching { xServer.pointer?.isButtonPressed(Pointer.Button.BUTTON_RIGHT) == true }.getOrDefault(false)
+        if (x11Right) return true
+        val held = runCatching { xServer.winHandler?.heldMouseButtons ?: 0 }.getOrDefault(0)
+        return (held and MouseEventFlags.RIGHTDOWN) != 0
+    }
+
+    private fun serverStateSummary(xServer: XServer?): String {
+        if (xServer == null) return "srv=null"
+        val x11R = runCatching { xServer.pointer?.isButtonPressed(Pointer.Button.BUTTON_RIGHT) == true }.getOrDefault(false)
+        val rel = runCatching { xServer.isRelativeMouseMovement }.getOrDefault(false)
+        val lock = runCatching { xServer.isPointerMotionLocked }.getOrDefault(false)
+        val wh = runCatching { xServer.winHandler }.getOrNull()
+        val whConn = runCatching { wh?.isConnected == true }.getOrDefault(false)
+        val whHeld = runCatching { wh?.heldMouseButtons ?: 0 }.getOrDefault(0)
+        val stickIdle = runCatching { wh?.stickIdleMs ?: -1L }.getOrDefault(-1L)
+        return "x11R=$x11R rel=$rel lock=$lock whConn=$whConn whHeld=$whHeld stickIdle=${if (stickIdle == Long.MAX_VALUE) "inf" else stickIdle.toString()}"
+    }
+
+    private fun recordDiag(tag: String, detail: String) {
+        val ts = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(clock()))
+        val line = "$ts [$tag] $detail"
+        synchronized(diagLock) {
+            if (diagLines.size >= MAX_DIAG_LINES) diagLines.removeFirst()
+            diagLines.addLast(line)
+        }
+    }
+
+    private fun kindName(kind: Int): String = when (kind) {
+        NavRequestWire.KIND_IDLE -> "IDLE"
+        NavRequestWire.KIND_CLICK -> "CLICK"
+        NavRequestWire.KIND_AUTORUN -> "AUTORUN"
+        NavRequestWire.KIND_TURN_LEFT -> "TURN_L"
+        NavRequestWire.KIND_TURN_RIGHT -> "TURN_R"
+        NavRequestWire.KIND_LOOK_LEFT -> "LOOK_L"
+        NavRequestWire.KIND_LOOK_RIGHT -> "LOOK_R"
+        else -> "K$kind"
     }
 
     private fun ensurePolling() {
@@ -191,46 +350,50 @@ object NavigationAutoRun {
 
     internal fun tapSteerChord(xServer: XServer) = tapAutorunChord(xServer)
 
-    private fun holdTurn(xServer: XServer, key: XKeycode) {
+    internal fun holdTurn(xServer: XServer, key: XKeycode) {
         if (desiredTurnKey != key) {
-            if (desiredTurnKey == null) releaseTurn(xServer)
+            if (desiredTurnKey == null) releaseTurn(xServer, "stale")
             return
         }
         main.removeCallbacks(turnWatchdog)
         main.postDelayed(turnWatchdog, TURN_WATCHDOG_MS)
-        // In shooter mouselook mode (right button held), LEFT/RIGHT would strafe instead of turn.
-        // Steer smoothly with small relative pointer deltas instead (cannot stick).
-        if (xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_RIGHT)) {
+        // Only route to relative mouse delta when right mouse button is actually held on Android;
+        // otherwise LEFT/RIGHT must be held so TURNLEFT/TURNRIGHT turns cleanly.
+        if (isRightMouseHeld(xServer)) {
             steerMouselook(xServer, key == XKeycode.KEY_LEFT)
             return
         }
         if (heldTurnKey == key) return
-        releaseTurn(xServer)
+        releaseTurn(xServer, "switch")
         xServer.injectKeyPress(key, 0, false)
         heldTurnKey = key
+        recordDiag("KEY_DOWN", "${key.name} ${serverStateSummary(xServer)}")
     }
 
-    private fun steerMouselook(xServer: XServer, left: Boolean) {
+    internal fun steerMouselook(xServer: XServer, left: Boolean) {
         main.removeCallbacks(turnWatchdog)
-        releaseTurn(xServer)
+        releaseTurn(xServer, "look")
         val now = clock()
         if (now - lastMouselookSteerMs >= MOUSELOOK_STEER_MS) {
             lastMouselookSteerMs = now
             val dx = if (left) -MOUSELOOK_STEER_DX else MOUSELOOK_STEER_DX
             val handler = xServer.winHandler
-            if (handler != null) {
-                handler.mouseEvent(MouseEventFlags.MOVE, dx, 0, 0)
+            if (xServer.isRelativeMouseMovement && handler != null && handler.isConnected) {
+                handler.mouseEvent(MouseEventFlags.MOVE, dx, 0, 0, true)
+                recordDiag("LOOK_WIN32", "dx=$dx")
             } else {
                 xServer.injectPointerMoveDelta(dx, 0)
+                recordDiag("LOOK_X11", "dx=$dx")
             }
         }
     }
 
-    private fun releaseTurn(xServer: XServer) {
+    private fun releaseTurn(xServer: XServer, why: String) {
         main.removeCallbacks(turnWatchdog)
         val current = heldTurnKey ?: return
         heldTurnKey = null
         xServer.injectKeyRelease(current)
+        recordDiag("KEY_UP", "${current.name} why=$why")
     }
 
     private fun tapModifiersAndKey(xServer: XServer, key: XKeycode) {
@@ -253,4 +416,5 @@ object NavigationAutoRun {
     private const val TURN_WATCHDOG_MS = 250L
     private const val MOUSELOOK_STEER_MS = 35L
     private const val MOUSELOOK_STEER_DX = 22
+    private const val MAX_DIAG_LINES = 200
 }

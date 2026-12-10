@@ -31,6 +31,9 @@ internal object NavRequestWire {
     const val SEQ_MOD = 35
 
     data class Request(val seq: Int, val kind: Int)
+    data class Decoded(val seq: Int, val kind: Int, val x: Int, val y: Int, val swapped: Boolean, val cellSize: Int) {
+        fun toRequest() = Request(seq, kind)
+    }
 
     fun decode(
         pixels: IntBuffer,
@@ -40,18 +43,36 @@ internal object NavRequestWire {
         hintOx: Int? = null,
         hintOy: Int? = null,
         swappedHint: Boolean? = null,
-    ): Request? {
+        hintRightX: Int? = null,
+    ): Request? = decodeDetailed(pixels, width, height, stride, hintOx, hintOy, swappedHint, hintRightX)?.toRequest()
+
+    fun decodeDetailed(
+        pixels: IntBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        hintOx: Int? = null,
+        hintOy: Int? = null,
+        swappedHint: Boolean? = null,
+        hintRightX: Int? = null,
+    ): Decoded? {
         if (height < 2 || stride < width) return null
         val swaps = if (swappedHint != null) listOf(swappedHint) else listOf(false, true)
-        // v2: 1x1 strip near top-right outer border.
+        // v2: 1px-wide strip near top-right outer border (checked near both perimeter right edge & framebuffer width).
         if (width >= 40) {
-            val minX = maxOf(0, width - 28)
-            val maxX = width - CELLS
-            for (swapped in swaps) {
-                for (y in 0..4) {
-                    for (x in minX..maxX) {
-                        readWithCell(pixels, width, height, stride, x, y, swapped, cellSize = 1, heightPx = 1)
-                            ?.let { return it }
+            val anchors = buildList {
+                if (hintRightX != null && hintRightX in CELLS..width) add(hintRightX)
+                add(width)
+            }
+            for (anchor in anchors) {
+                val minX = maxOf(0, anchor - 30)
+                val maxX = minOf(width - CELLS, anchor - CELLS + 2)
+                for (swapped in swaps) {
+                    for (y in 0..6) {
+                        for (x in minX..maxX) {
+                            readWithCell(pixels, width, height, stride, x, y, swapped, cellSize = 1, heightPx = 1)
+                                ?.let { return Decoded(it.seq, it.kind, x, y, swapped, 1) }
+                        }
                     }
                 }
             }
@@ -60,15 +81,18 @@ internal object NavRequestWire {
         if (hintOx != null && hintOy != null) {
             for (swapped in swaps) {
                 for (dy in -2..3) for (dx in -3..3) {
-                    read(pixels, width, height, stride, hintOx + OFFSET_X + dx, hintOy + dy, swapped)
-                        ?.let { return it }
+                    val ox = hintOx + OFFSET_X + dx
+                    val oy = hintOy + dy
+                    read(pixels, width, height, stride, ox, oy, swapped)
+                        ?.let { return Decoded(it.seq, it.kind, ox, oy, swapped, CELL) }
                 }
             }
         }
         for (swapped in swaps) {
             for (y in 0..5) {
                 for (x in (OFFSET_X - 8)..(OFFSET_X + 8)) {
-                    read(pixels, width, height, stride, x, y, swapped)?.let { return it }
+                    read(pixels, width, height, stride, x, y, swapped)
+                        ?.let { return Decoded(it.seq, it.kind, x, y, swapped, CELL) }
                 }
             }
         }

@@ -1,6 +1,10 @@
 package app.gamenative.ui.component
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.KeyEvent
+import android.widget.Toast
 import timber.log.Timber
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -87,6 +91,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import app.gamenative.PluviaApp
 import app.gamenative.PrefManager
 import app.gamenative.R
+import app.gamenative.actionbar.NavigationAutoRun
 import app.gamenative.data.GyroSettings
 import app.gamenative.haptics.ClickHapticSettings
 import app.gamenative.haptics.ClickHapticStrength
@@ -1005,6 +1011,7 @@ private fun ToolsQuickMenuTab(
     firstItemFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val scrollState = rememberScrollState()
     val accentColor = PluviaTheme.colors.accentPurple
 
@@ -1014,6 +1021,20 @@ private fun ToolsQuickMenuTab(
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        QuickMenuSectionHeader(title = "导航诊断")
+        QuickMenuDetailRow(
+            title = "复制导航诊断日志",
+            subtitle = "复制安卓端与魔兽插件导航日志到剪贴板，并保存 nav-debug.log",
+            accentColor = accentColor,
+            onActivate = {
+                val report = NavigationAutoRun.dumpDiagnostics(context)
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("WFP Navigation Log", report))
+                val lines = report.lineSequence().count()
+                Toast.makeText(context, "已复制导航诊断日志（共 $lines 行）", Toast.LENGTH_SHORT).show()
+            },
+        )
+
         QuickMenuSectionHeader(
             title = if (isLoadingProcesses) {
                 stringResource(R.string.main_loading)

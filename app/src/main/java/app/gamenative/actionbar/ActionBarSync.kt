@@ -156,7 +156,8 @@ object ActionBarSync {
             if (buffer == null || h <= 0 || w <= 0) return
             val ints = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).also { it.clear() }.asIntBuffer()
             val grid = WireGrid.locate(ints, w, h, stride)
-            NavigationAutoRun.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped)
+            val hintRightX = grid?.takeIf { it.isPerimeter }?.let { it.originX + it.gridW }
+            NavigationAutoRun.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped, hintRightX)
             SoftKeyboardAssist.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped)
         }
     }

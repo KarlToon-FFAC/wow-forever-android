@@ -21,6 +21,7 @@ object NavigationAssistAddon {
 
     @Synchronized fun install(context: Context, addons: File): File {
         val dir = install(addons, app.gamenative.ui.screen.wow.AddonAssetCache.map(context, ASSET_DIR, FILES))
+        NavigationAutoRun.setLogContext(context, addons.parentFile?.parentFile)
         NavigationAutoRun.setRequestFile(File(dir, NavigationAutoRun.REQUEST_NAME))
         return dir
     }

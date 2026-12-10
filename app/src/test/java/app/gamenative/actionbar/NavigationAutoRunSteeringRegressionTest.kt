@@ -1,0 +1,156 @@
+package app.gamenative.actionbar
+
+import androidx.collection.ArraySet
+import com.winlator.winhandler.MouseEventFlags
+import com.winlator.winhandler.WinHandler
+import com.winlator.xserver.Keyboard
+import com.winlator.xserver.Pointer
+import com.winlator.xserver.XKeycode
+import com.winlator.xserver.XServer
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import java.nio.IntBuffer
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+class NavigationAutoRunSteeringRegressionTest {
+    private val palette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF)
+    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000, 0x00FFFF, 0xFF00FF)
+
+    @After fun tearDown() {
+        NavigationAutoRun.resetForTest()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+
+    private fun frameWith(seq: Int, kind: Int, width: Int = 128, height: Int = 16): IntBuffer {
+        val pixels = IntArray(width * height)
+        val v = seq - 1
+        val d1 = v / 6
+        val d2 = v % 6
+        val check = (d1 + d2 + kind) % 6
+        val colors = intArrayOf(0x00FFFF, 0xFF0000, 0xFFFFFF, 0xFF00FF, kindRgb[kind], palette[d1], palette[d2], palette[check])
+        val ox = width - 18
+        for (y in 1..2) for (i in colors.indices) NavRequestWire.paintCell1x1(pixels, width, ox, y, i, colors[i])
+        return IntBuffer.wrap(pixels)
+    }
+
+    private fun mockServer(
+        x11Right: Boolean = false,
+        winHeld: Int = 0,
+        relMouse: Boolean = false,
+        winConnected: Boolean = true,
+    ): Pair<XServer, WinHandler> {
+        val pointer = mockk<Pointer>(relaxed = true)
+        every { pointer.isButtonPressed(Pointer.Button.BUTTON_RIGHT) } returns x11Right
+        val keyboard = mockk<Keyboard>(relaxed = true)
+        every { keyboard.pressedKeys } returns ArraySet()
+        val winHandler = mockk<WinHandler>(relaxed = true)
+        every { winHandler.heldMouseButtons } returns winHeld
+        every { winHandler.isConnected } returns winConnected
+        every { winHandler.stickIdleMs } returns Long.MAX_VALUE
+        val xServer = mockk<XServer>(relaxed = true)
+        XServer::class.java.getDeclaredField("pointer").apply { isAccessible = true }.set(xServer, pointer)
+        XServer::class.java.getDeclaredField("keyboard").apply { isAccessible = true }.set(xServer, keyboard)
+        every { xServer.winHandler } returns winHandler
+        every { xServer.isRelativeMouseMovement } returns relMouse
+        every { xServer.isPointerMotionLocked } returns false
+        return xServer to winHandler
+    }
+
+    @Test
+    fun lookRequestWithoutRightButtonHeldFallsBackToArrowKeyInsteadOfZeroDegreeMouseMove() {
+        val (xServer, winHandler) = mockServer(x11Right = false, winHeld = 0, relMouse = true, winConnected = true)
+        NavigationAutoRun.attachServer(xServer)
+
+        NavigationAutoRun.consumePixels(frameWith(1, NavRequestWire.KIND_LOOK_LEFT), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_LEFT, 0, false) }
+        verify(exactly = 0) { winHandler.mouseEvent(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { xServer.injectPointerMoveDelta(any(), any()) }
+
+        NavigationAutoRun.consumePixels(frameWith(2, NavRequestWire.KIND_IDLE), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_LEFT) }
+
+        val diag = NavigationAutoRun.dumpDiagnostics()
+        assertTrue(diag.contains("LOOK_FALLBACK_KEY"))
+        assertTrue(diag.contains("KEY_DOWN"))
+        assertTrue(diag.contains("KEY_UP"))
+    }
+
+    @Test
+    fun lookRequestWithWin32RightMouseHeldSteersViaWinHandlerRelativeMoveWithoutArrowKey() {
+        var now = 10_000L
+        NavigationAutoRun.clock = { now }
+        val (xServer, winHandler) = mockServer(
+            x11Right = false,
+            winHeld = MouseEventFlags.RIGHTDOWN,
+            relMouse = true,
+            winConnected = true,
+        )
+        NavigationAutoRun.attachServer(xServer)
+
+        NavigationAutoRun.consumePixels(frameWith(1, NavRequestWire.KIND_LOOK_RIGHT), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        verify(exactly = 1) { winHandler.mouseEvent(MouseEventFlags.MOVE, 22, 0, 0, true) }
+        verify(exactly = 0) { xServer.injectKeyPress(XKeycode.KEY_RIGHT, 0, false) }
+    }
+
+    @Test
+    fun turnRequestWithX11RightMouseHeldSteersViaPointerDeltaWithoutArrowKey() {
+        var now = 20_000L
+        NavigationAutoRun.clock = { now }
+        val (xServer, winHandler) = mockServer(
+            x11Right = true,
+            winHeld = 0,
+            relMouse = false,
+            winConnected = true,
+        )
+        NavigationAutoRun.attachServer(xServer)
+
+        NavigationAutoRun.consumePixels(frameWith(1, NavRequestWire.KIND_TURN_LEFT), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        verify(exactly = 1) { xServer.injectPointerMoveDelta(-22, 0) }
+        verify(exactly = 0) { winHandler.mouseEvent(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { xServer.injectKeyPress(XKeycode.KEY_LEFT, 0, false) }
+    }
+
+    @Test
+    fun turnSwitchAutorunAndWatchdogAlwaysReleaseHeldTurnKeysCleanly() {
+        val (xServer, _) = mockServer(x11Right = false, winHeld = 0)
+        NavigationAutoRun.attachServer(xServer)
+
+        // Repeated TURN_LEFT presses KEY_LEFT only once.
+        NavigationAutoRun.consumePixels(frameWith(1, NavRequestWire.KIND_TURN_LEFT), 128, 16, 128)
+        NavigationAutoRun.consumePixels(frameWith(2, NavRequestWire.KIND_TURN_LEFT), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_LEFT, 0, false) }
+
+        // Switching to TURN_RIGHT releases KEY_LEFT and presses KEY_RIGHT.
+        NavigationAutoRun.consumePixels(frameWith(3, NavRequestWire.KIND_TURN_RIGHT), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_LEFT) }
+        verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_RIGHT, 0, false) }
+
+        // Watchdog releases KEY_RIGHT automatically after 250ms with no new frame.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS)
+        verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_RIGHT) }
+
+        // KIND_AUTORUN deduplicates by seq and taps F11 once.
+        NavigationAutoRun.consumePixels(frameWith(4, NavRequestWire.KIND_AUTORUN), 128, 16, 128)
+        NavigationAutoRun.consumePixels(frameWith(4, NavRequestWire.KIND_AUTORUN), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_F11, 0, false) }
+        verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_F11) }
+    }
+}

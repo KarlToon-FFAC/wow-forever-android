@@ -51,9 +51,10 @@ local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT, KIND
 local navSeq = 0
 local lastPaintedKind = KIND_IDLE
 
--- 1x1 physical-pixel strip on the top-right outer border (-10px from right, 1px down), flush
--- left of the 7x1 soft-keyboard strip so the corner stays visually clean.
-local NAV_CELL = 1
+-- 1x2 physical-pixel strip on the top-right outer border (-10px from right, 1px down), flush
+-- left of the 7x1 soft-keyboard strip so the corner stays visually clean while tolerating
+-- vertical sub-pixel rounding across resolutions.
+local NAV_CELL, NAV_HEIGHT = 1, 2
 local navPalette = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
 local navSig = {{0,1,1},{1,0,0},{1,1,1},{1,0,1}} -- cyan, red, white, magenta
 local navKindRgb = {
@@ -80,7 +81,7 @@ local function navScale()
     if h and h > 0 and parentScale > 0 then navStrip:SetScale(768 / h / parentScale) end
     navStrip:ClearAllPoints()
     navStrip:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -10, -1)
-    navStrip:SetSize(8 * NAV_CELL, 1)
+    navStrip:SetSize(8 * NAV_CELL, NAV_HEIGHT)
 end
 
 local function navCell(i, rgb)
@@ -88,7 +89,7 @@ local function navCell(i, rgb)
     if not t then
         t = navStrip:CreateTexture(nil, "OVERLAY")
         t:SetPoint("TOPLEFT", navStrip, "TOPLEFT", (i - 1) * NAV_CELL, 0)
-        t:SetSize(NAV_CELL, 1)
+        t:SetSize(NAV_CELL, NAV_HEIGHT)
         if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
         if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
         navCells[i] = t
@@ -116,19 +117,69 @@ local function requestLauncher(kind)
     return paintRequest(kind)
 end
 
+local MAX_DIAG_LINES = 120
+local lastHeartbeatLogAt = 0
+local function logNav(tag, detailText)
+    WFP_NavigationAssistDB = WFP_NavigationAssistDB or {}
+    local log = WFP_NavigationAssistDB.log
+    if type(log) ~= "table" then
+        log = {}
+        WFP_NavigationAssistDB.log = log
+    end
+    local ts = type(GetTime) == "function" and GetTime() or 0
+    log[#log + 1] = string.format("%.2f [%s] %s", ts, tostring(tag), tostring(detailText or ""))
+    while #log > MAX_DIAG_LINES do
+        table.remove(log, 1)
+    end
+end
+
 local function inMouselook()
     return type(IsMouselooking) == "function" and IsMouselooking() and true or false
 end
 
--- Release stuck GamePad Freelook (IsMouselooking() == true with no mouse button held) when
--- triggered by a hardware toggle click, so TURNLEFT/TURNRIGHT do not act as strafe.
+local function inGamePadFreelook()
+    return type(IsGamePadFreelookEnabled) == "function" and IsGamePadFreelookEnabled() and true or false
+end
+
+local function rightMouseDown()
+    return type(IsMouseButtonDown) == "function" and IsMouseButtonDown("RightButton") and true or false
+end
+
+local function leftMouseDown()
+    return type(IsMouseButtonDown) == "function" and IsMouseButtonDown("LeftButton") and true or false
+end
+
+local function inputDiagSummary()
+    local bL = GetBindingAction and GetBindingAction(TURN_LEFT_KEY, true) or "?"
+    local bR = GetBindingAction and GetBindingAction(TURN_RIGHT_KEY, true) or "?"
+    local gp = type(IsUsingGamepad) == "function" and IsUsingGamepad() and 1 or 0
+    return string.format("ml=%d gpfl=%d rBtn=%d lBtn=%d gp=%d bL=%s bR=%s",
+        inMouselook() and 1 or 0,
+        inGamePadFreelook() and 1 or 0,
+        rightMouseDown() and 1 or 0,
+        leftMouseDown() and 1 or 0,
+        gp, tostring(bL), tostring(bR))
+end
+
+-- Release stuck GamePad Freelook / Mouselook when no mouse button is physically held.
+-- Verified on WoW Forever 1.60.1: MouselookStop() alone does NOT clear GamePad Freelook;
+-- SetGamePadFreeLook(false) clears both IsGamePadFreelookEnabled() and IsMouselooking()
+-- without triggering ADDON_ACTION_FORBIDDEN.
 local function clearStuckMouselook()
-    if not inMouselook() or type(MouselookStop) ~= "function" then return end
-    local lDown = type(IsMouseButtonDown) == "function" and IsMouseButtonDown("LeftButton")
-    local rDown = type(IsMouseButtonDown) == "function" and IsMouseButtonDown("RightButton")
-    if not lDown and not rDown then
-        pcall(MouselookStop)
+    if rightMouseDown() or leftMouseDown() then return false end
+    local cleared = false
+    if inGamePadFreelook() and type(SetGamePadFreeLook) == "function" then
+        pcall(SetGamePadFreeLook, false)
+        cleared = true
     end
+    if inMouselook() and type(MouselookStop) == "function" then
+        pcall(MouselookStop)
+        cleared = true
+    end
+    if cleared then
+        logNav("CLEAR_ML", inputDiagSummary())
+    end
+    return cleared
 end
 
 local function resetTurnTracking()
@@ -145,15 +196,18 @@ local function setTurn(dir, now, facing)
             resetTurnTracking()
             lastTurnAt = now
             requestLauncher(KIND_IDLE)
+            logNav("TURN_OFF", string.format("seq=%d fac=%.1f", navSeq, facing and math.deg(facing) or -1))
         end
         return
     end
-    -- While WoW is in mouselook (including GamePad Freelook), LEFT/RIGHT strafe instead of
-    -- turning, which with GamePadTurnWithCamera curves the character in circles. Route to
-    -- relative pointer deltas (KIND_LOOK_LEFT/RIGHT) instead.
-    local mouselook = inMouselook()
-    local mode = mouselook and "look" or "key"
-    if activeTurn ~= dir or turnMode ~= mode then
+    -- Always release stuck GamePad Freelook before deciding turn channel, so virtual sticks or
+    -- gyro noise cannot leave IsMouselooking()==true and silently turn LEFT/RIGHT into strafe
+    -- or route to bare MouseMove (which turns 0 degrees without RightButton held).
+    clearStuckMouselook()
+    local realMouselook = inMouselook() and rightMouseDown()
+    local mode = realMouselook and "look" or "key"
+    local changed = (activeTurn ~= dir or turnMode ~= mode)
+    if changed then
         turnStartedAt = now
         turnSweepDeg = 0
         turnCheckAt = now
@@ -161,7 +215,7 @@ local function setTurn(dir, now, facing)
         turnMode = mode
     end
     local kind
-    if mouselook then
+    if realMouselook then
         local effectiveDir = dir * lookSign
         kind = effectiveDir > 0 and KIND_LOOK_LEFT or KIND_LOOK_RIGHT
     else
@@ -171,6 +225,10 @@ local function setTurn(dir, now, facing)
     lastTurnAt = now
     -- Refresh the strip on every active tick so the launcher's watchdog stays fed.
     requestLauncher(kind)
+    if changed then
+        logNav("TURN", string.format("dir=%d mode=%s kind=%d seq=%d fac=%.1f %s",
+            dir, mode, kind, navSeq, facing and math.deg(facing) or -1, inputDiagSummary()))
+    end
 end
 
 local hud = CreateFrame("Frame", "WFP_NavigationAssistHUD", UIParent)
@@ -195,7 +253,7 @@ detail:SetPoint("TOPRIGHT", hud, "TOPRIGHT", -12, -34)
 detail:SetJustifyH("LEFT")
 detail:SetJustifyV("TOP")
 
-local refreshMinimapButton, stopFollow
+local refreshMinimapButton, stopFollow, bindKey
 local function closeHud()
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
         userHid = true
@@ -357,6 +415,7 @@ end
 
 stopFollow = function(reason)
     local was = state == "FOLLOW" or state == "ALIGN" or autorunOn
+    logNav("STOP", string.format("prev=%s was=%d reason=%s %s", tostring(state), was and 1 or 0, tostring(reason), inputDiagSummary()))
     state = userHid and "OFF" or "ADVISORY"
     clearMotion()
     if not was then
@@ -388,6 +447,8 @@ local function beginRun(s, now)
     alignStartedAt = nil
     lastX, lastY, lastProgress = s.x, s.y, now
     previousFacing = s.facing
+    logNav("FOLLOW", string.format("err=%.1f dist=%.1f fac=%.1f seq=%d %s",
+        s.error, s.distance, math.deg(s.facing), navSeq, inputDiagSummary()))
     show("跟随中", "再按导航按钮或点停止\n" .. hint(s))
     say("已开始沿当前步行路线自动奔跑")
 end
@@ -409,6 +470,8 @@ local function startFollow()
         state = "ALIGN"
         alignStartedAt = now
         startedAt = nil
+        logNav("ALIGN", string.format("err=%.1f dist=%.1f fac=%.1f %s",
+            s.error, s.distance, math.deg(s.facing), inputDiagSummary()))
         show("转向对准中", hint(s))
         say("正在转向对准路线方向…")
         setTurn(s.error > 0 and 1 or -1, now, s.facing)
@@ -421,6 +484,7 @@ local function onToggle()
     userHid = false
     if state == "OFF" then state = "ADVISORY" end
     hud:Show()
+    logNav("TOGGLE", string.format("state=%s autorun=%d %s", tostring(state), autorunOn and 1 or 0, inputDiagSummary()))
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
         stopFollow("手动停止")
     else
@@ -435,11 +499,17 @@ local function checkTurnProgress(s, now, allowSpinAbort)
     if previousFacing then
         turnSweepDeg = turnSweepDeg + math.abs(math.deg(G.wrap(s.facing - previousFacing)))
     end
-    if turnMode == "look" and turnCheckAt and turnCheckFacing and (now - turnCheckAt) >= LOOK_CHECK_SEC then
+    if turnCheckAt and turnCheckFacing and (now - turnCheckAt) >= LOOK_CHECK_SEC then
         local turned = G.wrap(s.facing - turnCheckFacing)
-        -- If actual facing moved opposite to requested turn direction by > ~4 deg, mouse yaw is inverted.
-        if turned * activeTurn < -0.07 then
+        if turnMode == "look" and turned * activeTurn < -0.07 then
             lookSign = -lookSign
+            logNav("FLIP_SIGN", string.format("lookSign=%d turned=%.1f dir=%d", lookSign, math.deg(turned), activeTurn))
+        elseif math.abs(turned) < 0.03 then
+            -- Facing did not respond to turn input: re-assert bindings & clear any lingering freelook.
+            logNav("NO_TURN", string.format("state=%s mode=%s dir=%d err=%.1f fac=%.1f spd=%.1f %s",
+                tostring(state), tostring(turnMode), activeTurn, s.error, math.deg(s.facing), s.speed, inputDiagSummary()))
+            if bindKey then bindKey() end
+            clearStuckMouselook()
         end
         turnCheckAt = now
         turnCheckFacing = s.facing
@@ -464,13 +534,19 @@ local function steerFollow(s, now)
     if activeTurn ~= 0 then
         -- Release slightly early (STEER_OFF_DEG) to absorb ~60-100ms frame/key release latency without overshoot.
         if (s.error * activeTurn) <= STEER_OFF_DEG then
-            setTurn(0, now)
+            setTurn(0, now, s.facing)
         else
             if not checkTurnProgress(s, now, true) then return end
             setTurn(activeTurn, now, s.facing)
         end
     elseif absErr >= STEER_ON_DEG then
         setTurn(s.error > 0 and 1 or -1, now, s.facing)
+    end
+    if (now - lastHeartbeatLogAt) >= 0.5 then
+        lastHeartbeatLogAt = now
+        logNav("TICK", string.format("st=%s err=%.1f dist=%.1f fac=%.1f spd=%.1f turn=%d kind=%d ml=%d gpfl=%d",
+            tostring(state), s.error, s.distance, math.deg(s.facing), s.speed, activeTurn, lastPaintedKind,
+            inMouselook() and 1 or 0, inGamePadFreelook() and 1 or 0))
     end
     previousFacing = s.facing
 end
@@ -706,7 +782,7 @@ local function bindAction(key, action)
     if GetBindingAction and GetBindingAction(key, true) == action then return end
     SetOverrideBinding(bindOwner, false, key, action)
 end
-local function bindKey()
+bindKey = function()
     if InCombatLockdown and InCombatLockdown() then return end
     if type(SetOverrideBindingClick) == "function" then
         bindClick(KEY, CLICK, "WFP_NavAssistToggle")
@@ -770,6 +846,15 @@ SlashCmdList.WFPNAV = function(msg)
         closeHud()
     elseif msg == "toggle" then
         onToggle()
+    elseif msg == "log" then
+        local log = type(WFP_NavigationAssistDB) == "table" and WFP_NavigationAssistDB.log
+        if type(log) ~= "table" or #log == 0 then
+            say("暂无导航诊断日志。")
+        else
+            local start = math.max(1, #log - 14)
+            say(string.format("最近 %d/%d 条导航日志（/reload 后会写入 SavedVariables）：", #log - start + 1, #log))
+            for i = start, #log do print("|cff9ad1ff" .. tostring(log[i]) .. "|r") end
+        end
     elseif msg == "on" or msg == "" then
         userHid = false
         if state == "OFF" then state = "ADVISORY" end
