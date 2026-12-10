@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.KeyEvent
-import android.widget.Toast
 import timber.log.Timber
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -109,6 +108,7 @@ import app.gamenative.ui.component.dialog.GyroSettingsDialog
 import app.gamenative.ui.data.PerformanceHudConfig
 import app.gamenative.ui.data.PerformanceHudSize
 import app.gamenative.ui.theme.PluviaTheme
+import app.gamenative.ui.util.SnackbarManager
 import app.gamenative.ui.util.adaptivePanelWidth
 import app.gamenative.utils.AppUpdater
 import app.gamenative.utils.MathUtils.normalizedProgress
@@ -1031,7 +1031,7 @@ private fun ToolsQuickMenuTab(
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(ClipData.newPlainText("WFP Navigation Log", report))
                 val lines = report.lineSequence().count()
-                Toast.makeText(context, "已复制导航诊断日志（共 $lines 行）", Toast.LENGTH_SHORT).show()
+                SnackbarManager.show("已复制导航诊断日志（共 $lines 行）")
             },
         )
 
