@@ -1,9 +1,9 @@
--- Installed by the portrait APK. Paints a 7x2-cell strip at physical x=288 (just past the
--- navigation request strip at x=256). SoftKeyboardFocusWire shows the Android IME on focus
--- gain and on re-tap (seq bump) while still focused — so dismissing Gboard then tapping the
--- same EditBox opens it again. Preedit stays on the phone IME.
+-- Installed by the portrait APK. Paints a tiny 7x1-pixel strip at the top-right outer border
+-- (-2px from right, 1px down). SoftKeyboardFocusWire shows the Android IME on focus gain and on
+-- re-tap (seq bump) while still focused — so dismissing Gboard then tapping the same EditBox opens
+-- it again. Preedit stays on the phone IME.
 
-local CELL, CELLS, OFFSET_X = 4, 7, 72 * 4 -- 288
+local CELL, CELLS = 1, 7
 local SIG = { {1,0,1}, {0,1,1}, {1,1,0} } -- magenta, cyan, yellow
 local ON, OFF = {1,1,1}, {0,0,0}
 local PALETTE = { {1,0,0}, {0,1,0}, {0,0,1}, {1,1,0}, {0,1,1}, {1,0,1} }
@@ -21,16 +21,16 @@ local function layout()
     local parentScale = not strip.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
     if h and h > 0 and parentScale > 0 then strip:SetScale(768 / h / parentScale) end
     strip:ClearAllPoints()
-    strip:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
-    strip:SetSize(OFFSET_X + CELLS * CELL, 2)
+    strip:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -2, -1)
+    strip:SetSize(CELLS * CELL, 1)
 end
 
 local function cell(i, rgb)
     local t = cells[i]
     if not t then
         t = strip:CreateTexture(nil, "OVERLAY")
-        t:SetPoint("TOPLEFT", strip, "TOPLEFT", OFFSET_X + (i - 1) * CELL, 0)
-        t:SetSize(CELL, 2)
+        t:SetPoint("TOPLEFT", strip, "TOPLEFT", (i - 1) * CELL, 0)
+        t:SetSize(CELL, 1)
         if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
         if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
         cells[i] = t

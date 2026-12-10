@@ -95,13 +95,16 @@ final class ShooterQuadrantInput {
         portraitMouseHoldListener.accept(null, false);
     }
 
+    static final long PORTRAIT_MOUSE_HOLD_MS = 360L;
+    static final long LANDSCAPE_MOUSE_HOLD_MS = 220L;
+
     static long portraitMouseHoldMillis() {
-        return Math.max(700L, ViewConfiguration.getLongPressTimeout());
+        return PORTRAIT_MOUSE_HOLD_MS;
     }
 
     /** Landscape classic-touchpad click-drag arming delay (shorter than portrait follow-finger). */
     static long landscapeMouseHoldMillis() {
-        return Math.max(350L, ViewConfiguration.getLongPressTimeout() / 2);
+        return LANDSCAPE_MOUSE_HOLD_MS;
     }
 
     static int index(float x, float y, int width, int height) {
@@ -164,7 +167,7 @@ final class ShooterQuadrantInput {
     }
 
     private static long holdMillis(Contact c) {
-        return c.index < 2 ? portraitMouseHoldMillis() : ViewConfiguration.getLongPressTimeout();
+        return portraitMouseHoldMillis();
     }
 
     private static Binding dragButton(Contact c) {

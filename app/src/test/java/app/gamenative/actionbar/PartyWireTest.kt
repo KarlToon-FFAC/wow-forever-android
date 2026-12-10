@@ -185,4 +185,20 @@ class PartyWireTest {
         assertEquals(PartyWire.start(1) / 64 + 5, PartyWire.stripRow(PartyWire.start(1)))
         assertEquals(2, PartyWire.STRIP_ROWS)
     }
+
+    @Test fun decodesAndValidatesMemberThreatBits() {
+        val withThreat = resum(words.toMutableList().apply {
+            // Add threat status 3 (code 4 -> 4 * 128) to entry 1 (Warrior, index 2)
+            this[entryBase(1)] = this[entryBase(1)] + 4 * 128
+        })
+        val decoded = frame(withThreat)!!
+        assertEquals(-1, decoded.member(1)!!.threatStatus)
+        assertEquals(3, decoded.member(2)!!.threatStatus)
+
+        val invalidThreat = resum(words.toMutableList().apply {
+            // Threat code 5 (> 4) is invalid
+            this[entryBase(1)] = (this[entryBase(1)] and 127) + 5 * 128
+        })
+        assertNull(frame(invalidThreat))
+    }
 }

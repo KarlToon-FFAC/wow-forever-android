@@ -27,9 +27,23 @@ internal object SoftKeyboardFocusWire {
         hintOy: Int? = null,
         swappedHint: Boolean? = null,
     ): State? {
-        if (width < OFFSET_X + CELLS * CELL || height < 2 || stride < width) return null
+        if (height < 2 || stride < width) return null
+        val swaps = if (swappedHint != null) listOf(swappedHint) else listOf(false, true)
+        // v2: 1x1 strip near top-right outer border.
+        if (width >= 20) {
+            val minX = maxOf(0, width - 16)
+            val maxX = width - CELLS
+            for (swapped in swaps) {
+                for (y in 0..4) {
+                    for (x in minX..maxX) {
+                        readWithCell(pixels, width, height, stride, x, y, swapped, cellSize = 1, heightPx = 1)
+                            ?.let { return it }
+                    }
+                }
+            }
+        }
+        if (width < OFFSET_X + CELLS * CELL) return null
         if (hintOx != null && hintOy != null) {
-            val swaps = if (swappedHint != null) listOf(swappedHint) else listOf(false, true)
             for (swapped in swaps) {
                 for (dy in -2..3) for (dx in -3..3) {
                     read(pixels, width, height, stride, hintOx + OFFSET_X + dx, hintOy + dy, swapped)
@@ -37,7 +51,7 @@ internal object SoftKeyboardFocusWire {
                 }
             }
         }
-        for (swapped in listOf(false, true)) {
+        for (swapped in swaps) {
             for (y in 0..5) {
                 for (x in (OFFSET_X - 8)..(OFFSET_X + 8)) {
                     read(pixels, width, height, stride, x, y, swapped)?.let { return it }
@@ -55,21 +69,38 @@ internal object SoftKeyboardFocusWire {
         ox: Int,
         oy: Int,
         swapped: Boolean,
+    ): State? = readWithCell(pixels, width, height, stride, ox, oy, swapped, cellSize = CELL, heightPx = 2)
+
+    internal fun readWithCell(
+        pixels: IntBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        ox: Int,
+        oy: Int,
+        swapped: Boolean,
+        cellSize: Int,
+        heightPx: Int,
     ): State? {
-        if (ox < 0 || oy < 0 || ox + CELLS * CELL > width || oy + 2 > height) return null
+        if (ox < 0 || oy < 0 || ox + CELLS * cellSize > width || oy + heightPx > height) return null
+        val xOff = if (cellSize > 1) 1 else 0
         // Signature: magenta, cyan, yellow
-        if (signature(color(pixels, width, height, stride, ox + 1, oy, swapped)) != 5) return null
-        if (signature(color(pixels, width, height, stride, ox + CELL + 1, oy, swapped)) != 3) return null
-        if (signature(color(pixels, width, height, stride, ox + 2 * CELL + 1, oy, swapped)) != 6) return null
-        val focused = signature(color(pixels, width, height, stride, ox + 3 * CELL + 1, oy, swapped)) == 7
-        val d1 = paletteIndex(signature(color(pixels, width, height, stride, ox + 4 * CELL + 1, oy, swapped))) ?: return null
-        val d2 = paletteIndex(signature(color(pixels, width, height, stride, ox + 5 * CELL + 1, oy, swapped))) ?: return null
-        val check = paletteIndex(signature(color(pixels, width, height, stride, ox + 6 * CELL + 1, oy, swapped))) ?: return null
+        if (signature(color(pixels, width, height, stride, ox + xOff, oy, swapped)) != 5) return null
+        if (signature(color(pixels, width, height, stride, ox + cellSize + xOff, oy, swapped)) != 3) return null
+        if (signature(color(pixels, width, height, stride, ox + 2 * cellSize + xOff, oy, swapped)) != 6) return null
+        val focused = signature(color(pixels, width, height, stride, ox + 3 * cellSize + xOff, oy, swapped)) == 7
+        val d1 = paletteIndex(signature(color(pixels, width, height, stride, ox + 4 * cellSize + xOff, oy, swapped))) ?: return null
+        val d2 = paletteIndex(signature(color(pixels, width, height, stride, ox + 5 * cellSize + xOff, oy, swapped))) ?: return null
+        val check = paletteIndex(signature(color(pixels, width, height, stride, ox + 6 * cellSize + xOff, oy, swapped))) ?: return null
         val focusBit = if (focused) 1 else 0
         if (check != (d1 + d2 + focusBit) % 6) return null
         val seq = if (!focused) 0 else d1 * 6 + d2 + 1
         if (focused && seq !in 1..SEQ_MOD) return null
         return State(focused, seq)
+    }
+
+    internal fun paintCell1x1(pixels: IntArray, stride: Int, ox: Int, oy: Int, cell: Int, rgb: Int) {
+        pixels[oy * stride + ox + cell] = rgb or 0xFF000000.toInt()
     }
 
     internal fun paintCell(pixels: IntArray, stride: Int, ox: Int, oy: Int, cell: Int, rgb: Int) {

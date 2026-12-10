@@ -21,6 +21,19 @@ public class RadialMenu {
         return index == 1 ? "自己" : "队友" + (index - 1);
     }
 
+    public static String layerLabel(ControlLayer layer) {
+        if (layer == null) return "";
+        switch (layer) {
+            case BASE: return "基础层";
+            case A: return "A 层";
+            case B: return "B 层";
+            case C: return "C 层";
+            case D: return "D 层";
+            case SHARED: return "共享层";
+            default: return layer.name();
+        }
+    }
+
     public static String enemyLabel(int index) {
         return "敌方 #" + index;
     }
@@ -86,6 +99,14 @@ public class RadialMenu {
     private boolean raidMarkers;
     public boolean isRaidMarkers() { return raidMarkers; }
     public void setRaidMarkers(boolean marks) { raidMarkers = marks; }
+    /**
+     * When set, the whole menu switches the active control layer (Base / A / B / C / D): its
+     * cells are built dynamically as layer switch targets and the configured slots are ignored.
+     * Mutually exclusive with nearbyEnemies / nearbyParty / raidMarkers.
+     */
+    private boolean layerSwitch;
+    public boolean isLayerSwitch() { return layerSwitch; }
+    public void setLayerSwitch(boolean layerSwitch) { this.layerSwitch = layerSwitch; }
     /**
      * Default threat background per UnitThreatSituation status 0..3: green (low threat, not tanking),
      * yellow (high threat, not tanking), orange (tanking insecurely), red (tanking securely). Units not
@@ -169,6 +190,12 @@ public class RadialMenu {
         private int raidMark;
         public int getRaidMark() { return raidMark; }
         public void setRaidMark(int mark) { raidMark = mark >= 1 && mark <= MAX_RAID_MARK ? mark : 0; }
+        /** Non-null when this slot persistently switches the active control layer (BASE / A / B / C / D). */
+        private ControlLayer targetLayer;
+        public ControlLayer getTargetLayer() { return targetLayer; }
+        public void setTargetLayer(ControlLayer layer) {
+            targetLayer = (layer != null && layer.isSwitchable()) ? layer : null;
+        }
         private BindingCombo bindingCombo = BindingCombo.none();
 
         public String getWowIconKey() { return wowIconKey; }
@@ -215,11 +242,12 @@ public class RadialMenu {
         }
 
         public boolean isEnabled() {
-            return actionBarSlot > 0 || enemyIndex > 0 || partyIndex > 0 || raidMark > 0 || !bindingCombo.isEmpty();
+            return actionBarSlot > 0 || enemyIndex > 0 || partyIndex > 0 || raidMark > 0 || targetLayer != null || !bindingCombo.isEmpty();
         }
 
         public String getDisplayLabel() {
             if (!label.isEmpty()) return label;
+            if (targetLayer != null) return layerLabel(targetLayer);
             if (raidMark > 0) return raidMarkLabel(raidMark);
             if (enemyIndex > 0) return enemyLabel(enemyIndex);
             if (partyIndex > 0) return partyLabel(partyIndex);
@@ -234,6 +262,7 @@ public class RadialMenu {
             if (enemyIndex != 0) object.put("enemyIndex", enemyIndex);
             if (partyIndex != 0) object.put("partyIndex", partyIndex);
             if (raidMark != 0) object.put("raidMark", raidMark);
+            if (targetLayer != null) object.put("targetLayer", targetLayer.name());
             if (!wowIconKey.isEmpty()) object.put("wowIcon", wowIconKey);
             object.put("binding", getBinding().name());
             if (!bindingCombo.isSingleBinding()) {
@@ -248,6 +277,11 @@ public class RadialMenu {
             slot.setEnemyIndex(object.optInt("enemyIndex"));
             slot.setPartyIndex(object.optInt("partyIndex"));
             slot.setRaidMark(object.optInt("raidMark"));
+            String targetLayerName = object.optString("targetLayer", "");
+            if (!targetLayerName.isEmpty()) {
+                ControlLayer parsedLayer = ControlLayer.fromProfile(targetLayerName, null);
+                slot.setTargetLayer(parsedLayer);
+            }
             slot.setWowIconKey(object.optString("wowIcon", ""));
             slot.setLabel(object.optString("label", ""));
             if (object.has("bindings")) {
@@ -329,6 +363,7 @@ public class RadialMenu {
             if (nearbyEnemies) object.put("nearbyEnemies", true);
             if (nearbyParty) object.put("nearbyParty", true);
             if (raidMarkers) object.put("raidMarkers", true);
+            if (layerSwitch) object.put("layerSwitch", true);
             if (!tapBindingCombo.isEmpty()) object.put("tapBinding", tapBindingCombo.toJsonValue());
             if (!threatDisplay) object.put("threatDisplay", false);
             if (!nameplatePreview) object.put("nameplatePreview", false);
@@ -384,6 +419,7 @@ public class RadialMenu {
         menu.setNearbyEnemies(object.optBoolean("nearbyEnemies", false));
         menu.setRaidMarkers(!menu.isNearbyEnemies() && object.optBoolean("raidMarkers", false));
         menu.setNearbyParty(!menu.isNearbyEnemies() && !menu.isRaidMarkers() && object.optBoolean("nearbyParty", false));
+        menu.setLayerSwitch(!menu.isNearbyEnemies() && !menu.isRaidMarkers() && !menu.isNearbyParty() && object.optBoolean("layerSwitch", false));
         if (object.has("tapBinding")) {
             menu.setTapBindingCombo(BindingCombo.fromJsonValue(object.opt("tapBinding")));
         }

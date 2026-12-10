@@ -44,9 +44,9 @@ local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT = 0, 
 local navSeq = 0
 local lastPaintedKind = KIND_IDLE
 
--- 4x2 physical-pixel cells, same 768/h scale as the action-bar wire, flush with its right edge
--- (64*4 = 256) so Android can find them from that block's origin without a full-frame search.
-local NAV_CELL, NAV_OFFSET_X = 4, 64 * 4
+-- 1x1 physical-pixel strip on the top-right outer border (-10px from right, 1px down), flush
+-- left of the 7x1 soft-keyboard strip so the corner stays visually clean.
+local NAV_CELL = 1
 local navPalette = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
 local navSig = {{0,1,1},{1,0,0},{1,1,1},{1,0,1}} -- cyan, red, white, magenta
 local navKindRgb = {
@@ -70,16 +70,16 @@ local function navScale()
     local parentScale = not navStrip.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
     if h and h > 0 and parentScale > 0 then navStrip:SetScale(768 / h / parentScale) end
     navStrip:ClearAllPoints()
-    navStrip:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
-    navStrip:SetSize(NAV_OFFSET_X + 8 * NAV_CELL, 2)
+    navStrip:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -10, -1)
+    navStrip:SetSize(8 * NAV_CELL, 1)
 end
 
 local function navCell(i, rgb)
     local t = navCells[i]
     if not t then
         t = navStrip:CreateTexture(nil, "OVERLAY")
-        t:SetPoint("TOPLEFT", navStrip, "TOPLEFT", NAV_OFFSET_X + (i - 1) * NAV_CELL, 0)
-        t:SetSize(NAV_CELL, 2)
+        t:SetPoint("TOPLEFT", navStrip, "TOPLEFT", (i - 1) * NAV_CELL, 0)
+        t:SetSize(NAV_CELL, 1)
         if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
         if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
         navCells[i] = t

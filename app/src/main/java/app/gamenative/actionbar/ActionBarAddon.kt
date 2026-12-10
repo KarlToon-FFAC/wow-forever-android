@@ -88,8 +88,14 @@ object ActionBarAddon {
         }
         return false
     }
-    /** True when a radial slot is bound to a party member, or a whole menu is bound to the party roster. */
+    /** True when a radial slot, whole-party menu, or a persistent party monitor element uses party data. */
     internal fun collectParty(profile: JSONObject): Boolean {
+        val elements = profile.optJSONArray("elements")
+        if (elements != null) {
+            for (i in 0 until elements.length()) {
+                if (elements.optJSONObject(i)?.optString("type") == "PARTY_MONITOR") return true
+            }
+        }
         val menus = profile.optJSONArray("radialMenus") ?: return false
         for (i in 0 until menus.length()) {
             val menu = menus.optJSONObject(i) ?: continue

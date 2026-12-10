@@ -18,6 +18,7 @@ import app.gamenative.actionbar.EnemyThreatLook
 import app.gamenative.actionbar.PartyLook
 import app.gamenative.actionbar.PartySync
 import app.gamenative.input.WowButtonIcons
+import com.winlator.inputcontrols.ControlLayer
 import com.winlator.inputcontrols.RadialMenu
 import android.os.SystemClock
 import kotlin.math.abs
@@ -60,6 +61,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
 
     private var menu: RadialMenu? = null
     private var gridLayout: GridMenuLayout? = null
+    private var activeControlLayer: ControlLayer? = null
     private val cellBounds = RectF()
     var slots: List<RadialMenu.Slot> = emptyList()
         private set
@@ -78,8 +80,10 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
     fun show(menu: RadialMenu, x: Float, y: Float, grid: GridMenuLayout? = null,
-             slots: List<RadialMenu.Slot> = menu.selectionSlots) {
+             slots: List<RadialMenu.Slot> = menu.selectionSlots,
+             activeLayer: ControlLayer? = null) {
         this.menu = menu
+        this.activeControlLayer = activeLayer
         gridLayout = grid
         if (grid != null) density = grid.cellHeight / 52f
         this.slots = slots
@@ -100,6 +104,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         visibility = GONE
         menu = null
         gridLayout = null
+        activeControlLayer = null
         slots = emptyList()
         icons = emptyList()
         selectedIndex = -1
@@ -154,10 +159,11 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             val active = index == selectedIndex
             val startAngle = -90f - (sweep / 2f) + index * sweep
             val threat = threatLook(slots[index], active)
-            drawSlice(canvas, startAngle, sweep, active, partyLook(slots[index], active), threat)
+            val isCurrentLayer = slots[index].targetLayer != null && slots[index].targetLayer == activeControlLayer
+            drawSlice(canvas, startAngle, sweep, active, partyLook(slots[index], active), threat, isCurrentLayer)
             if (threat?.glow == true) drawThreatGlow(canvas, slicePath)
             if (slots[index].enemyIndex > 0) drawEnemyRim(canvas, slots[index].enemyIndex, startAngle, sweep)
-            drawSlotLabel(canvas, slots[index], index, sweep, clampedCenterX, clampedCenterY, active, threat)
+            drawSlotLabel(canvas, slots[index], index, sweep, clampedCenterX, clampedCenterY, active, threat, isCurrentLayer)
         }
 
         fillPaint.color = Color.argb(244, 21, 26, 34)
@@ -303,9 +309,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     }
 
     private fun drawSlice(canvas: Canvas, startAngle: Float, sweep: Float, active: Boolean, look: PartyLook? = null,
-                          threat: EnemyThreatLook? = null) {
+                          threat: EnemyThreatLook? = null, isCurrentLayer: Boolean = false) {
         if (sweep >= 359.9f) {
-            drawFullRing(canvas, active, look, threat)
+            drawFullRing(canvas, active, look, threat, isCurrentLayer)
             return
         }
 
@@ -315,15 +321,15 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         slicePath.arcTo(innerArcBounds, startAngle + sweep, -sweep)
         slicePath.close()
 
-        drawSlicePath(canvas, active, look, threat)
+        drawSlicePath(canvas, active, look, threat, isCurrentLayer)
     }
 
-    private fun drawFullRing(canvas: Canvas, active: Boolean, look: PartyLook? = null, threat: EnemyThreatLook? = null) {
+    private fun drawFullRing(canvas: Canvas, active: Boolean, look: PartyLook? = null, threat: EnemyThreatLook? = null, isCurrentLayer: Boolean = false) {
         slicePath.rewind()
         slicePath.fillType = Path.FillType.EVEN_ODD
         slicePath.addOval(arcBounds, Path.Direction.CW)
         slicePath.addOval(innerArcBounds, Path.Direction.CW)
-        drawSlicePath(canvas, active, look, threat)
+        drawSlicePath(canvas, active, look, threat, isCurrentLayer)
     }
 
     /**
@@ -352,7 +358,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         canvas.drawCircle(centerX, centerY, (edgeRadius - width / 2f).coerceAtLeast(0f), strokePaint)
     }
 
-    private fun drawSlicePath(canvas: Canvas, active: Boolean, look: PartyLook? = null, threat: EnemyThreatLook? = null) {
+    private fun drawSlicePath(canvas: Canvas, active: Boolean, look: PartyLook? = null, threat: EnemyThreatLook? = null, isCurrentLayer: Boolean = false) {
         val threatFill = threat?.background
         if (look == null && threat != null && threatFill != null) {
             // The player's threat state colours the whole sector; the stroke keeps the selection readable.
@@ -370,19 +376,19 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             canvas.drawPath(slicePath, strokePaint)
             return
         }
-        fillPaint.color = if (active) {
-            Color.argb(248, Color.red(secondaryColor), Color.green(secondaryColor), Color.blue(secondaryColor))
-        } else {
-            Color.argb(236, 26, 32, 42)
+        fillPaint.color = when {
+            active -> Color.argb(248, Color.red(secondaryColor), Color.green(secondaryColor), Color.blue(secondaryColor))
+            isCurrentLayer -> Color.argb(242, 56, 46, 22)
+            else -> Color.argb(236, 26, 32, 42)
         }
         canvas.drawPath(slicePath, fillPaint)
 
-        strokePaint.color = if (active) {
-            scaledAlphaColor(secondaryColor, 1.65f)
-        } else {
-            scaledAlphaColor(primaryColor, 1f)
+        strokePaint.color = when {
+            active -> scaledAlphaColor(secondaryColor, 1.65f)
+            isCurrentLayer -> 0xFFFACC15.toInt()
+            else -> scaledAlphaColor(primaryColor, 1f)
         }
-        strokePaint.strokeWidth = if (active) 2.4f * density else 1.2f * density
+        strokePaint.strokeWidth = if (active || isCurrentLayer) 2.2f * density else 1.2f * density
         canvas.drawPath(slicePath, strokePaint)
     }
 
@@ -411,14 +417,15 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         centerY: Float,
         active: Boolean,
         threat: EnemyThreatLook? = null,
+        isCurrentLayer: Boolean = false,
     ) {
         val angleRad = Math.toRadians((-90.0 + index * sweep).toDouble())
         val textX = centerX + cos(angleRad).toFloat() * textRadiusPx
         val textY = centerY + sin(angleRad).toFloat() * textRadiusPx
         val look = partyLook(slot, active)
-        textPaint.color = if (look == null && threat?.background == null && active && Color.luminance(secondaryColor) > 0.45f) Color.BLACK else Color.WHITE
+        textPaint.color = if (look == null && threat?.background == null && active && Color.luminance(secondaryColor) > 0.45f) Color.BLACK else if (isCurrentLayer && !active) 0xFFFDE047.toInt() else Color.WHITE
         textPaint.textSize = textSizePx
-        textPaint.isFakeBoldText = active || look != null
+        textPaint.isFakeBoldText = active || look != null || isCurrentLayer
         val maxLabelWidth = wheelLabelMaxWidth(slots.size, radiusPx, textRadiusPx, 8f * density)
         val iconSize = min(36f * density, maxLabelWidth)
         val caption = threat?.holder?.takeIf { menu?.isEnemyNameOnly != true }
@@ -443,7 +450,8 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             }
         }
         if (drawIconAndLabel(canvas, index, textX, textY, iconSize, maxLabelWidth)) return
-        val label = fitLabel(labelOf(slot).take(if (look != null) 24 else 14), maxLabelWidth)
+        val baseLabel = labelOf(slot).take(if (look != null) 24 else 14)
+        val label = fitLabel(if (isCurrentLayer) "● $baseLabel" else baseLabel, maxLabelWidth)
         drawLabelText(canvas, label, textX, centeredTextBaseline(textY, textPaint), look)
     }
 
@@ -506,6 +514,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             }
             val look = partyLook(slot, active)
             val threat = threatLook(slot, active)
+            val isCurrentLayer = slot.targetLayer != null && slot.targetLayer == activeControlLayer
             val threatFill = threat?.background
             if (look == null && threat != null && threatFill != null) {
                 fillPaint.color = threatFill
@@ -535,10 +544,16 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 strokePaint.strokeWidth = 1.1f * look.strokeWidthScale * density * (if (active) 1.2f else 1f)
                 canvas.drawRoundRect(cellBounds, corner, corner, strokePaint)
             } else {
+                if (isCurrentLayer && !active) {
+                    fillPaint.color = Color.argb(232, 56, 46, 22)
+                }
                 canvas.drawRoundRect(cellBounds, corner, corner, fillPaint)
-                strokePaint.color = if (active) readableTextColor(secondaryColor) else
-                    scaledAlphaColor(primaryColor, if (slot.isEnabled) 1f else 0.4f)
-                strokePaint.strokeWidth = (if (active) 2.4f else 1.1f) * density
+                strokePaint.color = when {
+                    active -> readableTextColor(secondaryColor)
+                    isCurrentLayer -> 0xFFFACC15.toInt()
+                    else -> scaledAlphaColor(primaryColor, if (slot.isEnabled) 1f else 0.4f)
+                }
+                strokePaint.strokeWidth = (if (active || isCurrentLayer) 2.4f else 1.1f) * density
                 canvas.drawRoundRect(cellBounds, corner, corner, strokePaint)
             }
             if (threat?.glow == true) {
@@ -552,9 +567,13 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 canvas.drawRect(cellBounds.left + corner, cellBounds.top + 1.5f * density,
                     cellBounds.right - corner, cellBounds.top + 1.5f * density + band, fillPaint)
             }
-            textPaint.color = if (slot.isEnabled) Color.WHITE else Color.argb(150, 255, 255, 255)
+            textPaint.color = when {
+                isCurrentLayer && !active -> 0xFFFDE047.toInt()
+                slot.isEnabled -> Color.WHITE
+                else -> Color.argb(150, 255, 255, 255)
+            }
             textPaint.textSize = min(textSizePx, grid.cellHeight * 0.27f)
-            textPaint.isFakeBoldText = active || look != null
+            textPaint.isFakeBoldText = active || look != null || isCurrentLayer
             val iconSize = min(36f * density, min(grid.cellWidth, grid.cellHeight) * .75f)
             val caption = threat?.holder?.takeIf { menu?.isEnemyNameOnly != true }
             if (caption != null) {
@@ -578,7 +597,8 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 }
             }
             if (drawIconAndLabel(canvas, index, cellBounds.centerX(), cellBounds.centerY(), iconSize, grid.cellWidth * .9f)) continue
-            val label = if (slot.isEnabled || slot.label.isNotEmpty()) labelOf(slot) else "—"
+            val baseLabel = if (slot.isEnabled || slot.label.isNotEmpty()) labelOf(slot) else "—"
+            val label = if (isCurrentLayer) "● $baseLabel" else baseLabel
             drawLabelText(
                 canvas, fitLabel(label, (grid.cellWidth - 8f * density).coerceAtLeast(1f)),
                 cellBounds.centerX(), centeredTextBaseline(cellBounds.centerY(), textPaint), look,

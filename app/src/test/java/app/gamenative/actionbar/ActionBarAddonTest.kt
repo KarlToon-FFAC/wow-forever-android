@@ -96,4 +96,12 @@ class ActionBarAddonTest {
         assertEquals("local _, ns = ...\nns.slots = {1}\n", ActionBarAddon.slotsLua(listOf(1), emptyMap(), raidMarks = false))
     }
 
+    @Test fun partyMonitorElementTurnsOnPartySync() {
+        val withMonitor = JSONObject().put(
+            "elements",
+            JSONArray().put(JSONObject().put("type", "PARTY_MONITOR")),
+        )
+        assertTrue(ActionBarAddon.collectParty(withMonitor))
+    }
+
 }

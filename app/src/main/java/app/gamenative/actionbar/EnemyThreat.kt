@@ -89,7 +89,7 @@ internal object EnemyThreat {
             var s = slot
             if (s.threatCode == SECRET) {
                 val i = s.index - 1
-                s = s.copy(threatCode = codeFromFill(grid.stripFill(stripRow(count) + i / 4, i % 4 * 16)))
+                s = s.copy(threatCode = codeFromFill(grid.threatStripFill(i, stripRow(count))))
             }
             when (s.holder) {
                 in HOLDER_NAMED until HOLDER_NOBODY -> {

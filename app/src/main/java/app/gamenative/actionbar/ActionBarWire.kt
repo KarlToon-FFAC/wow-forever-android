@@ -32,10 +32,11 @@ internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>,
 
 internal fun wireSum(sum: Int, value: Int) = (sum * 31 + value) % 4093
 
-/** Calibrated reader for the 64-column block of 4x2-pixel cells drawn at the top-left corner. */
+/** Calibrated reader for either Perimeter Micro-Frame v2 (1x1 around viewport border) or v1 (4x2 top-left). */
 internal class WireGrid private constructor(
     private val pixels: IntBuffer, private val width: Int, private val height: Int, private val stride: Int,
     private val ox: Int, private val oy: Int, private val swapped: Boolean, private val levels: Array<IntArray>,
+    val isPerimeter: Boolean = false, val gridW: Int = 0, val gridH: Int = 0,
 ) {
     val isSwapped: Boolean get() = swapped
     val originX: Int get() = ox
@@ -54,18 +55,79 @@ internal class WireGrid private constructor(
         val upper = (-result - 1).coerceIn(1, 15)
         return if (abs(byte - lane[upper]) < abs(byte - lane[upper - 1])) upper else upper - 1
     }
+    private fun cellX(index: Int): Int {
+        if (!isPerimeter) return ox + index % COLUMNS * 4 + 1
+        if (index < 20) return ox + index
+        val k = index - 20
+        val side = k % 4
+        val step = k / 4
+        val localX = when (side) {
+            0 -> {
+                val span = maxOf(32, gridW - 52)
+                24 + step % span
+            }
+            1 -> {
+                val span = maxOf(32, gridH - 8)
+                gridW - 1 - step / span
+            }
+            2 -> {
+                val span = maxOf(32, gridW - 8)
+                gridW - 5 - step % span
+            }
+            else -> {
+                val span = maxOf(32, gridH - 8)
+                step / span
+            }
+        }
+        return ox + localX
+    }
+    private fun cellY(index: Int): Int {
+        if (!isPerimeter) return oy + index / COLUMNS * 2
+        if (index < 20) return oy
+        val k = index - 20
+        val side = k % 4
+        val step = k / 4
+        val localY = when (side) {
+            0 -> {
+                val span = maxOf(32, gridW - 52)
+                step / span
+            }
+            1 -> {
+                val span = maxOf(32, gridH - 8)
+                4 + step % span
+            }
+            2 -> {
+                val span = maxOf(32, gridW - 8)
+                gridH - 1 - step / span
+            }
+            else -> {
+                val span = maxOf(32, gridH - 8)
+                gridH - 5 - step % span
+            }
+        }
+        return oy + localY
+    }
     fun word(index: Int): Int {
-        val c = color(ox + index % COLUMNS * 4 + 1, oy + index / COLUMNS * 2)
+        val c = color(cellX(index), cellY(index))
         return (nibble(c ushr 16 and 255, levels[2]) shl 8) or (nibble(c ushr 8 and 255, levels[1]) shl 4) or nibble(c and 255, levels[0])
     }
     /** Coarse colour class of a cell (bit 4 red, 2 green, 1 blue), independent of gamma. */
     fun signature(index: Int): Int {
-        val c = color(ox + index % COLUMNS * 4 + 1, oy + index / COLUMNS * 2)
+        val c = color(cellX(index), cellY(index))
         return (if (c shr 16 and 255 > 127) 4 else 0) + (if (c shr 8 and 255 > 127) 2 else 0) + (if (c and 255 > 127) 1 else 0)
     }
-    fun fits(last: Int): Boolean = width >= ox + minOf(last + 1, COLUMNS) * 4 &&
-        height >= oy + (last / COLUMNS + 1) * 2 &&
-        (oy + last / COLUMNS * 2).toLong() * stride + ox + (last % COLUMNS) * 4 + 1 < pixels.limit()
+    fun fits(last: Int): Boolean {
+        if (isPerimeter) {
+            if (gridW < 160 || gridH < 160 || ox + gridW > width || oy + gridH > height) return false
+            if ((oy + gridH - 1).toLong() * stride + ox + gridW - 1 >= pixels.limit()) return false
+            val lx = cellX(last)
+            val ly = cellY(last)
+            return lx in ox until (ox + gridW) && ly in oy until (oy + gridH)
+        }
+        return width >= ox + minOf(last + 1, COLUMNS) * 4 &&
+            height >= oy + (last / COLUMNS + 1) * 2 &&
+            (oy + last / COLUMNS * 2).toLong() * stride + ox + (last % COLUMNS) * 4 + 1 < pixels.limit()
+    }
     private fun inside(x: Int, y: Int) = ox + x < width && oy + y < height && (oy + y).toLong() * stride + ox + x < pixels.limit()
     /** Calibrated brightness of one physical pixel relative to the block origin, 0 black to 1 white. */
     fun level(x: Int, y: Int): Float {
@@ -104,17 +166,92 @@ internal class WireGrid private constructor(
         return if (area > 1.05f) -1f else area.coerceIn(0f, 1f)
     }
 
+    private fun perimeterStripFill(slot: Int): Float {
+        val perLine = maxOf(4, (gridW - 16) / 18)
+        val evenOdd = slot % 2
+        val half = slot / 2
+        val line = half / perLine
+        val col = half % perLine
+        val x0 = 8 + col * 18
+        val y0 = if (evenOdd == 0) gridH - 3 - line else 2 + line
+        if (y0 < 0 || !inside(x0 + 17, y0)) return -1f
+        if (level(x0, y0) > .35f || level(x0 + 17, y0) > .35f) return -1f
+        var sum = 0f
+        for (x in (x0 + 1)..(x0 + 16)) sum += level(x, y0)
+        val fill = sum / 16f
+        return if (fill > 1.05f) -1f else fill.coerceIn(0f, 1f)
+    }
+
+    private fun perimeterDialArea(i: Int): Float {
+        val perRow = maxOf(4, (gridW - 16) / 6)
+        val x0 = gridW - 8 - (i % perRow + 1) * 6
+        val y0 = gridH - 10 - (i / perRow) * 6
+        if (x0 < 0 || y0 < 0 || !inside(x0 + 5, y0 + 5)) return -1f
+        var sum = 0f
+        for (y in y0 until y0 + 6) for (x in x0 until x0 + 6) sum += level(x, y)
+        val area = sum / 16f
+        return if (area > 1.05f) -1f else area.coerceIn(0f, 1f)
+    }
+
+    fun actionStripFill(i: Int, legacyStripRow: Int): Float =
+        if (isPerimeter) perimeterStripFill(17 + i) else stripFill(legacyStripRow + i / 4, i % 4 * 16)
+
+    fun partyStripFill(e: Int, legacyPartyRow: Int): Float =
+        if (isPerimeter) perimeterStripFill(e) else stripFill(legacyPartyRow + e / 4, e % 4 * 16)
+
+    fun threatStripFill(i: Int, legacyThreatRow: Int): Float =
+        if (isPerimeter) perimeterStripFill(5 + i) else stripFill(legacyThreatRow + i / 4, i % 4 * 16)
+
+    fun actionDialArea(i: Int, legacyDialRow: Int): Float =
+        if (isPerimeter) perimeterDialArea(i) else dialArea(legacyDialRow + i / 16 * 8, i % 16 * 4)
+
     companion object {
         const val COLUMNS = 64
         fun locate(pixels: IntBuffer, width: Int, height: Int, stride: Int): WireGrid? {
             if (width < 96 || height < 2 || stride < width) return null
             fun sample(x: Int, y: Int): Int {
                 val offset = y.toLong() * stride + x
-                return if (x < width && y < height && offset < pixels.limit()) pixels.get(offset.toInt()) else 0
+                return if (x in 0 until width && y in 0 until height && offset < pixels.limit()) pixels.get(offset.toInt()) else 0
             }
             fun signature(c: Int): Int = (if (c shr 16 and 255 > 127) 4 else 0) +
                 (if (c shr 8 and 255 > 127) 2 else 0) + (if (c and 255 > 127) 1 else 0)
-            // Keep one pixel of slack for fractional UI scale and viewport rounding.
+            fun decodeWithLevels(c: Int, swapped: Boolean, levels: Array<IntArray>): Int {
+                val rgb = if (swapped) ((c and 255) shl 16) or (c and 0xff00) or (c ushr 16 and 255) else c
+                fun n(byte: Int, lane: IntArray): Int {
+                    val r = lane.binarySearch(byte)
+                    if (r >= 0) return r
+                    val u = (-r - 1).coerceIn(1, 15)
+                    return if (abs(byte - lane[u]) < abs(byte - lane[u - 1])) u else u - 1
+                }
+                return (n(rgb ushr 16 and 255, levels[2]) shl 8) or (n(rgb ushr 8 and 255, levels[1]) shl 4) or n(rgb and 255, levels[0])
+            }
+            // Perimeter Micro-Frame v2: 1x1 header at top-left (cyan, magenta, yellow, green).
+            if (width >= 160 && height >= 160) {
+                for (y in 0..3) for (x in 0..5) {
+                    val s0 = signature(sample(x, y))
+                    val s1 = signature(sample(x + 1, y))
+                    val s2 = signature(sample(x + 2, y))
+                    val s3 = signature(sample(x + 3, y))
+                    if (s1 == 5 && s3 == 2 && ((s0 == 3 && s2 == 6) || (s0 == 6 && s2 == 3))) {
+                        val swapped = s0 == 6
+                        fun pPixel(cell: Int): Int {
+                            val c = sample(x + cell, y)
+                            return if (swapped) ((c and 255) shl 16) or (c and 0xff00) or (c ushr 16 and 255) else c
+                        }
+                        val ramp = IntArray(16) { pPixel(it + 4) }
+                        val levels = Array(3) { channel -> IntArray(16) { (ramp[it] ushr (channel * 8)) and 255 } }
+                        if (!levels.any { lane -> (1..15).any { lane[it] <= lane[it - 1] } }) {
+                            val gw = decodeWithLevels(sample(x + 20, y), swapped, levels)
+                            val gh = decodeWithLevels(sample(x + 21, y), swapped, levels)
+                            if (gw >= 160 && gh >= 160 && x + gw <= width && y + gh <= height) {
+                                return WireGrid(pixels, width, height, stride, x, y, swapped, levels,
+                                    isPerimeter = true, gridW = gw, gridH = gh)
+                            }
+                        }
+                    }
+                }
+            }
+            // Legacy v1 4x2 top-left block fallback (keeps existing fixtures & tests intact).
             for (y in 0..3) for (x in 0..7) {
                 if (signature(sample(x + 1, y)) == 5 && signature(sample(x + 5, y)) == 2) {
                     val blue = signature(sample(x + 9, y))
@@ -221,8 +358,8 @@ internal object ActionBarWire {
             val barMode = mode and 15
             val itemCount = mode ushr 4
             val fill = when (barMode and 3) {
-                1, 2 -> grid.stripFill(stripRow + i / 4, i % 4 * 16)
-                3 -> grid.dialArea(dialRow + i / 16 * 8, i % 16 * 4).let { if (it < 0f) it else swipeRemaining(it) }
+                1, 2 -> grid.actionStripFill(i, stripRow)
+                3 -> grid.actionDialArea(i, dialRow).let { if (it < 0f) it else swipeRemaining(it) }
                 else -> -1f
             }
             val id = order[i]

@@ -39,10 +39,12 @@ internal data class ControlAppearance(
     val strokeScale: Float,
     val lookThrough: Boolean?,
     val legacyShooterLookThrough: Boolean,
+    val fillColor: Int = ControlElement.DEFAULT_BUTTON_FILL_COLOR,
 ) {
     fun applyTo(element: ControlElement) {
         element.setScale(scale)
         element.setButtonColor(color)
+        element.setButtonFillColor(fillColor)
         element.setButtonActiveColor(activeColor, activeColorCustom)
         element.setButtonOpacity(opacity)
         element.setButtonStrokeScale(strokeScale)
@@ -60,6 +62,7 @@ internal data class ControlAppearance(
             strokeScale = element.buttonStrokeScale,
             lookThrough = element.lookThroughSetting,
             legacyShooterLookThrough = element.shooterLookThroughSetting,
+            fillColor = element.buttonFillColor,
         )
     }
 }
@@ -195,6 +198,7 @@ private fun ControlPreviewPill(
             }
             ControlElement.Type.NOTEBOOK_TOUCHPAD, ControlElement.Type.TRACKPAD -> TrackpadPreview(normalDrawColor, activeDrawColor, active, strokeScale)
             ControlElement.Type.SHOOTER_MODE -> ShooterModePreview(normalDrawColor, activeDrawColor, active, strokeScale)
+            ControlElement.Type.PARTY_MONITOR -> PartyMonitorPreview(opacity, active)
             else -> ButtonPreview(
                 text = text,
                 shape = shape,
@@ -530,6 +534,37 @@ private fun TrackpadPreview(normalColor: Color, activeColor: Color, active: Bool
             cornerRadius = CornerRadius(size.height * 0.08f, size.height * 0.08f),
             style = Stroke(width = strokeWidth * 1.5f)
         )
+    }
+}
+
+@Composable
+private fun PartyMonitorPreview(opacity: Float, active: Boolean) {
+    val a = opacity.coerceIn(0.2f, 1f)
+    val cells = listOf(Color(0xFFC69B6D), Color(0xFFF48CBA), Color(0xFFFFFFFF), Color(0xFF3FC7EB))
+    Column(
+        modifier = Modifier
+            .size(84.dp, 54.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF0E131B).copy(alpha = a * 0.85f))
+            .border(1.dp, if (active) Color(0xFFFACC15) else Color(0xFF475569), RoundedCornerShape(6.dp))
+            .padding(3.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        repeat(2) { r ->
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(2) { c ->
+                    val idx = r * 2 + c
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(cells[idx].copy(alpha = a))
+                            .border(1.dp, if (idx == 1) Color(0xFFEF4444) else Color.Black.copy(alpha = 0.4f), RoundedCornerShape(3.dp)),
+                    )
+                }
+            }
+        }
     }
 }
 

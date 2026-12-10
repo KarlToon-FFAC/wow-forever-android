@@ -51,8 +51,8 @@ class LandscapeTouchpadHoldDragTest {
         val landscape = ShooterQuadrantInput.landscapeMouseHoldMillis()
         val portrait = ShooterQuadrantInput.portraitMouseHoldMillis()
         assertTrue(landscape < portrait)
-        assertTrue(landscape >= 350L)
-        assertTrue(landscape <= portrait / 2 || landscape == 350L)
+        assertTrue(landscape in 180L..300L)
+        assertTrue(portrait in 300L..450L)
     }
 
     @Test

@@ -14,8 +14,10 @@ final class MomentaryControlLayers {
     private final Map<Long, Long> capturedKeys = new HashMap<>();
 
     private boolean toggle;
+    private ControlLayer selected = ControlLayer.BASE;
     private ControlLayer latched = ControlLayer.BASE;
     private boolean latchedByVolume;
+    private boolean latchedByModeKey;
 
     void setToggle(boolean enabled) {
         if (enabled == toggle) return;
@@ -24,21 +26,63 @@ final class MomentaryControlLayers {
     }
 
     boolean isLatched(ControlLayer target) {
-        return toggle && latched == target;
+        return toggle && latched == target && latchedByModeKey;
+    }
+
+    void selectLayer(ControlLayer target) {
+        ControlLayer next = (target == null || target == ControlLayer.SHARED) ? ControlLayer.BASE : target;
+        selected = next;
+        if (toggle) {
+            latched = next;
+            latchedByVolume = false;
+            latchedByModeKey = false;
+        }
     }
 
     ControlLayer active() {
         if (toggle) return latched;
-        if (held.isEmpty()) return ControlLayer.BASE;
-        ControlLayer layer = ControlLayer.BASE;
+        if (held.isEmpty()) return selected;
+        ControlLayer layer = selected;
         for (ControlLayer target : held.values()) layer = target;
         return layer;
     }
 
+    /** Only momentary/volume-triggered A/B layers intercept upper-screen portrait touches. */
+    ControlLayer volumeTouchLayer() {
+        if (toggle) {
+            return latchedByModeKey && (latched == ControlLayer.A || latched == ControlLayer.B)
+                    ? latched : ControlLayer.BASE;
+        }
+        if (held.isEmpty()) return ControlLayer.BASE;
+        ControlLayer top = ControlLayer.BASE;
+        for (ControlLayer target : held.values()) top = target;
+        return (top == ControlLayer.A || top == ControlLayer.B) ? top : ControlLayer.BASE;
+    }
+
+    boolean hasTransientHolds() {
+        return !held.isEmpty() || latchedByVolume || latchedByModeKey;
+    }
+
+    void releaseTransientHolds() {
+        held.clear();
+        if (latchedByVolume || latchedByModeKey) {
+            latched = selected;
+            latchedByVolume = false;
+            latchedByModeKey = false;
+        }
+    }
+
     private void press(Number id, ControlLayer target) {
         if (toggle) {
-            latched = latched == target ? ControlLayer.BASE : target;
-            latchedByVolume = id instanceof Long;
+            if (latchedByModeKey && latched == target) {
+                latched = selected;
+                latchedByVolume = false;
+                latchedByModeKey = false;
+            } else {
+                latched = target;
+                latchedByVolume = id instanceof Long;
+                latchedByModeKey = true;
+            }
         } else {
             held.putIfAbsent(id, target);
         }
@@ -74,13 +118,19 @@ final class MomentaryControlLayers {
     }
 
     void releaseVolumeKeys() {
-        if (latchedByVolume) latched = ControlLayer.BASE;
+        if (latchedByVolume) {
+            latched = selected;
+            latchedByVolume = false;
+            latchedByModeKey = latched != selected;
+        }
         for (Long key : capturedKeys.keySet()) held.remove(key);
     }
 
     void clear() {
         held.clear();
+        selected = ControlLayer.BASE;
         latched = ControlLayer.BASE;
         latchedByVolume = false;
+        latchedByModeKey = false;
     }
 }

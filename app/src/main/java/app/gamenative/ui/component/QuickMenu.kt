@@ -582,14 +582,10 @@ fun QuickMenu(
                         QuickMenuCloseButton(onClick = onDismiss)
                     }
 
-                    repositoryUpdates.upstream?.notice?.let { notice ->
-                        Text(notice, style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 16.dp))
-                    }
-                    repositoryUpdates.release?.let { release ->
-                        Text("可以更新竖屏版（${release.version}），返回启动页安装",
-                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-                    }
+                    InGameAppUpdateBar(
+                        updates = repositoryUpdates,
+                        onUpdatesRefreshed = { repositoryUpdates = it },
+                    )
                     if (displaySizes.isNotBlank()) {
                         Text(
                             text = displaySizes,
@@ -857,46 +853,82 @@ fun QuickMenu(
                                         ) {
                                             val gyroEnabled = gyroMenu?.settings?.mode
                                                 ?.let { it != GyroSettings.MODE_DISABLED } == true
-                                            controllerItems.forEachIndexed { index, item ->
-                                                QuickMenuItemRow(
-                                                    item = item,
-                                                    isActive = if (item.id == QuickMenuAction.GYRO) {
-                                                        gyroEnabled
-                                                    } else {
-                                                        item.id in activeToggleIds
-                                                    },
-                                                    onClick = {
-                                                        if (item.id == QuickMenuAction.GYRO && gyroMenu != null) {
-                                                            gyroMenu.setEnabled(!gyroEnabled)
-                                                        } else if (onItemSelected(item.id)) {
-                                                            onDismiss()
-                                                        }
-                                                    },
-                                                    focusRequester = if (index == 0) controllerItemFocusRequester else null,
-                                                    secondaryIcon = if (item.id == QuickMenuAction.TOUCHSCREEN_MODE && isTouchscreenModeActive)
-                                                        Icons.Default.Settings
-                                                    else if (item.id == QuickMenuAction.SHOOTER_MODE && isShooterModeActive)
-                                                        Icons.Default.Settings
-                                                    else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
-                                                        Icons.Default.Settings
-                                                    else null,
-                                                    secondaryContentDescriptionResId = if (item.id == QuickMenuAction.TOUCHSCREEN_MODE && isTouchscreenModeActive)
-                                                        R.string.gesture_settings_title
-                                                    else if (item.id == QuickMenuAction.SHOOTER_MODE && isShooterModeActive)
-                                                        R.string.shooter_mode_settings_title
-                                                    else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
-                                                        R.string.gyro_settings_title
-                                                    else null,
-                                                    onSecondaryClick = if (item.id == QuickMenuAction.TOUCHSCREEN_MODE && isTouchscreenModeActive)
-                                                        onTouchGestureSettingsClick
-                                                    else if (item.id == QuickMenuAction.SHOOTER_MODE && isShooterModeActive)
-                                                        onShooterModeSettingsClick
-                                                    else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
-                                                        ({ showGyroSettingsDialog = true })
-                                                    else null,
+                                            val layoutIds = setOf(
+                                                QuickMenuAction.INPUT_CONTROLS,
+                                                QuickMenuAction.EDIT_CONTROLS,
+                                                QuickMenuAction.RADIAL_MENU,
+                                                QuickMenuAction.KEYBOARD,
+                                            )
+                                            val touchIds = setOf(
+                                                QuickMenuAction.TOUCHSCREEN_MODE,
+                                                QuickMenuAction.SHOOTER_MODE,
+                                                QuickMenuAction.DISABLE_MOUSE,
+                                                QuickMenuAction.EDIT_PHYSICAL_CONTROLLER,
+                                                QuickMenuAction.GYRO,
+                                            )
+                                            @Composable
+                                            fun controllerSection(title: String, items: List<QuickMenuItem>, firstFocus: Boolean) {
+                                                if (items.isEmpty()) return
+                                                Text(
+                                                    text = title,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp),
                                                 )
+                                                items.forEachIndexed { idx, item ->
+                                                    QuickMenuItemRow(
+                                                        item = item,
+                                                        isActive = if (item.id == QuickMenuAction.GYRO) {
+                                                            gyroEnabled
+                                                        } else {
+                                                            item.id in activeToggleIds
+                                                        },
+                                                        onClick = {
+                                                            if (item.id == QuickMenuAction.GYRO && gyroMenu != null) {
+                                                                gyroMenu.setEnabled(!gyroEnabled)
+                                                            } else if (onItemSelected(item.id)) {
+                                                                onDismiss()
+                                                            }
+                                                        },
+                                                        focusRequester = if (firstFocus && idx == 0) controllerItemFocusRequester else null,
+                                                        secondaryIcon = if (item.id == QuickMenuAction.TOUCHSCREEN_MODE && isTouchscreenModeActive)
+                                                            Icons.Default.Settings
+                                                        else if (item.id == QuickMenuAction.SHOOTER_MODE && isShooterModeActive)
+                                                            Icons.Default.Settings
+                                                        else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
+                                                            Icons.Default.Settings
+                                                        else null,
+                                                        secondaryContentDescriptionResId = if (item.id == QuickMenuAction.TOUCHSCREEN_MODE && isTouchscreenModeActive)
+                                                            R.string.gesture_settings_title
+                                                        else if (item.id == QuickMenuAction.SHOOTER_MODE && isShooterModeActive)
+                                                            R.string.shooter_mode_settings_title
+                                                        else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
+                                                            R.string.gyro_settings_title
+                                                        else null,
+                                                        onSecondaryClick = if (item.id == QuickMenuAction.TOUCHSCREEN_MODE && isTouchscreenModeActive)
+                                                            onTouchGestureSettingsClick
+                                                        else if (item.id == QuickMenuAction.SHOOTER_MODE && isShooterModeActive)
+                                                            onShooterModeSettingsClick
+                                                        else if (item.id == QuickMenuAction.GYRO && gyroEnabled)
+                                                            ({ showGyroSettingsDialog = true })
+                                                        else null,
+                                                    )
+                                                }
                                             }
+                                            val layoutItems = controllerItems.filter { it.id in layoutIds }
+                                            val touchItems = controllerItems.filter { it.id in touchIds }
+                                            val otherItems = controllerItems.filter { it.id !in layoutIds && it.id !in touchIds }
+                                            controllerSection("屏幕布局与轮盘", layoutItems, firstFocus = true)
+                                            controllerSection("触控、双摇杆与手柄", touchItems + otherItems, firstFocus = layoutItems.isEmpty())
                                             container?.let {
+                                                Text(
+                                                    text = "切层与震动手感",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp),
+                                                )
                                                 VolumeModeShiftToggle(it)
                                                 SwipeWheelDirectionToggle(it)
                                                 MovementHapticsToggle(it)

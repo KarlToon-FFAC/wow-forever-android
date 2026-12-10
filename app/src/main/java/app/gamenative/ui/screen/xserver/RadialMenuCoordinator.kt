@@ -22,6 +22,7 @@ import app.gamenative.ui.theme.PluviaTheme
 import com.winlator.container.Container
 import com.winlator.inputcontrols.Binding
 import com.winlator.inputcontrols.BindingCombo
+import com.winlator.inputcontrols.ControlLayer
 import com.winlator.inputcontrols.ControlsProfile
 import com.winlator.inputcontrols.ExternalController
 import com.winlator.inputcontrols.InputControlsManager
@@ -504,7 +505,7 @@ class RadialMenuCoordinator(
     }
 
     private fun openAt(point: PointF, menu: RadialMenu, source: Opener, openerTop: Float? = null): Boolean {
-        if (openMenu != null || (!menu.isNearbyEnemies && !menu.isNearbyParty && !menu.isRaidMarkers && menu.enabledSlots.isEmpty())) return false
+        if (openMenu != null || (!menu.isNearbyEnemies && !menu.isNearbyParty && !menu.isRaidMarkers && !menu.isLayerSwitch && menu.enabledSlots.isEmpty())) return false
         cancelEnemySeek()
         // A nearby-enemies menu takes one cell per unit visible right now; the layout then stays
         // fixed while the finger is down, and release re-checks that the unit is still there.
@@ -538,7 +539,7 @@ class RadialMenuCoordinator(
             PointF(cx, cy)
         } else clampCenter(point)
         wheelCenter.set(center)
-        overlayView.show(menu, center.x, center.y, grid, slots)
+        overlayView.show(menu, center.x, center.y, grid, slots, inputControlsView?.activeControlLayer)
         return true
     }
 
@@ -557,7 +558,8 @@ class RadialMenuCoordinator(
         browsedSelection = false
         activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
         if (commit && slot != null) {
-            if (slot.enemyIndex > 0) startEnemySeek(slot.enemyIndex)
+            if (slot.targetLayer != null) inputControlsView?.selectControlLayer(slot.targetLayer)
+            else if (slot.enemyIndex > 0) startEnemySeek(slot.enemyIndex)
             else if (slot.raidMark > 0) app.gamenative.actionbar.RaidMarks.apply(slot.raidMark)
             else dispatchBinding(
                 if (slot.partyIndex > 0) app.gamenative.actionbar.PartySync.binding(slot.partyIndex)
@@ -984,6 +986,12 @@ internal fun radialSelectionSlots(
     nearby: List<app.gamenative.actionbar.EnemySlot>,
     party: List<app.gamenative.actionbar.PartyMember> = emptyList(),
 ): List<RadialMenu.Slot> {
+    // Control layer switcher: switch persistently between Base / A / B / C / D.
+    if (menu.isLayerSwitch && !menu.isNearbyEnemies && !menu.isRaidMarkers && !menu.isNearbyParty) {
+        return listOf(ControlLayer.BASE, ControlLayer.A, ControlLayer.B, ControlLayer.C, ControlLayer.D).map { layer ->
+            RadialMenu.Slot().apply { targetLayer = layer }
+        }
+    }
     // Raid markers: eight built-in icons plus clear, always the same set on the current target.
     if (menu.isRaidMarkers && !menu.isNearbyEnemies) {
         return (listOf(RadialMenu.RAID_MARK_CLEAR) + (1..8).toList()).map { mark ->

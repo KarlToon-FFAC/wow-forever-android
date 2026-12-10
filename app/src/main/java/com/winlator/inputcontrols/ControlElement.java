@@ -41,7 +41,7 @@ public class ControlElement {
     public static final float DEFAULT_BUTTON_STROKE_SCALE = 1.0f;
     public static final boolean DEFAULT_LOOK_THROUGH = false;
     public enum Type {
-        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT, NOTEBOOK_TOUCHPAD, MOUSE_WHEEL;
+        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT, NOTEBOOK_TOUCHPAD, MOUSE_WHEEL, PARTY_MONITOR;
 
         public static String[] names() {
             Type[] types = values();
@@ -578,7 +578,32 @@ public class ControlElement {
     }
 
     public void setModeShiftTarget(ControlLayer target) {
-        modeShiftTarget = target == ControlLayer.B ? ControlLayer.B : ControlLayer.A;
+        modeShiftTarget = (target != null && target != ControlLayer.SHARED && target != ControlLayer.BASE)
+                ? target : ControlLayer.A;
+    }
+
+    private int partyMonitorLayout = app.gamenative.actionbar.PartyMonitorFace.LAYOUT_GRID_2X3;
+    private boolean partyMonitorShowSelf = true;
+    private int pressedPartyMemberIndex = 0;
+    private BindingCombo pressedPartyBinding = BindingCombo.none();
+
+    public int getPartyMonitorLayout() {
+        return partyMonitorLayout;
+    }
+
+    public void setPartyMonitorLayout(int layout) {
+        partyMonitorLayout = (layout >= 0 && layout <= 2)
+                ? layout : app.gamenative.actionbar.PartyMonitorFace.LAYOUT_GRID_2X3;
+        boundingBoxNeedsUpdate = true;
+    }
+
+    public boolean isPartyMonitorShowSelf() {
+        return partyMonitorShowSelf;
+    }
+
+    public void setPartyMonitorShowSelf(boolean showSelf) {
+        partyMonitorShowSelf = showSelf;
+        boundingBoxNeedsUpdate = true;
     }
 
     public int getCurrentPointerId() {
@@ -920,6 +945,8 @@ public class ControlElement {
         copy.setShooterLookType(shooterLookType);
         copy.setShooterLookSensitivity(shooterLookSensitivity);
         copy.setShooterJoystickSize(shooterJoystickSize);
+        copy.setPartyMonitorLayout(partyMonitorLayout);
+        copy.setPartyMonitorShowSelf(partyMonitorShowSelf);
         return copy;
     }
 
@@ -1072,6 +1099,12 @@ public class ControlElement {
             case SHOOTER_MODE: {
                 halfWidth = snappingSize * 3;
                 halfHeight = snappingSize * 3;
+                break;
+            }
+            case PARTY_MONITOR: {
+                int[] half = app.gamenative.actionbar.PartyMonitorFace.halfSize(partyMonitorLayout, partyMonitorShowSelf, snappingSize);
+                halfWidth = half[0];
+                halfHeight = half[1];
                 break;
             }
         }
@@ -1725,6 +1758,20 @@ public class ControlElement {
                 }
                 break;
             }
+            case PARTY_MONITOR: {
+                app.gamenative.actionbar.PartyMonitorFace.draw(
+                        inputControlsView,
+                        canvas,
+                        boundingBox,
+                        partyMonitorLayout,
+                        partyMonitorShowSelf,
+                        pressedPartyMemberIndex,
+                        normalColor >>> 24,
+                        inputControlsView.isEditMode(),
+                        editSelected
+                );
+                break;
+            }
         }
     }
 
@@ -1792,6 +1839,10 @@ public class ControlElement {
                 elementJSONObject.put("shooterLookType", shooterLookType);
                 elementJSONObject.put("shooterLookSensitivity", (double) shooterLookSensitivity);
                 elementJSONObject.put("shooterJoystickSize", (double) shooterJoystickSize);
+            }
+            if (type == Type.PARTY_MONITOR) {
+                elementJSONObject.put("partyLayout", partyMonitorLayout);
+                elementJSONObject.put("partyShowSelf", partyMonitorShowSelf);
             }
 
             if (buttonColor != DEFAULT_BUTTON_COLOR) elementJSONObject.put("buttonColor", formatRgbColor(buttonColor));
@@ -1935,6 +1986,21 @@ public class ControlElement {
             }
             else if (type == Type.RANGE_BUTTON) {
                 scroller.handleTouchDown(x, y);
+                return true;
+            }
+            else if (type == Type.PARTY_MONITOR) {
+                int member = app.gamenative.actionbar.PartyMonitorFace.hitMemberIndex(
+                        getBoundingBox(), x, y, partyMonitorLayout, partyMonitorShowSelf);
+                if (member <= 0) {
+                    currentPointerId = -1;
+                    return false;
+                }
+                pressedPartyMemberIndex = member;
+                pressedPartyBinding = app.gamenative.actionbar.PartyMonitorFace.bindingForMember(member);
+                if (!pressedPartyBinding.isEmpty()) {
+                    inputControlsView.handleInputEvent(pressedPartyBinding, true, 0f, bindingSources[0]);
+                }
+                inputControlsView.invalidate();
                 return true;
             }
             else {
@@ -2149,6 +2215,9 @@ public class ControlElement {
             scroller.handleTouchMove(x, y);
             return true;
         }
+        else if (pointerId == currentPointerId && type == Type.PARTY_MONITOR) {
+            return true;
+        }
         else return false;
     }
 
@@ -2262,6 +2331,13 @@ public class ControlElement {
                 inputControlsView.setShooterModeFromControl(this, selected);
                 inputControlsView.invalidate();
             }
+            else if (type == Type.PARTY_MONITOR) {
+                if (!pressedPartyBinding.isEmpty()) {
+                    inputControlsView.handleInputEvent(pressedPartyBinding, false, 0f, bindingSources[0]);
+                }
+                pressedPartyBinding = BindingCombo.none();
+                pressedPartyMemberIndex = 0;
+            }
             currentPointerId = -1;
             inputControlsView.invalidate();
             return true;
@@ -2314,6 +2390,13 @@ public class ControlElement {
             releaseActiveDirectionalStates();
             if (type == Type.RANGE_BUTTON) scroller.cancelTouch();
             currentPosition = null;
+        }
+        else if (type == Type.PARTY_MONITOR) {
+            if (!pressedPartyBinding.isEmpty()) {
+                inputControlsView.handleInputEvent(pressedPartyBinding, false, 0f, bindingSources[0]);
+            }
+            pressedPartyBinding = BindingCombo.none();
+            pressedPartyMemberIndex = 0;
         }
 
         currentPointerId = -1;

@@ -508,6 +508,8 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 if (elementJSONObject.has("shooterLookType")) element.setShooterLookType(elementJSONObject.getString("shooterLookType"));
                 if (elementJSONObject.has("shooterLookSensitivity")) element.setShooterLookSensitivity((float)elementJSONObject.getDouble("shooterLookSensitivity"));
                 if (elementJSONObject.has("shooterJoystickSize")) element.setShooterJoystickSize((float)elementJSONObject.getDouble("shooterJoystickSize"));
+                if (elementJSONObject.has("partyLayout")) element.setPartyMonitorLayout(elementJSONObject.optInt("partyLayout", 0));
+                if (elementJSONObject.has("partyShowSelf")) element.setPartyMonitorShowSelf(elementJSONObject.optBoolean("partyShowSelf", true));
                 if (elementJSONObject.has("buttonColor")) {
                     element.setButtonColor(ControlElement.parseRgbColor(elementJSONObject.get("buttonColor"), ControlElement.DEFAULT_BUTTON_COLOR));
                 }

@@ -429,9 +429,20 @@ public class InputControlsView extends View {
         return modePointers.indexOfValue(element) >= 0 || modeLayers.isLatched(element.getModeShiftTarget());
     }
 
+    public ControlLayer getActiveControlLayer() {
+        return modeLayers.active();
+    }
+
+    public void selectControlLayer(ControlLayer layer) {
+        ControlLayer previous = modeLayers.active();
+        modeLayers.selectLayer(layer);
+        onLayerChanged(previous);
+        invalidate();
+    }
+
     private void onLayerChanged(ControlLayer previous) {
         if (separateGameSurface && touchpadView != null) {
-            touchpadView.setVolumeTouchLayer(modeLayers.active());
+            touchpadView.setVolumeTouchLayer(modeLayers.volumeTouchLayer());
         }
         ControlLayer current = modeLayers.active();
         if (profile == null || current == previous) return;
@@ -491,6 +502,13 @@ public class InputControlsView extends View {
     private void resetModeHolds() {
         ControlLayer previous = modeLayers.active();
         modeLayers.clear();
+        modePointers.clear();
+        onLayerChanged(previous);
+    }
+
+    private void releaseTransientModeHolds() {
+        ControlLayer previous = modeLayers.active();
+        modeLayers.releaseTransientHolds();
         modePointers.clear();
         onLayerChanged(previous);
     }
@@ -562,7 +580,7 @@ public class InputControlsView extends View {
 
     private void cancelTouchRouting() {
         layoutMenus.cancelTaps();
-        resetModeHolds();
+        releaseTransientModeHolds();
         cancelBindingSequences();
         if (radialMenuTouchActive) handleRadialMenuTouchUp(radialMenuTouchPointerId, false);
         if (radialMenuListener != null) radialMenuListener.onRadialMenuInputCancelled();
@@ -636,10 +654,15 @@ public class InputControlsView extends View {
         if (profile != null) {
             if (!profile.isElementsLoaded()) profile.loadElements(this);
             if (showTouchscreenControls) {
+                boolean hasPartyMonitor = false;
                 for (ControlElement element : profile.canvasElements("")) {
                     // Hide STICK elements replaced by container shooter mode
                     if (!isInCurrentLayer(element) || isStickHiddenByShooterMode(element)) continue;
                     element.draw(canvas);
+                    if (element.getType() == ControlElement.Type.PARTY_MONITOR) hasPartyMonitor = true;
+                }
+                if (!editMode && hasPartyMonitor) {
+                    postInvalidateDelayed(120);
                 }
             }
         }
@@ -1132,7 +1155,7 @@ public class InputControlsView extends View {
                         element.getCurrentPointerId() >= 0)) element.cancelTouch();
             }
         }
-        if (layoutMenus.depth() > 0 || modeLayers.active() != ControlLayer.BASE || radialMenuTouchActive || quadrantInput.active() || !zoneTapReleases.isEmpty()) cancelTouchRouting();
+        if (layoutMenus.depth() > 0 || modeLayers.hasTransientHolds() || radialMenuTouchActive || quadrantInput.active() || !zoneTapReleases.isEmpty()) cancelTouchRouting();
         else if (radialMenuListener != null) radialMenuListener.onRadialMenuInputCancelled();
     }
 

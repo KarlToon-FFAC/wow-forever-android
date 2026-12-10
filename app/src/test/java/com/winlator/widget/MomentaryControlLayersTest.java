@@ -88,4 +88,26 @@ public class MomentaryControlLayersTest {
         assertTrue(layers.volumeUp(5L, 200L));
         assertEquals(ControlLayer.BASE, layers.active());
     }
+
+    @Test
+    public void radialLayerSelectionPersistsAcrossMomentaryHoldsAndNeverHijacksVolumeTouch() {
+        layers.selectLayer(ControlLayer.C);
+        assertEquals(ControlLayer.C, layers.active());
+        assertEquals(ControlLayer.BASE, layers.volumeTouchLayer());
+
+        // Momentary mode key overrides temporarily and switches volumeTouchLayer only while held.
+        layers.pressTouch(1, ControlLayer.A);
+        assertEquals(ControlLayer.A, layers.active());
+        assertEquals(ControlLayer.A, layers.volumeTouchLayer());
+
+        layers.releaseTouch(1);
+        assertEquals(ControlLayer.C, layers.active());
+        assertEquals(ControlLayer.BASE, layers.volumeTouchLayer());
+
+        // Transient cleanup (e.g. IME / focus change) clears holds while keeping radial selection.
+        layers.pressTouch(2, ControlLayer.B);
+        layers.releaseTransientHolds();
+        assertEquals(ControlLayer.C, layers.active());
+        assertEquals(ControlLayer.BASE, layers.volumeTouchLayer());
+    }
 }

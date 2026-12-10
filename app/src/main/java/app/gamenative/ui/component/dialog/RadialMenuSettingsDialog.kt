@@ -4,14 +4,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,20 +19,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -45,6 +42,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,6 +52,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -66,20 +66,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.gamenative.actionbar.ActionBarSlot
 import app.gamenative.R
+import app.gamenative.actionbar.ActionBarSlot
 import app.gamenative.input.WowButtonIcons
 import app.gamenative.ui.component.NoExtractOutlinedTextField
 import app.gamenative.ui.component.settings.SettingsListDropdown
 import app.gamenative.ui.theme.settingsTileColors
 import app.gamenative.ui.theme.settingsTileColorsAlt
 import com.alorma.compose.settings.ui.SettingsMenuLink
+import com.alorma.compose.settings.ui.SettingsSwitch
 import com.winlator.inputcontrols.Binding
 import com.winlator.inputcontrols.BindingCombo
+import com.winlator.inputcontrols.ControlLayer
 import com.winlator.inputcontrols.ControlsProfile
 import com.winlator.inputcontrols.RadialMenu
 import java.util.UUID
 import kotlin.math.roundToInt
+
+private enum class RadialMenuMode(val chipLabel: String) {
+    CUSTOM("自定义槽位"),
+    LAYER_SWITCH("切换控件层"),
+    NEARBY_ENEMIES("周围敌方"),
+    NEARBY_PARTY("当前队伍"),
+    RAID_MARKERS("团队标记"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,35 +124,50 @@ fun RadialMenuSettingsContent(
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             menus.forEachIndexed { index, menu ->
-                SettingsMenuLink(
-                    colors = settingsTileColors(),
-                    title = { Text(menu.name) },
-                    subtitle = {
-                        Text(when {
-                            menu.id == defaultMenuId -> stringResource(R.string.radial_menu_default_hint)
-                            menu.isNearbyEnemies -> NEARBY_ENEMIES_TITLE
-                            menu.isRaidMarkers -> RAID_MARKERS_TITLE
-                            menu.isNearbyParty -> NEARBY_PARTY_TITLE
-                            else -> stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size)
-                        })
-                    },
-                    action = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            MenuOrderButtons(index, menus.size) { target ->
-                                menus = menus.toMutableList().apply { moveRadialItem(index, target) }
+                EditorSectionCard {
+                    SettingsMenuLink(
+                        colors = settingsTileColors(),
+                        title = { Text(menu.name, fontWeight = FontWeight.SemiBold) },
+                        subtitle = {
+                            Text(when {
+                                menu.id == defaultMenuId -> stringResource(R.string.radial_menu_default_hint)
+                                menu.isLayerSwitch -> LAYER_SWITCH_TITLE
+                                menu.isNearbyEnemies -> NEARBY_ENEMIES_TITLE
+                                menu.isRaidMarkers -> RAID_MARKERS_TITLE
+                                menu.isNearbyParty -> NEARBY_PARTY_TITLE
+                                else -> stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size)
+                            })
+                        },
+                        action = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                MenuOrderButtons(index, menus.size) { target ->
+                                    menus = menus.toMutableList().apply { moveRadialItem(index, target) }
+                                }
+                                if (menu.id != defaultMenuId) IconButton(onClick = { deleting = menu }) {
+                                    Icon(Icons.Default.Delete, stringResource(R.string.delete))
+                                }
                             }
-                            if (menu.id != defaultMenuId) IconButton(onClick = { deleting = menu }) {
-                                Icon(Icons.Default.Delete, stringResource(R.string.delete))
-                            }
-                        }
-                    },
-                    onClick = { editing = menu },
-                )
+                        },
+                        onClick = { editing = menu },
+                    )
+                }
             }
-            TextButton(onClick = { editing = newRadialMenu(newMenuName) }) {
+            OutlinedButton(
+                onClick = { editing = newRadialMenu(newMenuName) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            ) {
                 Icon(Icons.Default.Add, null)
+                Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.radial_menu_create))
             }
         }
@@ -179,12 +204,15 @@ fun RadialMenuSettingsContent(
 internal const val NEARBY_ENEMIES_TITLE = "绑定到周围非友方（敌对 + 中立单位）"
 internal const val NEARBY_PARTY_TITLE = "绑定到当前队伍（自己 + 队友）"
 internal const val RAID_MARKERS_TITLE = "团队标记（星星 / 月亮等）"
+internal const val LAYER_SWITCH_TITLE = "切换屏幕控件层（基础 / A / B / C / D）"
+internal const val LAYER_SWITCH_HINT =
+    "打开后固定显示 基础层 / A 层 / B 层 / C 层 / D 层，滑入松手即可持久切换当前按键层，不影响上半屏触控。"
 internal const val RAID_MARKERS_HINT =
-    "打开后九格固定为清除 + 八个游戏内置团队标记，点选后对当前目标打标记（安全宏 /tm）；与周围敌人 / 队伍互斥"
+    "打开后九格固定为清除 + 八个游戏内置团队标记，点选后对当前目标打标记（安全宏 /tm）。"
 internal const val NEARBY_PARTY_HINT =
-    "打开时按当前队伍里实际存在的成员数自动生成 1–5 格（单人 1 格），显示队友姓名；整格按职业着色，并按当前血量百分比填充，无需逐格绑定队友"
+    "打开时按当前队伍实际人数生成 1–5 格，按职业着色并显示血量百分比。"
 internal const val NEARBY_ENEMIES_HINT =
-    "打开时按周围可攻击的敌对和中立单位数量自动生成 1–12 格，编号和颜色与姓名板徽标一致；无需逐格绑定敌方 #x"
+    "打开时按周围可攻击单位数量自动生成 1–12 格，编号与颜色和姓名板徽标一致。"
 internal const val THREAT_TITLE = "敌方格显示仇恨信息"
 internal const val THREAT_HINT =
     "按你对该单位的仇恨状态给敌方格着色（不在仇恨表保持原背景），你正在攻击的目标天蓝色发光。仇恨目标名字是否写在格上见下方「只显示敌人名字」"
@@ -194,32 +222,26 @@ internal const val ENEMY_NAME_ONLY_HINT =
 internal const val THREAT_RESET = "恢复默认配色"
 internal const val NAMEPLATE_PREVIEW_TITLE = "滑动时在姓名板标注"
 internal const val NAMEPLATE_PREVIEW_HINT =
-    "手指停在敌方格上时，在屏幕上该敌人姓名板的编号标记处叠加品红色脉动光环；松手、取消或移出敌方格即消失。敌人在屏幕外、被遮挡或姓名板未显示时不标注"
-/** Settings rows top to bottom: status 3 (most urgent) first. Index = UnitThreatSituation status. */
+    "手指停在敌方格上时，在屏幕上该敌人姓名板的编号标记处叠加品红色脉动光环；松手、取消或移出敌方格即消失。"
 internal val THREAT_STATE_LABELS = listOf(
     "未持有仇恨，仇恨较低（状态 0）",
     "未持有仇恨，但仇恨较高（状态 1）",
     "不稳定地持有仇恨（状态 2）",
     "稳定持有仇恨（状态 3）",
 )
-/** Colour choices for a threat state; the defaults (green, yellow, orange, red) are among them. */
 internal val THREAT_SWATCHES = listOf(
     0xFFEF4444.toInt(), 0xFFB91C1C.toInt(), 0xFFF97316.toInt(), 0xFFF59E0B.toInt(), 0xFFFACC15.toInt(),
     0xFF84CC16.toInt(), 0xFF22C55E.toInt(), 0xFF14B8A6.toInt(), 0xFF3B82F6.toInt(), 0xFFA855F7.toInt(),
     0xFFEC4899.toInt(), 0xFF6B7280.toInt(),
 )
-/** Swatches offered for a state: a custom saved colour (not in the list) is kept selectable up front. */
 internal fun threatSwatches(current: Int): List<Int> =
     if (current in THREAT_SWATCHES) THREAT_SWATCHES else listOf(current) + THREAT_SWATCHES
-/** The threat section shows for menus whose cells can hold enemies. */
 internal fun showsThreatSettings(nearbyEnemies: Boolean, nearbyParty: Boolean, enemySlots: Boolean): Boolean =
     nearbyEnemies || (!nearbyParty && enemySlots)
 internal const val TAP_BINDING_TITLE = "轻点默认按键"
 internal const val TAP_BINDING_HINT = "未选择任何选项直接轻点按钮时触发（例如绑定 Tab 快速选最近敌人）"
 internal const val TAP_BINDING_NONE = "无"
 
-
-/** Resource for the style-picker warning, or null when a wheel can still open as a wheel. */
 internal fun radialMenuAutoGridHintRes(
     style: RadialMenu.Style,
     slotCount: Int,
@@ -228,7 +250,6 @@ internal fun radialMenuAutoGridHintRes(
 ): Int? {
     val limit = RadialMenu.AUTO_GRID_ABOVE
     return when {
-        // Party menus cap at five members, so they never trip the wheel limit.
         nearbyParty && !nearbyEnemies -> null
         nearbyEnemies && style == RadialMenu.Style.WHEEL -> R.string.radial_menu_style_auto_grid_hint_nearby
         !nearbyEnemies && !nearbyParty && slotCount > limit -> R.string.radial_menu_style_auto_grid_hint
@@ -261,7 +282,7 @@ internal fun RadialMenuEditorDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun RadialMenuEditor(
     menu: RadialMenu,
@@ -275,16 +296,17 @@ private fun RadialMenuEditor(
     var nearbyEnemies by remember(menu) { mutableStateOf(menu.isNearbyEnemies) }
     var raidMarkers by remember(menu) { mutableStateOf(menu.isRaidMarkers && !menu.isNearbyEnemies) }
     var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies && !menu.isRaidMarkers) }
+    var layerSwitch by remember(menu) { mutableStateOf(menu.isLayerSwitch && !menu.isNearbyEnemies && !menu.isRaidMarkers && !menu.isNearbyParty) }
     var tapBinding by remember(menu) { mutableStateOf(menu.tapBindingCombo) }
     var threatDisplay by remember(menu) { mutableStateOf(menu.isThreatDisplay) }
     var enemyNameOnly by remember(menu) { mutableStateOf(menu.isEnemyNameOnly) }
     var nameplatePreview by remember(menu) { mutableStateOf(menu.isNameplatePreview) }
+    var threatColorsExpanded by remember { mutableStateOf(false) }
     val threatColorDrafts = remember(menu) { mutableStateListOf<Int>().apply { addAll(menu.threatColors.toList()) } }
     var editingTapBinding by remember { mutableStateOf(false) }
+
     val initialSlots = remember(menu) { menu.slots.take(RadialMenu.MAX_SLOTS) }
-    var slotCount by remember(menu) {
-        mutableIntStateOf(initialSlots.size.coerceIn(1, RadialMenu.MAX_SLOTS))
-    }
+    var slotCount by remember(menu) { mutableIntStateOf(initialSlots.size.coerceIn(1, RadialMenu.MAX_SLOTS)) }
     val slots = remember(menu) {
         mutableStateListOf<RadialSlotDraft>().apply {
             repeat(RadialMenu.MAX_SLOTS) { add(RadialSlotDraft(initialSlots.getOrNull(it))) }
@@ -294,9 +316,27 @@ private fun RadialMenuEditor(
     var actionSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var enemySlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var partySlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
+    var layerSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
+    var raidMarkSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var choosingEnemies by remember(menu) { mutableStateOf(false) }
     var iconSlotToEdit by remember(menu) { mutableStateOf<Int?>(null) }
     var bindingSlotToEdit by remember { mutableStateOf<Int?>(null) }
+
+    val activeMode = when {
+        nearbyEnemies -> RadialMenuMode.NEARBY_ENEMIES
+        raidMarkers -> RadialMenuMode.RAID_MARKERS
+        nearbyParty -> RadialMenuMode.NEARBY_PARTY
+        layerSwitch -> RadialMenuMode.LAYER_SWITCH
+        else -> RadialMenuMode.CUSTOM
+    }
+
+    fun selectMode(mode: RadialMenuMode) {
+        nearbyEnemies = mode == RadialMenuMode.NEARBY_ENEMIES
+        raidMarkers = mode == RadialMenuMode.RAID_MARKERS
+        nearbyParty = mode == RadialMenuMode.NEARBY_PARTY
+        layerSwitch = mode == RadialMenuMode.LAYER_SWITCH
+        if (mode == RadialMenuMode.RAID_MARKERS) menuStyle = RadialMenu.Style.GRID
+    }
 
     fun updateSlotCount(nextCount: Int) {
         slotCount = nextCount.coerceIn(1, RadialMenu.MAX_SLOTS)
@@ -320,15 +360,14 @@ private fun RadialMenuEditor(
             isNearbyEnemies = nearbyEnemies
             isRaidMarkers = raidMarkers && !nearbyEnemies
             isNearbyParty = nearbyParty && !nearbyEnemies && !raidMarkers
+            isLayerSwitch = layerSwitch && !nearbyEnemies && !raidMarkers && !nearbyParty
             tapBindingCombo = tapBinding
             isThreatDisplay = threatDisplay
             isEnemyNameOnly = enemyNameOnly
             isNameplatePreview = nameplatePreview
             threatColorDrafts.forEachIndexed { status, color -> setThreatColor(status, color) }
         }
-        for (index in 0 until slotCount) {
-            nextMenu.addSlot(slots[index].toSlot())
-        }
+        for (index in 0 until slotCount) nextMenu.addSlot(slots[index].toSlot())
         onSave(nextMenu)
     }
 
@@ -336,21 +375,13 @@ private fun RadialMenuEditor(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.radial_menu_settings_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
+                title = { Text(stringResource(R.string.radial_menu_settings_title), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close))
-                    }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.close)) }
                 },
                 actions = {
                     IconButton(onClick = ::saveMenu, enabled = menuName.isNotBlank()) {
-                        Icon(Icons.Default.Check, contentDescription = stringResource(R.string.save))
+                        Icon(Icons.Default.Check, stringResource(R.string.save))
                     }
                 },
             )
@@ -360,148 +391,181 @@ private fun RadialMenuEditor(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            NoExtractOutlinedTextField(
-                value = menuName,
-                onValueChange = { menuName = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                label = { Text(stringResource(R.string.name)) },
-                singleLine = true,
-            )
-            val styles = listOf(RadialMenu.Style.WHEEL, RadialMenu.Style.GRID)
-            val selectedStyle = if (menuStyle in styles) menuStyle else RadialMenu.Style.WHEEL
-            SettingsListDropdown(
-                colors = settingsTileColors(),
-                title = { Text(stringResource(R.string.radial_menu_style)) },
-                value = styles.indexOf(selectedStyle),
-                items = styles.map {
-                    stringResource(when (it) {
-                        RadialMenu.Style.WHEEL -> R.string.radial_menu_style_wheel
-                        RadialMenu.Style.GRID -> R.string.radial_menu_style_grid
-                    })
-                },
-                onItemSelected = { menuStyle = styles[it] },
-            )
-            radialMenuAutoGridHintRes(selectedStyle, slotCount, nearbyEnemies, nearbyParty)?.let { hintRes ->
-                Text(
-                    text = stringResource(hintRes),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.tertiary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+            // Card 1: Basic & Display
+            EditorSectionCard("基础与显示") {
+                NoExtractOutlinedTextField(
+                    value = menuName,
+                    onValueChange = { menuName = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    label = { Text(stringResource(R.string.name)) },
+                    singleLine = true,
                 )
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Text(stringResource(R.string.menu_display_size, menuSize))
-                Slider(value = menuSize.toFloat(), onValueChange = { menuSize = (it / 10).roundToInt() * 10 },
-                    valueRange = 50f..200f, steps = 14)
-            }
-            com.alorma.compose.settings.ui.SettingsSwitch(
-                colors = settingsTileColors(), title = { Text(stringResource(R.string.icon_with_label)) },
-                state = displayLabels, onCheckedChange = { displayLabels = it },
-            )
-            com.alorma.compose.settings.ui.SettingsSwitch(
-                colors = settingsTileColors(),
-                title = { Text(NEARBY_ENEMIES_TITLE) },
-                subtitle = { Text(NEARBY_ENEMIES_HINT) },
-                state = nearbyEnemies, onCheckedChange = {
-                    nearbyEnemies = it
-                    if (it) { nearbyParty = false; raidMarkers = false }
-                },
-            )
-            com.alorma.compose.settings.ui.SettingsSwitch(
-                colors = settingsTileColors(),
-                title = { Text(NEARBY_PARTY_TITLE) },
-                subtitle = { Text(NEARBY_PARTY_HINT) },
-                state = nearbyParty, onCheckedChange = {
-                    nearbyParty = it
-                    if (it) { nearbyEnemies = false; raidMarkers = false }
-                },
-            )
-            com.alorma.compose.settings.ui.SettingsSwitch(
-                colors = settingsTileColors(),
-                title = { Text(RAID_MARKERS_TITLE) },
-                subtitle = { Text(RAID_MARKERS_HINT) },
-                state = raidMarkers, onCheckedChange = {
-                    raidMarkers = it
-                    if (it) {
-                        nearbyEnemies = false
-                        nearbyParty = false
-                        menuStyle = RadialMenu.Style.GRID
-                    }
-                },
-            )
-            if (showsThreatSettings(nearbyEnemies, nearbyParty, (0 until slotCount).any { slots[it].enemyIndex > 0 })) {
-                com.alorma.compose.settings.ui.SettingsSwitch(
-                    colors = settingsTileColors(),
-                    title = { Text(THREAT_TITLE) },
-                    subtitle = { Text(THREAT_HINT) },
-                    state = threatDisplay, onCheckedChange = { threatDisplay = it },
-                )
-                if (threatDisplay) {
-                    for (status in 3 downTo 0) {
-                        ThreatColorSetting(THREAT_STATE_LABELS[status], threatColorDrafts[status]) { threatColorDrafts[status] = it }
-                    }
-                    TextButton(
-                        onClick = { RadialMenu.DEFAULT_THREAT_COLORS.forEachIndexed { i, c -> threatColorDrafts[i] = c } },
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    ) { Text(THREAT_RESET) }
-                    com.alorma.compose.settings.ui.SettingsSwitch(
-                        colors = settingsTileColors(),
-                        title = { Text(ENEMY_NAME_ONLY_TITLE) },
-                        subtitle = { Text(ENEMY_NAME_ONLY_HINT) },
-                        state = enemyNameOnly, onCheckedChange = { enemyNameOnly = it },
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CompactChoiceChip(
+                        label = "轮盘样式",
+                        selected = menuStyle == RadialMenu.Style.WHEEL,
+                        onClick = { menuStyle = RadialMenu.Style.WHEEL },
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompactChoiceChip(
+                        label = "网格样式",
+                        selected = menuStyle == RadialMenu.Style.GRID,
+                        onClick = { menuStyle = RadialMenu.Style.GRID },
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                com.alorma.compose.settings.ui.SettingsSwitch(
+                radialMenuAutoGridHintRes(menuStyle, slotCount, nearbyEnemies, nearbyParty)?.let { hintRes ->
+                    Text(
+                        text = stringResource(hintRes),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.tertiary,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("缩放 $menuSize%", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(84.dp))
+                    Slider(
+                        value = menuSize.toFloat(),
+                        onValueChange = { menuSize = (it / 10).roundToInt() * 10 },
+                        valueRange = 50f..200f,
+                        steps = 14,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SettingsSwitch(
                     colors = settingsTileColors(),
-                    title = { Text(NAMEPLATE_PREVIEW_TITLE) },
-                    subtitle = { Text(NAMEPLATE_PREVIEW_HINT) },
-                    state = nameplatePreview, onCheckedChange = { nameplatePreview = it },
+                    title = { Text(stringResource(R.string.icon_with_label)) },
+                    state = displayLabels,
+                    onCheckedChange = { displayLabels = it },
+                )
+                SettingsMenuLink(
+                    colors = settingsTileColors(),
+                    title = { Text(TAP_BINDING_TITLE) },
+                    subtitle = { Text(if (tapBinding.isEmpty) TAP_BINDING_HINT else tapBinding.toString()) },
+                    action = {
+                        if (!tapBinding.isEmpty) {
+                            TextButton(onClick = { tapBinding = BindingCombo.none() }) { Text("清除") }
+                        }
+                    },
+                    onClick = { editingTapBinding = true },
                 )
             }
-            SettingsMenuLink(
-                colors = settingsTileColors(),
-                title = { Text(TAP_BINDING_TITLE) },
-                subtitle = { Text(TAP_BINDING_HINT) },
-                action = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (tapBinding.isEmpty) TAP_BINDING_NONE else tapBinding.toString(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+            // Card 2: Unified Menu Mode Selector (5 modes in one clean group)
+            EditorSectionCard("菜单功能模式") {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    RadialMenuMode.values().forEach { mode ->
+                        CompactChoiceChip(
+                            label = mode.chipLabel,
+                            selected = activeMode == mode,
+                            onClick = { selectMode(mode) },
                         )
-                        if (!tapBinding.isEmpty) {
-                            TextButton(onClick = { tapBinding = BindingCombo.none() }) {
-                                Text("清除")
+                    }
+                }
+                val modeDesc = when (activeMode) {
+                    RadialMenuMode.CUSTOM -> "手动编排 1–12 个格子，可自由混合按键、动作条、切控件层、队友或敌方目标。"
+                    RadialMenuMode.LAYER_SWITCH -> LAYER_SWITCH_HINT
+                    RadialMenuMode.NEARBY_ENEMIES -> NEARBY_ENEMIES_HINT
+                    RadialMenuMode.NEARBY_PARTY -> NEARBY_PARTY_HINT
+                    RadialMenuMode.RAID_MARKERS -> RAID_MARKERS_HINT
+                }
+                Text(
+                    text = modeDesc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+
+            // Conditional Card: Threat & Nameplate Settings
+            if (showsThreatSettings(nearbyEnemies, nearbyParty, activeMode == RadialMenuMode.CUSTOM && (0 until slotCount).any { slots[it].enemyIndex > 0 })) {
+                EditorSectionCard("仇恨与姓名板联动") {
+                    SettingsSwitch(
+                        colors = settingsTileColors(),
+                        title = { Text(THREAT_TITLE) },
+                        subtitle = { Text(THREAT_HINT) },
+                        state = threatDisplay,
+                        onCheckedChange = { threatDisplay = it },
+                    )
+                    if (threatDisplay) {
+                        SettingsSwitch(
+                            colors = settingsTileColors(),
+                            title = { Text(ENEMY_NAME_ONLY_TITLE) },
+                            subtitle = { Text(ENEMY_NAME_ONLY_HINT) },
+                            state = enemyNameOnly,
+                            onCheckedChange = { enemyNameOnly = it },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(onClick = { threatColorsExpanded = !threatColorsExpanded }) {
+                                Text(if (threatColorsExpanded) "收起四级仇恨配色 ▲" else "展开自定义四级仇恨配色 ▼")
+                            }
+                            if (threatColorsExpanded) {
+                                TextButton(onClick = { RadialMenu.DEFAULT_THREAT_COLORS.forEachIndexed { i, c -> threatColorDrafts[i] = c } }) {
+                                    Text(THREAT_RESET)
+                                }
+                            }
+                        }
+                        if (threatColorsExpanded) {
+                            for (status in 3 downTo 0) {
+                                ThreatColorSetting(THREAT_STATE_LABELS[status], threatColorDrafts[status]) {
+                                    threatColorDrafts[status] = it
+                                }
                             }
                         }
                     }
-                },
-                onClick = { editingTapBinding = true },
-            )
-            // The configured slots are kept (and restored when the switch goes off) but unused.
-            if (!nearbyEnemies && !nearbyParty && !raidMarkers) {
-                SectionHeader(text = stringResource(R.string.radial_menu_slot_count))
-                SlotCountSetting(
-                    slotCount = slotCount,
-                    onSlotCountChange = ::updateSlotCount,
-                )
-
-                SectionHeader(text = stringResource(R.string.quick_presets))
-                Row {
-                    TextButton(onClick = { choosingRange = true }) { Text(stringResource(R.string.action_range)) }
-                    TextButton(onClick = { choosingEnemies = true }) { Text("敌方姓名版 1…N") }
-                    // Player on top, then party1..4 clockwise: fixed positions, so flicks become habit.
-                    TextButton(onClick = { fillPartySlots(slots); slotCount = RadialMenu.MAX_PARTY_INDEX }) { Text("自己 + 队友 1…4") }
+                    SettingsSwitch(
+                        colors = settingsTileColors(),
+                        title = { Text(NAMEPLATE_PREVIEW_TITLE) },
+                        subtitle = { Text(NAMEPLATE_PREVIEW_HINT) },
+                        state = nameplatePreview,
+                        onCheckedChange = { nameplatePreview = it },
+                    )
                 }
-                PresetButtons(
-                    onCommonPreset = {
-                        applyPreset(
-                            listOf(
+            }
+
+            // Card 3: Slots & Presets (only in Custom mode)
+            if (activeMode == RadialMenuMode.CUSTOM) {
+                EditorSectionCard("槽位与快速预设") {
+                    SlotCountSetting(slotCount = slotCount, onSlotCountChange = ::updateSlotCount)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        OutlinedButton(onClick = { choosingRange = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text(stringResource(R.string.action_range), style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(onClick = { fillLayerSlots(slots); slotCount = 5 }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("切层 Base~D", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(onClick = { choosingEnemies = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("敌方 1…N", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(onClick = { fillPartySlots(slots); slotCount = RadialMenu.MAX_PARTY_INDEX }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text("自己 + 队友", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(onClick = {
+                            applyPreset(listOf(
                                 "Inventory" to Binding.KEY_I,
                                 "Map" to Binding.KEY_M,
                                 "Journal" to Binding.KEY_J,
@@ -510,38 +574,37 @@ private fun RadialMenuEditor(
                                 "Escape" to Binding.KEY_ESC,
                                 "Tab" to Binding.KEY_TAB,
                                 "Keyboard" to Binding.SHOW_KEYBOARD,
-                            ),
-                        )
-                    },
-                    onWeaponsPreset = {
-                        applyPreset((1..8).map { "Weapon $it" to Binding.valueOf("KEY_$it") })
-                    },
-                )
+                            ))
+                        }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text(stringResource(R.string.radial_menu_preset_common), style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(onClick = {
+                            applyPreset((1..8).map { "Weapon $it" to Binding.valueOf("KEY_$it") })
+                        }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text(stringResource(R.string.radial_menu_preset_weapons), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
 
-                SectionHeader(text = stringResource(R.string.radial_menu_slots))
                 for (index in 0 until slotCount) {
                     SlotSetting(
                         index = index,
-                        label = slots[index].label,
-                        binding = slots[index].binding,
-                        iconKey = slots[index].icon,
-                        actionSlot = slots[index].actionSlot,
-                        enemyIndex = slots[index].enemyIndex,
-                        partyIndex = slots[index].partyIndex,
+                        draft = slots[index],
                         onEditAction = { actionSlotToEdit = index },
                         onEditEnemy = { enemySlotToEdit = index },
                         onEditParty = { partySlotToEdit = index },
+                        onEditLayer = { layerSlotToEdit = index },
+                        onEditRaidMark = { raidMarkSlotToEdit = index },
                         count = slotCount,
                         onMove = { target -> slots.moveRadialItem(index, target) },
                         onEditIcon = { iconSlotToEdit = index },
                         onLabelChange = { slots[index] = slots[index].copy(label = it) },
                         onEditBinding = { bindingSlotToEdit = index },
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -554,20 +617,34 @@ private fun RadialMenuEditor(
     }
     actionSlotToEdit?.let { index ->
         ActionBarPicker(slots[index].actionSlot, onSelect = {
-            slots[index] = slots[index].copy(actionSlot = it, enemyIndex = 0, partyIndex = 0); actionSlotToEdit = null
+            slots[index] = slots[index].copy(actionSlot = it, enemyIndex = 0, partyIndex = 0, targetLayer = null, raidMark = 0)
+            actionSlotToEdit = null
         }, onClose = { actionSlotToEdit = null })
     }
     enemySlotToEdit?.let { index ->
         EnemyPicker(slots[index].enemyIndex, onSelect = {
-            slots[index] = slots[index].copy(enemyIndex = it, actionSlot = 0, partyIndex = 0); enemySlotToEdit = null
+            slots[index] = slots[index].copy(enemyIndex = it, actionSlot = 0, partyIndex = 0, targetLayer = null, raidMark = 0)
+            enemySlotToEdit = null
         }, onClose = { enemySlotToEdit = null })
     }
     partySlotToEdit?.let { index ->
         PartyPicker(slots[index].partyIndex, onSelect = {
-            slots[index] = slots[index].copy(partyIndex = it, actionSlot = 0, enemyIndex = 0); partySlotToEdit = null
+            slots[index] = slots[index].copy(partyIndex = it, actionSlot = 0, enemyIndex = 0, targetLayer = null, raidMark = 0)
+            partySlotToEdit = null
         }, onClose = { partySlotToEdit = null })
     }
-
+    layerSlotToEdit?.let { index ->
+        ControlLayerPicker(slots[index].targetLayer, onSelect = { layer ->
+            slots[index] = slots[index].copy(targetLayer = layer, actionSlot = 0, enemyIndex = 0, partyIndex = 0, raidMark = 0)
+            layerSlotToEdit = null
+        }, onClose = { layerSlotToEdit = null })
+    }
+    raidMarkSlotToEdit?.let { index ->
+        RaidMarkPicker(slots[index].raidMark, onSelect = { mark ->
+            slots[index] = slots[index].copy(raidMark = mark, actionSlot = 0, enemyIndex = 0, partyIndex = 0, targetLayer = null)
+            raidMarkSlotToEdit = null
+        }, onClose = { raidMarkSlotToEdit = null })
+    }
     if (choosingEnemies) EnemyRangePicker(slotCount, onClose = { choosingEnemies = false }) { count ->
         fillEnemySlots(slots, count)
         slotCount = count
@@ -587,12 +664,9 @@ private fun RadialMenuEditor(
             onDismiss = { editingTapBinding = false },
             onBindingSelected = {},
             onBindingComboSelected = { bindingCombo ->
-                val binding = if (bindingCombo?.bindings?.contains(Binding.OPEN_RADIAL_MENU) == true) {
+                tapBinding = if (bindingCombo?.bindings?.contains(Binding.OPEN_RADIAL_MENU) == true) {
                     BindingCombo.none()
-                } else {
-                    bindingCombo ?: BindingCombo.none()
-                }
-                tapBinding = binding
+                } else bindingCombo ?: BindingCombo.none()
                 editingTapBinding = false
             },
         )
@@ -607,10 +681,8 @@ private fun RadialMenuEditor(
             onBindingComboSelected = { bindingCombo ->
                 val binding = if (bindingCombo?.bindings?.contains(Binding.OPEN_RADIAL_MENU) == true) {
                     BindingCombo.none()
-                } else {
-                    bindingCombo ?: BindingCombo.none()
-                }
-                slots[slotIndex] = slots[slotIndex].copy(binding = binding, actionSlot = 0, enemyIndex = 0, partyIndex = 0)
+                } else bindingCombo ?: BindingCombo.none()
+                slots[slotIndex] = slots[slotIndex].copy(binding = binding, actionSlot = 0, enemyIndex = 0, partyIndex = 0, targetLayer = null, raidMark = 0)
                 bindingSlotToEdit = null
             },
         )
@@ -618,9 +690,67 @@ private fun RadialMenuEditor(
 }
 
 @Composable
+private fun ControlLayerPicker(
+    current: ControlLayer?,
+    onSelect: (ControlLayer?) -> Unit,
+    onClose: () -> Unit,
+) {
+    val layers = listOf(ControlLayer.BASE, ControlLayer.A, ControlLayer.B, ControlLayer.C, ControlLayer.D)
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(SLOT_BIND_LAYER) },
+        text = {
+            Column {
+                layers.forEach { layer ->
+                    val label = RadialMenu.layerLabel(layer)
+                    TextButton(
+                        onClick = { onSelect(layer) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (current == layer) "✓ $label" else label)
+                    }
+                }
+                if (current != null) {
+                    TextButton(onClick = { onSelect(null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("清除控件层切换")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
+    )
+}
+
+@Composable
+private fun RaidMarkPicker(
+    current: Int,
+    onSelect: (Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("选择团队标记") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                for (mark in 1..RadialMenu.MAX_RAID_MARK) {
+                    val label = RadialMenu.raidMarkLabel(mark)
+                    TextButton(onClick = { onSelect(mark) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (current == mark) "✓ $label" else label)
+                    }
+                }
+                if (current > 0) {
+                    TextButton(onClick = { onSelect(0) }, modifier = Modifier.fillMaxWidth()) { Text("清除") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
+    )
+}
+
+@Composable
 private fun ThreatColorSetting(label: String, selected: Int, onSelect: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(label, style = MaterialTheme.typography.bodySmall)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -629,7 +759,7 @@ private fun ThreatColorSetting(label: String, selected: Int, onSelect: (Int) -> 
                 val chosen = color == selected
                 Box(
                     Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(Color(color))
                         .border(if (chosen) 3.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.onSurface else Color(0x66000000), CircleShape)
@@ -641,129 +771,39 @@ private fun ThreatColorSetting(label: String, selected: Int, onSelect: (Int) -> 
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text = text,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-    )
-}
-
-@Composable
-private fun PresetButtons(
-    onCommonPreset: () -> Unit,
-    onWeaponsPreset: () -> Unit,
-) {
-    val buttonColors = ButtonDefaults.outlinedButtonColors(
-        contentColor = MaterialTheme.colorScheme.primary,
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedButton(
-            onClick = onCommonPreset,
-            modifier = Modifier.weight(1f),
-            colors = buttonColors,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            Text(stringResource(R.string.radial_menu_preset_common))
-        }
-        OutlinedButton(
-            onClick = onWeaponsPreset,
-            modifier = Modifier.weight(1f),
-            colors = buttonColors,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            Text(stringResource(R.string.radial_menu_preset_weapons))
-        }
-    }
-}
-
-@Composable
 private fun SlotCountSetting(
     slotCount: Int,
     onSlotCountChange: (Int) -> Unit,
 ) {
-    fun changeSlotCount(delta: Int) {
-        onSlotCountChange((slotCount + delta).coerceIn(1, RadialMenu.MAX_SLOTS))
-    }
-
-    val dpadSlotCountModifier = Modifier.onPreviewKeyEvent { event ->
+    fun changeSlotCount(delta: Int) = onSlotCountChange((slotCount + delta).coerceIn(1, RadialMenu.MAX_SLOTS))
+    val dpadModifier = Modifier.onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         when (event.key) {
-            Key.DirectionLeft -> {
-                changeSlotCount(-1)
-                true
-            }
-            Key.DirectionRight -> {
-                changeSlotCount(1)
-                true
-            }
+            Key.DirectionLeft -> { changeSlotCount(-1); true }
+            Key.DirectionRight -> { changeSlotCount(1); true }
             else -> false
         }
     }
-
-    SettingsMenuLink(
-        modifier = dpadSlotCountModifier,
-        colors = settingsTileColors(),
-        title = { Text(stringResource(R.string.radial_menu_slot_count)) },
-        subtitle = { Text(stringResource(R.string.radial_menu_slot_count_subtitle, slotCount)) },
-        onClick = {},
-    )
     Row(
-        modifier = dpadSlotCountModifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, end = 16.dp, bottom = 6.dp),
+        modifier = dpadModifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        IconButton(
-            onClick = { changeSlotCount(-1) },
-            enabled = slotCount > 1,
-            modifier = Modifier.size(40.dp),
-        ) {
-            Icon(
-                Icons.Default.Remove,
-                contentDescription = stringResource(R.string.radial_menu_decrease_slots),
-                tint = MaterialTheme.colorScheme.primary,
-            )
+        Text("槽位数", style = MaterialTheme.typography.bodyMedium)
+        IconButton(onClick = { changeSlotCount(-1) }, enabled = slotCount > 1, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Default.Remove, stringResource(R.string.radial_menu_decrease_slots), tint = MaterialTheme.colorScheme.primary)
         }
         Slider(
             value = slotCount.toFloat(),
             onValueChange = { onSlotCountChange(it.roundToInt()) },
             valueRange = 1f..RadialMenu.MAX_SLOTS.toFloat(),
             steps = RadialMenu.MAX_SLOTS - 2,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                activeTickColor = MaterialTheme.colorScheme.primary,
-                inactiveTickColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
-            ),
+            colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
             modifier = Modifier.weight(1f),
         )
-        Text(
-            text = slotCount.toString(),
-            modifier = Modifier.width(24.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        IconButton(
-            onClick = { changeSlotCount(1) },
-            enabled = slotCount < RadialMenu.MAX_SLOTS,
-            modifier = Modifier.size(40.dp),
-        ) {
-            Icon(
-                Icons.Default.Add,
-                contentDescription = stringResource(R.string.radial_menu_increase_slots),
-                tint = MaterialTheme.colorScheme.primary,
-            )
+        Text(slotCount.toString(), modifier = Modifier.width(22.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        IconButton(onClick = { changeSlotCount(1) }, enabled = slotCount < RadialMenu.MAX_SLOTS, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Default.Add, stringResource(R.string.radial_menu_increase_slots), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -783,44 +823,85 @@ private fun ActionRangePicker(current: List<Int>, onClose: () -> Unit, apply: (I
     val firstId = current.firstOrNull()?.takeIf { ActionBarSlot.valid(it) != 0 }
     var bar by remember { mutableIntStateOf(if (firstId == null) 1 else (firstId - 1) / 12 + 1) }
     var first by remember { mutableIntStateOf(if (firstId == null) 1 else (firstId - 1) % 12 + 1) }
-    var last by remember { mutableIntStateOf(
-        if (firstId != null && first + current.size - 1 <= ActionBarSlot.size(bar) && current.indices.all { current[it] == firstId + it })
-            first + current.size - 1 else ActionBarSlot.size(bar)) }
-    AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(R.string.action_range)) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            SettingsListDropdown(value = bar - 1, items = (1..ActionBarSlot.STANCE_BAR).map(ActionBarSlot::barName),
-                title = { Text(stringResource(R.string.action_range_bar)) }, onItemSelected = {
-                    bar = it + 1; first = minOf(first, ActionBarSlot.size(bar)); last = minOf(last, ActionBarSlot.size(bar))
-                })
-            SettingsListDropdown(value = first - 1, items = (1..ActionBarSlot.size(bar)).map(Int::toString),
-                title = { Text(stringResource(R.string.action_range_first)) }, onItemSelected = {
-                    first = it + 1; last = maxOf(first, last)
-                })
-            SettingsListDropdown(value = last - first, items = (first..ActionBarSlot.size(bar)).map(Int::toString),
-                title = { Text(stringResource(R.string.action_range_last)) }, onItemSelected = { last = first + it })
-            Text(stringResource(R.string.action_range_summary, last - first + 1))
-        }
-    }, confirmButton = { TextButton(onClick = { apply(actionBarRange(bar, first, last)) }) { Text(stringResource(R.string.batch_apply)) } },
-        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } })
+    var last by remember {
+        mutableIntStateOf(
+            if (firstId != null && first + current.size - 1 <= ActionBarSlot.size(bar) && current.indices.all { current[it] == firstId + it })
+                first + current.size - 1 else ActionBarSlot.size(bar),
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.action_range)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SettingsListDropdown(
+                    value = bar - 1,
+                    items = (1..ActionBarSlot.STANCE_BAR).map(ActionBarSlot::barName),
+                    title = { Text(stringResource(R.string.action_range_bar)) },
+                    onItemSelected = { bar = it + 1; first = minOf(first, ActionBarSlot.size(bar)); last = minOf(last, ActionBarSlot.size(bar)) },
+                )
+                SettingsListDropdown(
+                    value = first - 1,
+                    items = (1..ActionBarSlot.size(bar)).map(Int::toString),
+                    title = { Text(stringResource(R.string.action_range_first)) },
+                    onItemSelected = { first = it + 1; last = maxOf(first, last) },
+                )
+                SettingsListDropdown(
+                    value = last - first,
+                    items = (first..ActionBarSlot.size(bar)).map(Int::toString),
+                    title = { Text(stringResource(R.string.action_range_last)) },
+                    onItemSelected = { last = first + it },
+                )
+                Text(stringResource(R.string.action_range_summary, last - first + 1))
+            }
+        },
+        confirmButton = { TextButton(onClick = { apply(actionBarRange(bar, first, last)) }) { Text(stringResource(R.string.batch_apply)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
-internal data class RadialSlotDraft(val label: String, val binding: BindingCombo, val icon: String, val actionSlot: Int = 0,
-                                    val enemyIndex: Int = 0, val partyIndex: Int = 0) {
-    constructor(slot: RadialMenu.Slot?) : this(slot?.label.orEmpty(), slot?.bindingCombo ?: BindingCombo.none(),
-        slot?.wowIconKey.orEmpty(), slot?.actionBarSlot ?: 0, slot?.enemyIndex ?: 0, slot?.partyIndex ?: 0)
+internal data class RadialSlotDraft(
+    val label: String,
+    val binding: BindingCombo,
+    val icon: String,
+    val actionSlot: Int = 0,
+    val enemyIndex: Int = 0,
+    val partyIndex: Int = 0,
+    val targetLayer: ControlLayer? = null,
+    val raidMark: Int = 0,
+) {
+    constructor(slot: RadialMenu.Slot?) : this(
+        label = slot?.label.orEmpty(),
+        binding = slot?.bindingCombo ?: BindingCombo.none(),
+        icon = slot?.wowIconKey.orEmpty(),
+        actionSlot = slot?.actionBarSlot ?: 0,
+        enemyIndex = slot?.enemyIndex ?: 0,
+        partyIndex = slot?.partyIndex ?: 0,
+        targetLayer = slot?.targetLayer,
+        raidMark = slot?.raidMark ?: 0,
+    )
+
     fun toSlot() = RadialMenu.Slot(label, binding).also {
-        it.wowIconKey = icon; it.actionBarSlot = actionSlot; it.enemyIndex = enemyIndex; it.partyIndex = partyIndex
+        it.wowIconKey = icon
+        it.actionBarSlot = actionSlot
+        it.enemyIndex = enemyIndex
+        it.partyIndex = partyIndex
+        it.targetLayer = targetLayer
+        it.raidMark = raidMark
     }
 }
 
-/** Fills the first five slots with the player and party1..party4 (party numbers 1..5), clearing the rest. */
 internal fun fillPartySlots(slots: MutableList<RadialSlotDraft>) {
     for (i in slots.indices) slots[i] = RadialSlotDraft(null).copy(partyIndex = if (i < RadialMenu.MAX_PARTY_INDEX) i + 1 else 0)
 }
 
-/** Fills the first [count] slots with enemies 1..count in wheel order, so number k sits at the k-th wedge. */
 internal fun fillEnemySlots(slots: MutableList<RadialSlotDraft>, count: Int) {
     for (i in slots.indices) slots[i] = RadialSlotDraft(null).copy(enemyIndex = if (i < count) i + 1 else 0)
+}
+
+internal fun fillLayerSlots(slots: MutableList<RadialSlotDraft>) {
+    val layers = listOf(ControlLayer.BASE, ControlLayer.A, ControlLayer.B, ControlLayer.C, ControlLayer.D)
+    for (i in slots.indices) slots[i] = RadialSlotDraft(null).copy(targetLayer = layers.getOrNull(i))
 }
 
 @Composable
@@ -836,20 +917,18 @@ private fun MenuOrderButtons(index: Int, count: Int, onMove: (Int) -> Unit) {
 internal const val SLOT_BIND_ACTION = "绑定游戏动作条"
 internal const val SLOT_BIND_ENEMY = "绑定敌方姓名板"
 internal const val SLOT_BIND_PARTY = "绑定队友"
+internal const val SLOT_BIND_LAYER = "切控件层"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SlotSetting(
     index: Int,
-    label: String,
-    binding: BindingCombo,
-    iconKey: String,
-    actionSlot: Int,
-    enemyIndex: Int,
-    partyIndex: Int,
+    draft: RadialSlotDraft,
     onEditAction: () -> Unit,
     onEditEnemy: () -> Unit,
     onEditParty: () -> Unit,
+    onEditLayer: () -> Unit,
+    onEditRaidMark: () -> Unit,
     count: Int,
     onMove: (Int) -> Unit,
     onEditIcon: () -> Unit,
@@ -857,20 +936,20 @@ private fun SlotSetting(
     onEditBinding: () -> Unit,
 ) {
     val bindingText = when {
-        enemyIndex > 0 -> RadialMenu.enemyLabel(enemyIndex)
-        partyIndex > 0 -> RadialMenu.partyLabel(partyIndex)
-        actionSlot > 0 -> app.gamenative.actionbar.ActionBarSlot.label(actionSlot)
-        binding.isEmpty -> stringResource(R.string.not_set)
-        else -> binding.toString()
+        draft.targetLayer != null -> RadialMenu.layerLabel(draft.targetLayer)
+        draft.raidMark > 0 -> RadialMenu.raidMarkLabel(draft.raidMark)
+        draft.enemyIndex > 0 -> RadialMenu.enemyLabel(draft.enemyIndex)
+        draft.partyIndex > 0 -> RadialMenu.partyLabel(draft.partyIndex)
+        draft.actionSlot > 0 -> ActionBarSlot.label(draft.actionSlot)
+        draft.binding.isEmpty -> stringResource(R.string.not_set)
+        else -> draft.binding.toString()
     }
     val tileColors = if (index % 2 == 0) settingsTileColorsAlt() else settingsTileColors()
     val context = LocalContext.current
-    val image = remember(context, iconKey) {
-        if (iconKey.isEmpty()) null else WowButtonIcons.bitmap(context, iconKey)?.asImageBitmap()
+    val image = remember(context, draft.icon) {
+        if (draft.icon.isEmpty()) null else WowButtonIcons.bitmap(context, draft.icon)?.asImageBitmap()
     }
-    // One Column per slot so the binding row is never covered by the next SettingsMenuLink tile,
-    // and reorder arrows stay on-screen (not trapped past a horizontalScroll edge).
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+    EditorSectionCard {
         SettingsMenuLink(
             colors = tileColors,
             title = { Text(stringResource(R.string.radial_menu_slot_title, index + 1)) },
@@ -878,9 +957,9 @@ private fun SlotSetting(
             action = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     NoExtractOutlinedTextField(
-                        value = label,
+                        value = draft.label,
                         onValueChange = onLabelChange,
-                        modifier = Modifier.width(96.dp),
+                        modifier = Modifier.width(88.dp),
                         placeholder = { Text(stringResource(R.string.radial_menu_slot_label_hint)) },
                         textStyle = MaterialTheme.typography.bodySmall,
                         singleLine = true,
@@ -891,34 +970,26 @@ private fun SlotSetting(
             onClick = onEditBinding,
         )
         FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            TextButton(
-                onClick = onEditAction,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-            ) { Text(SLOT_BIND_ACTION, style = MaterialTheme.typography.bodyMedium) }
-            TextButton(
-                onClick = onEditEnemy,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-            ) { Text(SLOT_BIND_ENEMY, style = MaterialTheme.typography.bodyMedium) }
-            TextButton(
-                onClick = onEditParty,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-            ) { Text(SLOT_BIND_PARTY, style = MaterialTheme.typography.bodyMedium) }
-            if (actionSlot == 0 && enemyIndex == 0 && partyIndex == 0) {
-                TextButton(
+            CompactChoiceChip("按键", draft.actionSlot == 0 && draft.enemyIndex == 0 && draft.partyIndex == 0 && draft.targetLayer == null && draft.raidMark == 0 && !draft.binding.isEmpty, onEditBinding)
+            CompactChoiceChip(SLOT_BIND_ACTION, draft.actionSlot > 0, onEditAction)
+            CompactChoiceChip(SLOT_BIND_LAYER, draft.targetLayer != null, onEditLayer)
+            CompactChoiceChip(SLOT_BIND_PARTY, draft.partyIndex > 0, onEditParty)
+            CompactChoiceChip(SLOT_BIND_ENEMY, draft.enemyIndex > 0, onEditEnemy)
+            CompactChoiceChip("标记", draft.raidMark > 0, onEditRaidMark)
+            if (draft.actionSlot == 0 && draft.enemyIndex == 0 && draft.partyIndex == 0) {
+                OutlinedButton(
                     onClick = onEditIcon,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     if (image != null) {
-                        Image(image, null, Modifier.size(30.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Image(image, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(4.dp))
                     }
-                    Text(stringResource(R.string.wow_button_icon), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.wow_button_icon), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

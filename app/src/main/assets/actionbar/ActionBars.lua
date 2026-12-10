@@ -205,62 +205,85 @@ local function bind()
     bindRaidMarks()
     applying, bindingDirty = false, false
 end
--- 4x2 physical pixels per cell. Each RGB channel carries four bits. Calibration
--- swatches compensate for gamma; the checksum rejects partially presented frames.
+-- 1x1 perimeter micro-frame v2 (v1-compatible logical offsets). Each RGB channel carries four bits.
+-- Cells start at (22px top header + 4-edge round-robin along the outer 1px border of the viewport),
+-- reducing screen footprint by >30x vs the old 256x180 top-left block.
 local cols, count = 64, 23 + 7*#slots + 2
 local maxNameBytes = 128 -- Full UTF-8 first name, separator and surname.
--- Fixed offsets keep every trailer addressable from the action-bar header alone:
--- identity, then 41 enemy cells (4 header words, 12 x 3 slot words, checksum),
--- then the cooldown-bar header, then one 64x2 progress strip per slot.
 local enemyStart = count + 5 + maxNameBytes + 128 + 96
 local barStart = enemyStart + 41
 local barEnd = barStart + 3 + #slots
 local stripRow = math.floor(barEnd/cols) + 1
 local dialRow = stripRow + math.ceil(#slots/4)
 local rows = #slots > 0 and dialRow or math.ceil(barStart/cols)
--- The party roster sits below everything else (after the last progress dial) so the older
--- offsets above never move; it starts on a fresh pixel row.
 local partyRow = #slots > 0 and (dialRow + math.ceil(#slots/16)*8) or math.ceil(barStart/cols)
 local partyStart = partyRow * cols
--- Below the trailer sit one 64x2 health strip per entry (four per pixel row), driven by StatusBar
--- widgets that accept the secret health values of combat. Android measures them in pixels.
 local partyBarRow = partyRow + math.ceil(PARTY_CELLS/cols)
 if partyEnabled then rows = partyBarRow + math.ceil(PARTY_ENTRIES/4) end
--- The threat region sits below the party strips (whether or not the roster is on), so neither the
--- party nor any older offset moves: three rows of holder-name trailer, three rows of threat strips
--- (four 64x2 strips per row) and two rows of holder cells (six per number).
--- Everything about threat lives in one table: the main chunk is close to Lua's 200-local limit.
 local TH = {row = partyBarRow + math.ceil(PARTY_ENTRIES/4)}
 TH.start, TH.stripRow, TH.holderRow = TH.row * cols, TH.row + 3, TH.row + 6
 if threatEnabled then rows = math.max(rows, TH.row + 8) end
--- Enemy level/name trailer sits below the threat holder cells (stable even when threat is off).
 local EL = {row = TH.row + 8, NAME_BYTES = 24, ENTRIES = 12}
 EL.start = EL.row * cols
 EL.CELLS = 4 + EL.ENTRIES * (2 + EL.NAME_BYTES) + 1
 rows = math.max(rows, EL.row + math.ceil(EL.CELLS / cols))
+local G2 = {w = 720, h = 720, sizeCells = {}}
+function G2.cellPos(i)
+    if i < 20 then return i, 0 end
+    local k = i - 20
+    local side, step = k % 4, math.floor(k / 4)
+    local W, H = G2.w, G2.h
+    if side == 0 then
+        local span = math.max(32, W - 52)
+        return 24 + (step % span), math.floor(step / span)
+    elseif side == 1 then
+        local span = math.max(32, H - 8)
+        return W - 1 - math.floor(step / span), 4 + (step % span)
+    elseif side == 2 then
+        local span = math.max(32, W - 8)
+        return W - 5 - (step % span), H - 1 - math.floor(step / span)
+    else
+        local span = math.max(32, H - 8)
+        return math.floor(step / span), H - 5 - (step % span)
+    end
+end
+function G2.stripPos(slot)
+    local W, H = G2.w, G2.h
+    local perLine = math.max(4, math.floor((W - 16) / 18))
+    local evenOdd = slot % 2
+    local half = math.floor(slot / 2)
+    local line, col = math.floor(half / perLine), half % perLine
+    return 8 + col * 18, evenOdd == 0 and (H - 3 - line) or (2 + line)
+end
+function G2.dialPos(i)
+    local W, H = G2.w, G2.h
+    local perRow = math.max(4, math.floor((W - 16) / 6))
+    return W - 8 - ((i % perRow) + 1) * 6, H - 10 - math.floor(i / perRow) * 6
+end
 f:SetFrameStrata("TOOLTIP"); f:SetFrameLevel(255); f:EnableMouse(false)
 if f.SetIgnoreParentScale then f:SetIgnoreParentScale(true) end
-local function scale()
-    local _, h = GetPhysicalScreenSize()
-    local parentScale = not f.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
-    if h and h > 0 and parentScale>0 then f:SetScale(768/h/parentScale) end
-    f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
-    f:SetSize(cols*4, rows*2)
-end
-local function createCell(i)
-    local t=f:CreateTexture(nil,"OVERLAY")
-    t:SetPoint("TOPLEFT",f,"TOPLEFT", (i%cols)*4,-math.floor(i/cols)*2); t:SetSize(4,2)
+if f.SetIgnoreParentAlpha then f:SetIgnoreParentAlpha(true) end
+local function snapTex(t)
     if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
     if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+    return t
+end
+local function setWordColor(t, v)
+    t:SetColorTexture(math.floor(v/256)/15, math.floor(v/16)%16/15, v%16/15, 1)
+end
+local function createCell(i)
+    local t=snapTex(f:CreateTexture(nil,"OVERLAY"))
+    local x, y = G2.cellPos(i)
+    t:SetPoint("TOPLEFT",f,"TOPLEFT", x, -y); t:SetSize(1,1)
     cells[i]=t
 end
 local function put(i,v)
     if previous[i] == v then return end
     if not cells[i] then createCell(i) elseif previous[i]==nil then cells[i]:Show() end
     previous[i]=v
-    cells[i]:SetColorTexture(math.floor(v/256)/15, math.floor(v/16)%16/15, v%16/15, 1)
+    setWordColor(cells[i], v)
 end
-put(0,0xF0F); put(1,0x0F0); put(2,0x00F); put(3,0xFF0)
+put(0,0x0FF); put(1,0xF0F); put(2,0xFF0); put(3,0x0F0)
 for n=0,15 do put(4+n,n*273) end
 local lastEnd,lastDuration,lastIcon={},{},{}
 local function encodeCooldown(left,total)
@@ -283,30 +306,31 @@ local barsDirty, barsDue = true, 0
 local function given(v) return not public(v) or v ~= nil end
 local function strip(i)
     if strips[i] then return strips[i] end
-    local x, y = (i%4)*64, -(stripRow + math.floor(i/4))*2
-    local back = f:CreateTexture(nil, "OVERLAY")
-    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(64, 2); back:SetColorTexture(0, 0, 0, 1)
+    local x, y = G2.stripPos(17 + i)
+    local back = snapTex(f:CreateTexture(nil, "OVERLAY"))
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y); back:SetSize(18, 1); back:SetColorTexture(0, 0, 0, 1)
     local bar = CreateFrame("StatusBar", nil, f)
-    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+2, y); bar:SetSize(60, 2)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+1, -y); bar:SetSize(16, 1)
     bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
     bar:SetMinMaxValues(0, 1); bar:SetValue(0); bar:EnableMouse(false)
+    bar._back = back
     strips[i] = bar
     return bar
 end
 local function dial(i)
-    if dials[i] then return dials[i] end
-    local x, y = (i%16)*16, -(dialRow + math.floor(i/16)*8)*2
-    local back = f:CreateTexture(nil, "OVERLAY")
-    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(16, 16); back:SetColorTexture(0, 0, 0, 1)
-    -- The swipe sits 2px inside its black cell so neighbouring dials never bleed into a reading.
+    if dials[i] then dials[i]._back:Show(); dials[i]:Show(); return dials[i] end
+    local x, y = G2.dialPos(i)
+    local back = snapTex(f:CreateTexture(nil, "OVERLAY"))
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y); back:SetSize(6, 6); back:SetColorTexture(0, 0, 0, 1)
     local cd = CreateFrame("Cooldown", nil, f)
-    cd:SetPoint("TOPLEFT", f, "TOPLEFT", x + 2, y - 2); cd:SetSize(12, 12); cd:EnableMouse(false)
+    cd:SetPoint("TOPLEFT", f, "TOPLEFT", x + 1, -(y + 1)); cd:SetSize(4, 4); cd:EnableMouse(false)
     if cd.SetSwipeTexture then cd:SetSwipeTexture(white8) end
     if cd.SetSwipeColor then cd:SetSwipeColor(1, 1, 1, 1) end
     if cd.SetDrawEdge then cd:SetDrawEdge(false) end
     if cd.SetDrawBling then cd:SetDrawBling(false) end
     if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(true) end
     if cd.SetReverse then cd:SetReverse(false) end
+    cd._back = back
     dials[i] = cd
     return cd
 end
@@ -340,6 +364,7 @@ local function refreshBar(i, getDuration, arg, start, duration, rate, readable, 
     if barsDirty or mode == nil or mode == 2 then
         mode = driveBar(i, getDuration, arg, start, duration, rate, readable, left, total)
     end
+    if mode ~= 3 and dials[i] then dials[i]._back:Hide(); dials[i]:Hide() end
     barModes[i] = mode + (suppressed and 4 or 0) + (readable and 8 or 0)
     return mode
 end
@@ -499,7 +524,7 @@ local function publishIdentity(now)
     end
     put(pos,sum)
     if oldEnd then
-        for i=pos+1,oldEnd do cells[i]:Hide(); previous[i]=nil end
+        for i=pos+1,oldEnd do if cells[i] then cells[i]:Hide() end previous[i]=nil end
     end
 end
 -- Enemy nameplates. The client hands out nameplate tokens from a shared pool (friendly
@@ -1121,13 +1146,14 @@ end
 local partyBars = {}
 local function partyBar(e)
     if partyBars[e] then return partyBars[e] end
-    local x, y = (e%4)*64, -(partyBarRow + math.floor(e/4))*2
-    local back = f:CreateTexture(nil, "OVERLAY")
-    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(64, 2); back:SetColorTexture(0, 0, 0, 1)
+    local x, y = G2.stripPos(e)
+    local back = snapTex(f:CreateTexture(nil, "OVERLAY"))
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y); back:SetSize(18, 1); back:SetColorTexture(0, 0, 0, 1)
     local bar = CreateFrame("StatusBar", nil, f)
-    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+2, y); bar:SetSize(60, 2)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+1, -y); bar:SetSize(16, 1)
     bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
     bar:SetMinMaxValues(0, 1); bar:SetValue(0); bar:EnableMouse(false)
+    bar._back = back
     partyBars[e] = bar
     return bar
 end
@@ -1166,8 +1192,10 @@ local function updateParty()
             local hp = healthPercent(unit)
             if st.dead then hp = 0 end
             st.hp = hp
+            local thOk, th = pcall(UnitThreatSituation or function() end, unit)
+            st.threat = (thOk and public(th) and type(th) == "number" and th >= 0 and th <= 3) and (math.floor(th) + 1) or 0
         elseif exists ~= nil then
-            st.name, st.class, st.dead, st.offline, st.hp = nil, nil, false, false, nil
+            st.name, st.class, st.dead, st.offline, st.hp, st.threat = nil, nil, false, false, nil, 0
         end
         if st.exists ~= nil then driveHealthBar(e, unit, st.exists and not st.dead) end
     end
@@ -1185,7 +1213,7 @@ local function publishParty()
         local exists = st and st.exists
         local name = exists and st.name or ""
         local bits = 0
-        if exists then bits = 1 + (st.class or 0)*2 + (st.dead and 32 or 0) + (st.offline and 64 or 0) end
+        if exists then bits = 1 + (st.class or 0)*2 + (st.dead and 32 or 0) + (st.offline and 64 or 0) + (st.threat or 0)*128 end
         emit(bits); emit(partyTokens[e] or 0); emit(#name)
         emit(exists and st.hp or PARTY_UNKNOWN_HP)
         for i=1,PARTY_NAME_BYTES do
@@ -1216,13 +1244,14 @@ TH.dirty, TH.due = true, 0
 TH.bars, TH.cells, TH.names = {}, {}, {}
 function TH.threatBar(k)
     if TH.bars[k] then return TH.bars[k] end
-    local x, y = ((k-1)%4)*64, -(TH.stripRow + math.floor((k-1)/4))*2
-    local back = f:CreateTexture(nil, "OVERLAY")
-    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(64, 2); back:SetColorTexture(0, 0, 0, 1)
+    local x, y = G2.stripPos(5 + (k - 1))
+    local back = snapTex(f:CreateTexture(nil, "OVERLAY"))
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y); back:SetSize(18, 1); back:SetColorTexture(0, 0, 0, 1)
     local bar = CreateFrame("StatusBar", nil, f)
-    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+2, y); bar:SetSize(60, 2)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x+1, -y); bar:SetSize(16, 1)
     bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
     bar:SetMinMaxValues(-1, 3); bar:SetValue(-1); bar:EnableMouse(false)
+    bar._back = back
     TH.bars[k] = bar
     return bar
 end
@@ -1230,12 +1259,14 @@ function TH.holderCell(k, j)
     local key = (k-1)*6 + j
     if TH.cells[key] then return TH.cells[key] end
     local i = TH.holderRow*cols + key - 1
-    local x, y = (i%cols)*4, -math.floor(i/cols)*2
-    local back = f:CreateTexture(nil, "OVERLAY")
-    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); back:SetSize(4, 2); back:SetColorTexture(0, 0, 0, 1)
-    local lit = f:CreateTexture(nil, "OVERLAY", nil, 1)
-    lit:SetPoint("TOPLEFT", f, "TOPLEFT", x, y); lit:SetSize(4, 2); lit:SetColorTexture(1, 1, 1, 1)
+    local x, y = G2.cellPos(i)
+    local back = snapTex(f:CreateTexture(nil, "OVERLAY"))
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y); back:SetSize(1, 1); back:SetColorTexture(0, 0, 0, 1)
+    local lit = snapTex(f:CreateTexture(nil, "OVERLAY", nil, 1))
+    lit:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y); lit:SetSize(1, 1); lit:SetColorTexture(1, 1, 1, 1)
     lit:SetAlpha(0)
+    lit._cellIdx = i
+    lit._back = back
     TH.cells[key] = lit
     return lit
 end
@@ -1416,6 +1447,7 @@ f:SetScript("OnEvent", function(_, event, unit)
             end
         end
         TH.dirty=true
+        if partyEnabled and (event=="UNIT_THREAT_LIST_UPDATE" or (event=="UNIT_THREAT_SITUATION_UPDATE" and public(unit) and type(unit)=="string" and (unit=="player" or unit:match("^party%d$")))) then partyDue,dirty=0,true end
         return
     end
     if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED" then
@@ -1433,7 +1465,7 @@ f:SetScript("OnEvent", function(_, event, unit)
     if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then partyDue,dirty=0,true; return end
     -- Health changes refresh the roster at once. Unit events are registered for the party only; a
     -- client without RegisterUnitEvent delivers every unit, so the token is filtered here.
-    if event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_CONNECTION" then
+    if event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_CONNECTION" or event=="UNIT_THREAT_SITUATION_UPDATE" then
         if public(unit) and type(unit)=="string" and (unit=="player" or unit:match("^party%d$")) then partyDue,dirty=0,true end
         return
     end
@@ -1444,7 +1476,7 @@ f:SetScript("OnEvent", function(_, event, unit)
     if event=="PLAYER_LEAVING_WORLD" then inWorld=false; nextIdentity=0; publishIdentity(GetTime()) end
     if event=="PLAYER_LOGIN" or event=="UPDATE_BINDINGS" or event=="PLAYER_REGEN_ENABLED" then bindingDirty=true end
     if event=="DISPLAY_SIZE_CHANGED" or event=="UI_SCALE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then
-        scale()
+        G2.scale()
         for _, m in pairs(markers) do markerScale(m) end
         for _, m in pairs(badgeMarks) do markerScale(m) end
     end
@@ -1452,8 +1484,8 @@ f:SetScript("OnEvent", function(_, event, unit)
 end)
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
 if partyEnabled then
-    for _,event in ipairs({"GROUP_ROSTER_UPDATE","UNIT_NAME_UPDATE","PARTY_MEMBERS_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
-    for _,event in ipairs({"UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_CONNECTION"}) do
+    for _,event in ipairs({"GROUP_ROSTER_UPDATE","UNIT_NAME_UPDATE","PARTY_MEMBERS_CHANGED","UNIT_THREAT_LIST_UPDATE"}) do pcall(f.RegisterEvent,f,event) end
+    for _,event in ipairs({"UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_CONNECTION","UNIT_THREAT_SITUATION_UPDATE"}) do
         if f.RegisterUnitEvent then pcall(f.RegisterUnitEvent,f,event,"player","party1","party2","party3","party4")
         else pcall(f.RegisterEvent,f,event) end
     end
@@ -1508,4 +1540,46 @@ f:SetScript("OnUpdate",function(_,dt)
     publish()
     publishIdentity(GetTime())
 end)
-scale()
+function G2.scale()
+    local pw, ph = GetPhysicalScreenSize()
+    local parentScale = not f.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
+    if ph and ph > 0 and parentScale > 0 then f:SetScale(768 / ph / parentScale) end
+    local nw = math.max(160, math.min(4095, math.floor((pw and pw > 0) and pw or 720) - 2))
+    local nh = math.max(160, math.min(4095, math.floor((ph and ph > 0) and ph or 720) - 2))
+    f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 1, -1)
+    f:SetSize(nw, nh)
+    for idx = 1, 2 do
+        if not G2.sizeCells[idx] then
+            local sc = snapTex(f:CreateTexture(nil, "OVERLAY"))
+            sc:SetPoint("TOPLEFT", f, "TOPLEFT", 19 + idx, 0); sc:SetSize(1, 1)
+            G2.sizeCells[idx] = sc
+        end
+    end
+    setWordColor(G2.sizeCells[1], nw)
+    setWordColor(G2.sizeCells[2], nh)
+    if G2.w == nw and G2.h == nh then return end
+    G2.w, G2.h = nw, nh
+    for i, t in pairs(cells) do
+        local x, y = G2.cellPos(i)
+        t:ClearAllPoints(); t:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+    end
+    for _, lit in pairs(TH.cells) do
+        local x, y = G2.cellPos(lit._cellIdx)
+        lit._back:ClearAllPoints(); lit._back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+        lit:ClearAllPoints(); lit:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+    end
+    local function moveStrip(slot, bar)
+        local x, y = G2.stripPos(slot)
+        bar._back:ClearAllPoints(); bar._back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+        bar:ClearAllPoints(); bar:SetPoint("TOPLEFT", f, "TOPLEFT", x + 1, -y)
+    end
+    for e, bar in pairs(partyBars) do moveStrip(e, bar) end
+    for k, bar in pairs(TH.bars) do moveStrip(5 + (k - 1), bar) end
+    for i, bar in pairs(strips) do moveStrip(17 + i, bar) end
+    for i, cd in pairs(dials) do
+        local x, y = G2.dialPos(i)
+        cd._back:ClearAllPoints(); cd._back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+        cd:ClearAllPoints(); cd:SetPoint("TOPLEFT", f, "TOPLEFT", x + 1, -(y + 1))
+    end
+end
+G2.scale()

@@ -288,4 +288,20 @@ class RadialMenuTest {
         )
     }
 
+    @Test fun layerSwitchMenuAndTargetLayerSlotsRoundTrip() {
+        val menu = RadialMenu().apply { isLayerSwitch = true }
+        val restored = RadialMenu.fromJSONObject(menu.toJSONObject())
+        org.junit.Assert.assertTrue(restored.isLayerSwitch)
+
+        val slot = RadialMenu.Slot().apply { targetLayer = ControlLayer.D }
+        org.junit.Assert.assertTrue(slot.isEnabled)
+        assertEquals("D 层", slot.displayLabel)
+        val restoredSlot = RadialMenu.Slot.fromJSONObject(slot.toJSONObject())
+        assertEquals(ControlLayer.D, restoredSlot.targetLayer)
+
+        // SHARED cannot be a switch target.
+        restoredSlot.targetLayer = ControlLayer.SHARED
+        org.junit.Assert.assertNull(restoredSlot.targetLayer)
+    }
+
 }

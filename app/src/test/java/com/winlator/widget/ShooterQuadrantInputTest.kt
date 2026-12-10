@@ -45,7 +45,7 @@ class ShooterQuadrantInputTest {
         whenever(view.resources).thenReturn(context.resources)
         whenever(view.touchpadView).thenReturn(pad)
         val router = ShooterQuadrantInput(view)
-        val hold = maxOf(700L, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
         val old = ShooterQuadrant.read(org.json.JSONArray("""[{},{"drag":"POINTER"}]"""))
         assertEquals(QuadrantMouseHold.LEFT, old[1].mouseHold)
         assertEquals(QuadrantMouseHold.RIGHT, old[0].mouseHold)
@@ -80,7 +80,7 @@ class ShooterQuadrantInputTest {
         whenever(view.resources).thenReturn(context.resources)
         whenever(view.touchpadView).thenReturn(pad)
         val router = ShooterQuadrantInput(view)
-        val hold = maxOf(700L, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
         for (i in 0..1) {
             val button = if (i == 0) Pointer.Button.BUTTON_RIGHT else Pointer.Button.BUTTON_LEFT
             val explicit = if (i == 0) QuadrantDrag.RIGHT_DRAG else QuadrantDrag.LEFT_DRAG
@@ -194,7 +194,7 @@ class ShooterQuadrantInputTest {
     /** The right thumb turns the camera (hold right button + drag) while the left thumb already walks. */
     @Test fun rightDragStillHoldsTheMouseButtonWhileTheMovementThumbIsDown() {
         val (router, pad, view) = fixture()
-        val hold = maxOf(700L, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
         // Left thumb: movement stick in the lower-left quadrant.
         router.down(1, 100f, 600f, 0, 2, ShooterQuadrant.defaults[2], true)
         router.move(1, 100f, 540f, 20)
@@ -215,7 +215,7 @@ class ShooterQuadrantInputTest {
     /** A second finger landing after the camera drag began must not take its button hold away either. */
     @Test fun laterMovementThumbDoesNotCancelThePendingMouseHold() {
         val (router, pad, _) = fixture()
-        val hold = maxOf(700L, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
         router.down(2, 500f, 100f, 0, 0, ShooterQuadrant.defaults[0], true)
         router.down(1, 100f, 600f, 50, 2, ShooterQuadrant.defaults[2], true)
         router.move(2, 580f, 100f, hold)
@@ -237,7 +237,7 @@ class ShooterQuadrantInputTest {
         verify(view, never()).pulseZoneTap(any())
         router.cancel()
 
-        val hold = maxOf(700L, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        val hold = ShooterQuadrantInput.portraitMouseHoldMillis()
         router.down(3, 500f, 100f, 0, 0, ShooterQuadrant.defaults[0], true)
         router.suppressPendingTaps()
         router.move(3, 580f, 100f, hold)

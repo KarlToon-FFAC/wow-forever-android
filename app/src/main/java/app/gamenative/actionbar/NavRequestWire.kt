@@ -37,9 +37,23 @@ internal object NavRequestWire {
         hintOy: Int? = null,
         swappedHint: Boolean? = null,
     ): Request? {
-        if (width < OFFSET_X + CELLS * CELL || height < 2 || stride < width) return null
+        if (height < 2 || stride < width) return null
+        val swaps = if (swappedHint != null) listOf(swappedHint) else listOf(false, true)
+        // v2: 1x1 strip near top-right outer border.
+        if (width >= 40) {
+            val minX = maxOf(0, width - 28)
+            val maxX = width - CELLS
+            for (swapped in swaps) {
+                for (y in 0..4) {
+                    for (x in minX..maxX) {
+                        readWithCell(pixels, width, height, stride, x, y, swapped, cellSize = 1, heightPx = 1)
+                            ?.let { return it }
+                    }
+                }
+            }
+        }
+        if (width < OFFSET_X + CELLS * CELL) return null
         if (hintOx != null && hintOy != null) {
-            val swaps = if (swappedHint != null) listOf(swappedHint) else listOf(false, true)
             for (swapped in swaps) {
                 for (dy in -2..3) for (dx in -3..3) {
                     read(pixels, width, height, stride, hintOx + OFFSET_X + dx, hintOy + dy, swapped)
@@ -47,7 +61,7 @@ internal object NavRequestWire {
                 }
             }
         }
-        for (swapped in listOf(false, true)) {
+        for (swapped in swaps) {
             for (y in 0..5) {
                 for (x in (OFFSET_X - 8)..(OFFSET_X + 8)) {
                     read(pixels, width, height, stride, x, y, swapped)?.let { return it }
@@ -65,13 +79,26 @@ internal object NavRequestWire {
         ox: Int,
         oy: Int,
         swapped: Boolean,
+    ): Request? = readWithCell(pixels, width, height, stride, ox, oy, swapped, cellSize = CELL, heightPx = 2)
+
+    internal fun readWithCell(
+        pixels: IntBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        ox: Int,
+        oy: Int,
+        swapped: Boolean,
+        cellSize: Int,
+        heightPx: Int,
     ): Request? {
-        if (ox < 0 || oy < 0 || ox + CELLS * CELL > width || oy + 2 > height) return null
-        if (signature(color(pixels, width, height, stride, ox + 1, oy, swapped)) != 3) return null
-        if (signature(color(pixels, width, height, stride, ox + CELL + 1, oy, swapped)) != 4) return null
-        if (signature(color(pixels, width, height, stride, ox + 2 * CELL + 1, oy, swapped)) != 7) return null
-        if (signature(color(pixels, width, height, stride, ox + 3 * CELL + 1, oy, swapped)) != 5) return null
-        val kind = when (signature(color(pixels, width, height, stride, ox + 4 * CELL + 1, oy, swapped))) {
+        if (ox < 0 || oy < 0 || ox + CELLS * cellSize > width || oy + heightPx > height) return null
+        val xOff = if (cellSize > 1) 1 else 0
+        if (signature(color(pixels, width, height, stride, ox + xOff, oy, swapped)) != 3) return null
+        if (signature(color(pixels, width, height, stride, ox + cellSize + xOff, oy, swapped)) != 4) return null
+        if (signature(color(pixels, width, height, stride, ox + 2 * cellSize + xOff, oy, swapped)) != 7) return null
+        if (signature(color(pixels, width, height, stride, ox + 3 * cellSize + xOff, oy, swapped)) != 5) return null
+        val kind = when (signature(color(pixels, width, height, stride, ox + 4 * cellSize + xOff, oy, swapped))) {
             0 -> KIND_IDLE
             2 -> KIND_CLICK
             1 -> KIND_AUTORUN
@@ -79,13 +106,17 @@ internal object NavRequestWire {
             4 -> KIND_TURN_RIGHT
             else -> return null
         }
-        val d1 = paletteIndex(signature(color(pixels, width, height, stride, ox + 5 * CELL + 1, oy, swapped))) ?: return null
-        val d2 = paletteIndex(signature(color(pixels, width, height, stride, ox + 6 * CELL + 1, oy, swapped))) ?: return null
-        val check = paletteIndex(signature(color(pixels, width, height, stride, ox + 7 * CELL + 1, oy, swapped))) ?: return null
+        val d1 = paletteIndex(signature(color(pixels, width, height, stride, ox + 5 * cellSize + xOff, oy, swapped))) ?: return null
+        val d2 = paletteIndex(signature(color(pixels, width, height, stride, ox + 6 * cellSize + xOff, oy, swapped))) ?: return null
+        val check = paletteIndex(signature(color(pixels, width, height, stride, ox + 7 * cellSize + xOff, oy, swapped))) ?: return null
         if (check != (d1 + d2 + kind) % 6) return null
         val seq = d1 * 6 + d2 + 1
         if (seq !in 1..SEQ_MOD) return null
         return Request(seq, kind)
+    }
+
+    internal fun paintCell1x1(pixels: IntArray, stride: Int, ox: Int, oy: Int, cell: Int, rgb: Int) {
+        pixels[oy * stride + ox + cell] = rgb or 0xFF000000.toInt()
     }
 
     /** Fills a 4x2 cell with an opaque colour; used by tests to build a synthetic strip. */

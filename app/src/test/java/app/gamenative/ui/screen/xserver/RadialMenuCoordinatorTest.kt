@@ -841,6 +841,28 @@ class RadialMenuCoordinatorTest {
         assertEquals("清除", slots.first().displayLabel)
         assertEquals("骷髅", slots.last().displayLabel)
     }
+
+    @Test fun layerSwitchMenuListsBaseAndLayersAToDAndSelectsTargetLayer() {
+        val layerMenu = RadialMenu().apply {
+            id = "layers"
+            isLayerSwitch = true
+        }
+        profile.setRadialMenus(listOf(profile.defaultRadialMenu, layerMenu), profile.defaultRadialMenu.id)
+        val generated = radialSelectionSlots(layerMenu, emptyList())
+        assertEquals(
+            listOf(ControlLayer.BASE, ControlLayer.A, ControlLayer.B, ControlLayer.C, ControlLayer.D),
+            generated.map { it.targetLayer },
+        )
+
+        val density = context.resources.displayMetrics.density
+        assertTrue(menu.onRadialMenuTouchStart(4, 700f, 500f, "layers", 500f))
+        // Move straight down to index 2..3 (slot 3 in 5-slot wheel -> angle +126 deg / index 2 = B, index 3 = C)
+        // Index 0 = -90 (up = BASE), index 1 = -18 (right-up = A), index 2 = +54 (right-down = B)
+        menu.onRadialMenuTouchMove(4, 700f + 70f * density, 500f + 70f * density)
+        val selected = overlayIn(host).slots[overlayIn(host).selectedIndex()].targetLayer!!
+        menu.onRadialMenuTouchEnd(4, true)
+        verify(controls).selectControlLayer(selected)
+    }
 }
 
 /** The menu overlay among the coordinator's views (the nameplate highlight sits beside it). */

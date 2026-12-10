@@ -10,6 +10,8 @@ internal data class PartyMember(
     val key: Int, val name: String, val healthPercent: Int,
     /** True when [healthPercent] was measured from the pixel strip (the client hid the numbers). */
     val healthMeasured: Boolean = false,
+    /** Member's own threat status 0..3 from UnitThreatSituation(unit), or -1 when none/unknown. */
+    val threatStatus: Int = -1,
 ) {
     /** Class token ("WARRIOR"...), or an empty string while the class is unknown. */
     val classToken: String get() = PartyClasses.token(classId)
@@ -68,7 +70,8 @@ internal object PartyWire {
             val health = grid.word(base + 3)
             val classId = bits ushr 1 and 15
             val exists = bits and 1 != 0
-            if (bits > 127 || classId > PartyClasses.LAST || key > 511 || size > NAME_BYTES ||
+            val threatCode = bits ushr 7 and 7
+            if (bits > 639 || threatCode > 4 || classId > PartyClasses.LAST || key > 511 || size > NAME_BYTES ||
                 (health > 100 && health != UNKNOWN_HEALTH) || (!exists && (bits != 0 || size != 0))) return null
             for (pos in base until base + 4) sum = wireSum(sum, grid.word(pos))
             val bytes = ByteArray(size)
@@ -81,14 +84,15 @@ internal object PartyWire {
             // A name that is not valid UTF-8 is dropped; the member still counts.
             val name = try { bytes.decodeToString(0, size, true) } catch (_: java.nio.charset.CharacterCodingException) { "" }
             members += PartyMember(e + 1, exists, classId, bits and 32 != 0, bits and 64 != 0, key, name,
-                if (health == UNKNOWN_HEALTH) -1 else health)
+                if (health == UNKNOWN_HEALTH) -1 else health,
+                threatStatus = if (threatCode in 1..4) threatCode - 1 else -1)
         }
         if (sum != grid.word(start + 4 + ENTRIES * ENTRY_CELLS)) return null
         val row = stripRow(start)
         return PartyFrame(members.mapIndexed { e, m ->
             if (!m.exists || m.healthPercent >= 0) m
             else {
-                val fill = grid.stripFill(row + e / 4, e % 4 * 16)
+                val fill = grid.partyStripFill(e, row)
                 if (fill < 0f) m else m.copy(healthPercent = Math.round(fill * 100f).coerceIn(0, 100), healthMeasured = true)
             }
         })
