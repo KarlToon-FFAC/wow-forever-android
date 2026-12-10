@@ -2,6 +2,7 @@ package app.gamenative.actionbar
 
 import android.os.Looper
 import com.winlator.inputcontrols.Binding
+import com.winlator.xserver.Pointer
 import com.winlator.xserver.XKeycode
 import com.winlator.xserver.XServer
 import java.io.File
@@ -14,11 +15,14 @@ import java.nio.IntBuffer
  * [CHORD] (`ALT-CTRL-SHIFT-F12`). Because WoW Forever marks `ToggleAutoRun()` and `TurnLeftStart()`
  * as Blizzard-only protected functions, the addon binds legal secure override actions:
  * - [CHORD_AUTORUN] (`ALT-CTRL-SHIFT-F11`) -> `TOGGLEAUTORUN`
- * - [CHORD_TURN_LEFT] (`ALT-CTRL-SHIFT-HOME`) -> `TURNLEFT`
- * - [CHORD_TURN_RIGHT] (`ALT-CTRL-SHIFT-END`) -> `TURNRIGHT`
- * and paints requests on the pixel strip ([NavRequestWire]). Turn keys are held while the strip
- * requests turning and automatically released on `KIND_IDLE`, edge actions, or after
- * [TURN_WATCHDOG_MS] without a refresh.
+ * - [CHORD_TURN_LEFT] (`LEFT`) -> `TURNLEFT` (unmodified key so Wine/X11 key-up never sticks)
+ * - [CHORD_TURN_RIGHT] (`RIGHT`) -> `TURNRIGHT` (unmodified key so Wine/X11 key-up never sticks)
+ * and paints requests on the pixel strip ([NavRequestWire]).
+ *
+ * When right-mouse mouselook is active (Android shooter camera mode), turning is steered via
+ * relative pointer deltas (`injectPointerMoveDelta`) instead of holding `LEFT`/`RIGHT` (which
+ * WoW converts to strafe during mouselook). Otherwise plain `KEY_LEFT`/`KEY_RIGHT` is held and
+ * automatically released on `KIND_IDLE`, edge actions, or after [TURN_WATCHDOG_MS].
  */
 object NavigationAutoRun {
     const val REQUEST_NAME = "nav-request.txt"
@@ -28,10 +32,10 @@ object NavigationAutoRun {
     const val CHORD_AUTORUN = "ALT-CTRL-SHIFT-F11"
     /** Legacy alias kept for existing tests. */
     const val CHORD_STEER = CHORD_AUTORUN
-    /** Must match `TURN_LEFT_KEY` in Navigation.lua (override-bound to TURNLEFT). */
-    const val CHORD_TURN_LEFT = "ALT-CTRL-SHIFT-HOME"
-    /** Must match `TURN_RIGHT_KEY` in Navigation.lua (override-bound to TURNRIGHT). */
-    const val CHORD_TURN_RIGHT = "ALT-CTRL-SHIFT-END"
+    /** Must match `TURN_LEFT_KEY` in Navigation.lua (unmodified key bound to TURNLEFT). */
+    const val CHORD_TURN_LEFT = "LEFT"
+    /** Must match `TURN_RIGHT_KEY` in Navigation.lua (unmodified key bound to TURNRIGHT). */
+    const val CHORD_TURN_RIGHT = "RIGHT"
 
     fun interface Handler { fun onPress() }
 
@@ -48,6 +52,7 @@ object NavigationAutoRun {
         }
     }
     private val turnWatchdog = Runnable {
+        desiredTurnKey = null
         server?.let { releaseTurn(it) }
     }
     @Volatile private var server: XServer? = null
@@ -55,7 +60,9 @@ object NavigationAutoRun {
     private var polling = false
     private var lastPressMs = Long.MIN_VALUE
     private var lastSeq = 0
-    private var heldTurnKey: XKeycode? = null
+    @Volatile private var desiredTurnKey: XKeycode? = null
+    @Volatile private var heldTurnKey: XKeycode? = null
+    private var lastMouselookSteerMs = 0L
 
     @JvmStatic fun handle(binding: Binding?, isActionDown: Boolean): Boolean {
         if (binding != Binding.NAVIGATION_AUTO_RUN) return false
@@ -83,6 +90,7 @@ object NavigationAutoRun {
         server = xServer
         if (xServer == null) {
             polling = false
+            desiredTurnKey = null
             if (prev != null) main.post { releaseTurn(prev) }
         } else {
             ensurePolling()
@@ -98,7 +106,9 @@ object NavigationAutoRun {
         polling = false
         lastPressMs = Long.MIN_VALUE
         lastSeq = 0
+        desiredTurnKey = null
         heldTurnKey = null
+        lastMouselookSteerMs = 0L
         if (stopPolling) main.removeCallbacks(tick)
     }
 
@@ -113,22 +123,27 @@ object NavigationAutoRun {
         when (request.kind) {
             NavRequestWire.KIND_IDLE -> {
                 lastSeq = 0
-                if (heldTurnKey != null) {
+                val wasWanted = desiredTurnKey != null || heldTurnKey != null
+                desiredTurnKey = null
+                if (wasWanted) {
                     main.post { releaseTurn(xServer) }
                 }
                 return
             }
             NavRequestWire.KIND_TURN_LEFT -> {
-                main.post { holdTurn(xServer, XKeycode.KEY_HOME) }
+                desiredTurnKey = XKeycode.KEY_LEFT
+                main.post { holdTurn(xServer, XKeycode.KEY_LEFT) }
                 return
             }
             NavRequestWire.KIND_TURN_RIGHT -> {
-                main.post { holdTurn(xServer, XKeycode.KEY_END) }
+                desiredTurnKey = XKeycode.KEY_RIGHT
+                main.post { holdTurn(xServer, XKeycode.KEY_RIGHT) }
                 return
             }
             NavRequestWire.KIND_CLICK, NavRequestWire.KIND_AUTORUN -> {
                 if (request.seq == lastSeq) return
                 lastSeq = request.seq
+                desiredTurnKey = null
                 main.post {
                     releaseTurn(xServer)
                     when (request.kind) {
@@ -166,23 +181,27 @@ object NavigationAutoRun {
     internal fun tapSteerChord(xServer: XServer) = tapAutorunChord(xServer)
 
     private fun holdTurn(xServer: XServer, key: XKeycode) {
+        if (desiredTurnKey != key) {
+            if (desiredTurnKey == null) releaseTurn(xServer)
+            return
+        }
         main.removeCallbacks(turnWatchdog)
         main.postDelayed(turnWatchdog, TURN_WATCHDOG_MS)
+        // In shooter mouselook mode (right button held), LEFT/RIGHT would strafe instead of turn.
+        // Steer smoothly with small relative pointer deltas instead (cannot stick).
+        if (xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_RIGHT)) {
+            releaseTurn(xServer)
+            val now = clock()
+            if (now - lastMouselookSteerMs >= MOUSELOOK_STEER_MS) {
+                lastMouselookSteerMs = now
+                val dx = if (key == XKeycode.KEY_LEFT) -MOUSELOOK_STEER_DX else MOUSELOOK_STEER_DX
+                xServer.injectPointerMoveDelta(dx, 0)
+            }
+            return
+        }
         if (heldTurnKey == key) return
         releaseTurn(xServer)
-        val mods = listOf(XKeycode.KEY_ALT_L, XKeycode.KEY_CTRL_L, XKeycode.KEY_SHIFT_L)
-        val held = xServer.keyboard.pressedKeys
-        val pressed = ArrayList<XKeycode>(mods.size)
-        for (mod in mods) {
-            if (!held.contains(mod.id)) {
-                xServer.injectKeyPress(mod, 0, false)
-                pressed.add(mod)
-            }
-        }
         xServer.injectKeyPress(key, 0, false)
-        // Release modifiers immediately after pressing the bound key so they don't interfere
-        // with other inputs while the base key keeps TURNLEFT/TURNRIGHT active.
-        for (index in pressed.indices.reversed()) xServer.injectKeyRelease(pressed[index])
         heldTurnKey = key
     }
 
@@ -210,5 +229,7 @@ object NavigationAutoRun {
 
     private const val POLL_MS = 100L
     private const val REPEAT_GUARD_MS = 400L
-    private const val TURN_WATCHDOG_MS = 300L
+    private const val TURN_WATCHDOG_MS = 250L
+    private const val MOUSELOOK_STEER_MS = 45L
+    private const val MOUSELOOK_STEER_DX = 16
 }

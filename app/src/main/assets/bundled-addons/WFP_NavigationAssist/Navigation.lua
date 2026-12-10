@@ -4,16 +4,16 @@
 -- Blizzard-only protected functions (calling them from Lua raises ADDON_ACTION_FORBIDDEN),
 -- and FlipCameraYaw() only orbits the camera without turning the character during auto-run.
 -- Instead, this addon sets legal out-of-combat SetOverrideBinding bindings:
---   ALT-CTRL-SHIFT-F12  -> CLICK WFP_NavAssistToggle:LeftButton
---   ALT-CTRL-SHIFT-F11  -> TOGGLEAUTORUN
---   ALT-CTRL-SHIFT-HOME -> TURNLEFT
---   ALT-CTRL-SHIFT-END  -> TURNRIGHT
+--   ALT-CTRL-SHIFT-F12 -> CLICK WFP_NavAssistToggle:LeftButton
+--   ALT-CTRL-SHIFT-F11 -> TOGGLEAUTORUN
+--   LEFT               -> TURNLEFT  (unmodified key so Wine/X11 key-up never sticks)
+--   RIGHT              -> TURNRIGHT (unmodified key so Wine/X11 key-up never sticks)
 -- and signals the launcher via the 8-cell pixel strip at physical x=256 (WFP_NavAssistRequest):
 --   Kind 0 = IDLE (release any held turn key)
 --   Kind 1 = CLICK (tap ALT-CTRL-SHIFT-F12)
 --   Kind 2 = AUTORUN (release turn, tap ALT-CTRL-SHIFT-F11 -> TOGGLEAUTORUN)
---   Kind 3 = TURN_LEFT (hold ALT-CTRL-SHIFT-HOME -> TURNLEFT)
---   Kind 4 = TURN_RIGHT (hold ALT-CTRL-SHIFT-END -> TURNRIGHT)
+--   Kind 3 = TURN_LEFT (hold LEFT -> TURNLEFT, or mouselook delta in shooter mode)
+--   Kind 4 = TURN_RIGHT (hold RIGHT -> TURNRIGHT, or mouselook delta in shooter mode)
 local G = WFP_NavGeometry
 local ADVISORY_PERIOD = 0.25
 local ACTIVE_PERIOD = 0.05
@@ -37,8 +37,8 @@ local activeTurn, lastTurnAt, autorunSentAt, rerouteWaitAt, fallingSince = 0, ni
 local KEY = "ALT-CTRL-SHIFT-F12"
 local CLICK = "CLICK WFP_NavAssistToggle:LeftButton"
 local AUTORUN_KEY = "ALT-CTRL-SHIFT-F11"
-local TURN_LEFT_KEY = "ALT-CTRL-SHIFT-HOME"
-local TURN_RIGHT_KEY = "ALT-CTRL-SHIFT-END"
+local TURN_LEFT_KEY = "LEFT"
+local TURN_RIGHT_KEY = "RIGHT"
 
 local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT = 0, 1, 2, 3, 4
 local navSeq = 0
@@ -457,11 +457,11 @@ local function update()
             abort.mapChanged = lastLevel ~= nil and (s.level ~= lastLevel or s.cont ~= lastContinent)
             lastMap = s.map
             local sinceStart = startedAt and (now - startedAt) or 0
-            abort.mouselook = type(IsMouselooking) == "function" and IsMouselooking() and sinceStart >= 1
+            -- Do NOT abort on IsMouselooking(): Android portrait/shooter camera holds right-mouse mouselook.
             abort.speedLow = s.speed < 1
-            local recentlyTurned = activeTurn ~= 0 or (lastTurnAt and (now - lastTurnAt) < 0.45)
+            local recentlyTurned = activeTurn ~= 0 or (lastTurnAt and (now - lastTurnAt) < 0.6)
             if previousFacing and not recentlyTurned and sinceStart >= 1 then
-                abort.externalTurn = math.abs(math.deg(G.wrap(s.facing - previousFacing))) > 20
+                abort.externalTurn = math.abs(math.deg(G.wrap(s.facing - previousFacing))) > 35
             end
             if lastProgress and (now - lastProgress) > 3 then
                 local dx, dy = s.x - lastX, s.y - lastY

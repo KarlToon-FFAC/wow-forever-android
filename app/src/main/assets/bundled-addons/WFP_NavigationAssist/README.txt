@@ -14,8 +14,7 @@ WFP_NavigationAssist（竖屏 GPS 导航）
 实现说明：
 WoW Forever 1.60.1 中 ToggleAutoRun() 与 TurnLeftStart()/TurnRightStart() 均为暴雪受保护接口（Lua 直接调用会触发 ADDON_ACTION_FORBIDDEN），且 FlipCameraYaw() 在自动奔跑时仅旋转镜头而不改变角色朝向。
 因此本插件在非战斗下通过合法的 SetOverrideBinding 绑定安全动作：
-- ALT-CTRL-SHIFT-F12  -> CLICK WFP_NavAssistToggle:LeftButton
-- ALT-CTRL-SHIFT-F11  -> TOGGLEAUTORUN
-- ALT-CTRL-SHIFT-HOME -> TURNLEFT
-- ALT-CTRL-SHIFT-END  -> TURNRIGHT
+- ALT-CTRL-SHIFT-F12 -> CLICK WFP_NavAssistToggle:LeftButton
+- ALT-CTRL-SHIFT-F11 -> TOGGLEAUTORUN
+- LEFT / RIGHT       -> TURNLEFT / TURNRIGHT（射击视角模式下由启动器自动改用相对鼠标偏移转向）
 并通过左上角像素条（WFP_NavAssistRequest）通知启动器注入对应硬件按键完成自动奔跑与持续转向。
