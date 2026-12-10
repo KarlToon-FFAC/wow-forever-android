@@ -24,6 +24,9 @@ assert(ok and leg and leg.mode=="walk" and leg.yards==40)
 assert(G.validJourney(true,{pending=true},{legs={{mode="walk"}}}))
 assert(not G.validJourney(true,{blocked="combat"},{legs={{mode="walk"}}}))
 assert(not G.validJourney(true,{blocked="corpse"},{legs={{mode="walk"}}}))
+-- Ghost corpse-run may proceed when allowCorpse=true, but combat stays blocked.
+assert(G.validJourney(true,{blocked="corpse"},{legs={{mode="walk"}}}, true))
+assert(not G.validJourney(true,{blocked="combat"},{legs={{mode="walk"}}}, true))
 -- No walk leg yet: loading / in-progress stays not-ready; a boat leg is not a walk.
 assert(not G.validJourney(true,{busy=true}, nil))
 assert(not G.validJourney(true,{settling=true},{settling=true,legs={}}))

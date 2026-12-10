@@ -4,9 +4,12 @@ import java.nio.IntBuffer
 
 /**
  * The short color strip [Navigation.lua] paints at the right edge of the action-bar pixel
- * block (physical x = [OFFSET_X]) when it needs the launcher to inject a hardware key.
- * Kind 1 is the ALT-CTRL-SHIFT-F12 click on WFP_NavAssistToggle; kind 2 is Num Lock;
- * kind 3 is ALT-CTRL-SHIFT-F11 so FlipCameraYaw runs from WFP_NavAssistSteer.
+ * block (physical x = [OFFSET_X]) when it needs the launcher to inject hardware keys.
+ * Kind 0 is IDLE (release any held turn key);
+ * Kind 1 is the ALT-CTRL-SHIFT-F12 click on WFP_NavAssistToggle;
+ * Kind 2 is ALT-CTRL-SHIFT-F11 (override-bound to Blizzard's TOGGLEAUTORUN);
+ * Kind 3 is HOLD TURN_LEFT (ALT-CTRL-SHIFT-HOME -> TURNLEFT);
+ * Kind 4 is HOLD TURN_RIGHT (ALT-CTRL-SHIFT-END -> TURNRIGHT).
  *
  * WoW's Lua sandbox has no [io.open], so this is the request channel that actually works.
  */
@@ -17,7 +20,10 @@ internal object NavRequestWire {
     const val KIND_IDLE = 0
     const val KIND_CLICK = 1
     const val KIND_NUMLOCK = 2
-    const val KIND_STEER = 3
+    const val KIND_AUTORUN = 2
+    const val KIND_TURN_LEFT = 3
+    const val KIND_TURN_RIGHT = 4
+    const val KIND_STEER = 3 // legacy alias
     const val SEQ_MOD = 35
 
     data class Request(val seq: Int, val kind: Int)
@@ -68,8 +74,9 @@ internal object NavRequestWire {
         val kind = when (signature(color(pixels, width, height, stride, ox + 4 * CELL + 1, oy, swapped))) {
             0 -> KIND_IDLE
             2 -> KIND_CLICK
-            1 -> KIND_NUMLOCK
-            6 -> KIND_STEER
+            1 -> KIND_AUTORUN
+            6 -> KIND_TURN_LEFT
+            4 -> KIND_TURN_RIGHT
             else -> return null
         }
         val d1 = paletteIndex(signature(color(pixels, width, height, stride, ox + 5 * CELL + 1, oy, swapped))) ?: return null

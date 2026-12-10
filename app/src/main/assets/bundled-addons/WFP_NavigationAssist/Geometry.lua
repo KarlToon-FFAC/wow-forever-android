@@ -30,28 +30,35 @@ function G.heading(x, y, facing, p, level)
     if not d or d < 0.01 then return nil end
     return G.wrap(atan2(p.worldY - y, p.worldX - x) - facing), d
 end
-function G.nextPoint(g, x, y, level)
+function G.nextPoint(g, x, y, level, minDist)
     if type(g) ~= "table" then return nil end
+    local need = G.number(minDist) and minDist or 2
     local d = G.distance(x, y, g.point, level)
     if not d then return nil end
-    if d >= 2 then return g.point end
+    if d >= need then return g.point end
     if type(g.waypoints) ~= "table" or not G.number(g.index)
-        or g.index < 1 or g.index % 1 ~= 0 then return nil end
+        or g.index < 1 or g.index % 1 ~= 0 then
+        return d >= 2 and g.point or nil
+    end
+    local fallback = d >= 2 and g.point or nil
     for i = g.index + 1, math.min(#g.waypoints, 200) do
         local p = g.waypoints[i]
         local pd = G.distance(x, y, p, level)
-        if not pd then return nil end -- Never look past another layer.
-        if pd >= 2 then return p end
+        if not pd then return fallback end -- Never look past another layer.
+        if pd >= need then return p end
+        if pd >= 2 then fallback = p end
     end
-    return nil
+    return fallback
 end
 -- AzerothGPS API 24: Active() is true when stops are set and routing is not paused.
 -- JourneyState.blocked is "combat" or "corpse" (a genuine stop). busy, pending and
 -- settling mean a background search or later stops still arriving; a walk leg that is
 -- already present is usable, and "the legs can change once it settles".
 -- Journey() itself may also have settling=true while legs[1] is already a walk.
-function G.blockedJourney(state)
-    return type(state) == "table" and state.blocked and true or false
+function G.blockedJourney(state, allowCorpse)
+    if type(state) ~= "table" or not state.blocked then return false end
+    if allowCorpse and state.blocked == "corpse" then return false end
+    return true
 end
 function G.journeyInProgress(state, journey)
     if type(state) == "table" and (state.busy or state.pending or state.settling) then return true end
@@ -63,9 +70,9 @@ function G.walkLeg(journey)
     if type(leg) == "table" and leg.mode == "walk" then return leg end
     return nil
 end
-function G.validJourney(active, state, journey)
+function G.validJourney(active, state, journey, allowCorpse)
     if active ~= true then return false, "无活动路线" end
-    if G.blockedJourney(state) then return false, "路线尚未就绪或已阻塞" end
+    if G.blockedJourney(state, allowCorpse) then return false, "路线尚未就绪或已阻塞" end
     local leg = G.walkLeg(journey)
     if leg then return true, leg end
     if G.journeyInProgress(state, journey) or journey == nil then

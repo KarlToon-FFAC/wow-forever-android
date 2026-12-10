@@ -1,7 +1,8 @@
 ## Interface: 16001
 ## Title: 竖屏 GPS 导航
 ## Notes: 默认关闭。启用后可用控件「导航自动奔跑」跟随 AzerothGPS 步行路线。
-## Version: 0.2.4
+## Version: 0.3.0
+## SavedVariables: WFP_NavigationAssistDB
 ## OptionalDeps: AzerothGPS
 Geometry.lua
 Navigation.lua

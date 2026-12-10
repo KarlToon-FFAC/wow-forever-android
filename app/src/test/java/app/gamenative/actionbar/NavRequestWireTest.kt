@@ -7,7 +7,7 @@ import org.junit.Test
 
 class NavRequestWireTest {
     private val palette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF)
-    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00)
+    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000)
 
     private fun paint(seq: Int, kind: Int, ox: Int = NavRequestWire.OFFSET_X, oy: Int = 0, swap: Boolean = false): Pair<IntArray, Int> {
         val stride = ox + NavRequestWire.CELLS * NavRequestWire.CELL + 8
@@ -36,10 +36,15 @@ class NavRequestWireTest {
         assertEquals(8, num.seq)
         assertEquals(NavRequestWire.KIND_NUMLOCK, num.kind)
 
-        val (pixels3, stride3) = paint(seq = 4, kind = NavRequestWire.KIND_STEER)
-        val steer = NavRequestWire.decode(IntBuffer.wrap(pixels3), stride3, 4, stride3)!!
-        assertEquals(4, steer.seq)
-        assertEquals(NavRequestWire.KIND_STEER, steer.kind)
+        val (pixels3, stride3) = paint(seq = 4, kind = NavRequestWire.KIND_TURN_LEFT)
+        val left = NavRequestWire.decode(IntBuffer.wrap(pixels3), stride3, 4, stride3)!!
+        assertEquals(4, left.seq)
+        assertEquals(NavRequestWire.KIND_TURN_LEFT, left.kind)
+
+        val (pixels4, stride4) = paint(seq = 5, kind = NavRequestWire.KIND_TURN_RIGHT)
+        val right = NavRequestWire.decode(IntBuffer.wrap(pixels4), stride4, 4, stride4)!!
+        assertEquals(5, right.seq)
+        assertEquals(NavRequestWire.KIND_TURN_RIGHT, right.kind)
     }
 
     @Test fun followsAHintedOriginAndRejectedABrokenChecksum() {

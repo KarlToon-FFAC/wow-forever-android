@@ -75,7 +75,8 @@ class NavigationAssistAddonTest {
     @Test fun tocLoadsOnWowForeverAndDoesNotBundleAzerothGps() {
         val toc = String(asset("WFP_NavigationAssist.toc"))
         assertTrue(toc.contains("16001"))
-        assertTrue(toc.contains("0.2.4"))
+        assertTrue(toc.contains("0.3.0"))
+        assertTrue(toc.contains("WFP_NavigationAssistDB"))
         val listed = toc.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         assertEquals(listOf("Geometry.lua", "Navigation.lua"), listed)
         listed.forEach { assertTrue(it, it in NavigationAssistAddon.FILES) }
@@ -86,17 +87,21 @@ class NavigationAssistAddonTest {
         assertTrue(navigation.contains("state = \"OFF\""))
         assertTrue(navigation.contains("userHid = true"))
         assertTrue(navigation.contains(NavigationAutoRun.CHORD))
-        assertTrue(navigation.contains(NavigationAutoRun.CHORD_STEER))
-        assertTrue(navigation.contains("WFP_NavAssistSteer"))
-        assertTrue(navigation.contains("requestLauncher(KIND_STEER)"))
-        assertTrue(navigation.indexOf("WFP_NavAssistSteer") < navigation.indexOf("pcall(FlipCameraYaw, cmd)"))
-        assertTrue(navigation.contains("ToggleAutoRun"))
-        assertTrue(navigation.contains("inHardwareToggle and type(ToggleAutoRun)"))
-        assertTrue(navigation.contains("requestLauncher(KIND_CLICK)"))
-        assertTrue(navigation.contains("requestLauncher(KIND_NUMLOCK)"))
+        assertTrue(navigation.contains(NavigationAutoRun.CHORD_AUTORUN))
+        assertTrue(navigation.contains(NavigationAutoRun.CHORD_TURN_LEFT))
+        assertTrue(navigation.contains(NavigationAutoRun.CHORD_TURN_RIGHT))
+        assertTrue(navigation.contains("\"TOGGLEAUTORUN\""))
+        assertTrue(navigation.contains("\"TURNLEFT\""))
+        assertTrue(navigation.contains("\"TURNRIGHT\""))
+        assertTrue(navigation.contains("requestLauncher(KIND_AUTORUN)"))
+        assertTrue(navigation.contains("KIND_TURN_LEFT"))
+        assertTrue(navigation.contains("KIND_TURN_RIGHT"))
         assertTrue(navigation.contains("WFP_NavAssistRequest"))
-        assertFalse(navigation.contains("if type(ToggleAutoRun) == \"function\" and pcall(ToggleAutoRun)"))
-        assertFalse(navigation.contains("button(\"跟随\", 16, onToggle)"))
+        assertTrue(navigation.contains("WFP_NavigationAssistClose"))
+        assertTrue(navigation.contains("WFP_NavAssistMinimapButton"))
+        assertTrue(navigation.contains("UnitIsGhost"))
+        assertFalse(navigation.contains("pcall(ToggleAutoRun)"))
+        assertFalse(navigation.contains("pcall(FlipCameraYaw"))
         assertFalse(navigation.contains("beginProbe"))
         assertFalse(navigation.contains("PROBE"))
         assertFalse(navigation.contains("SetBinding("))
@@ -106,7 +111,7 @@ class NavigationAssistAddonTest {
         // Default-off install leaves `.toc.disabled`; findAnyToc still reads the bundle metadata.
         val parsed = AddonManager.readToc(AddonManager.findAnyToc(dir)!!)!!
         assertEquals("16001", parsed.interfaceVersion)
-        assertEquals("0.2.4", parsed.version)
+        assertEquals("0.3.0", parsed.version)
         assertTrue(File(dir, "WFP_NavigationAssist.toc.disabled").isFile)
     }
 }

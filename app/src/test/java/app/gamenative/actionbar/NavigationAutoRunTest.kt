@@ -23,7 +23,9 @@ class NavigationAutoRunTest {
         assertEquals("导航自动奔跑", binding.toString())
         assertEquals("导航", binding.shortLabel())
         assertEquals("ALT-CTRL-SHIFT-F12", NavigationAutoRun.CHORD)
-        assertEquals("ALT-CTRL-SHIFT-F11", NavigationAutoRun.CHORD_STEER)
+        assertEquals("ALT-CTRL-SHIFT-F11", NavigationAutoRun.CHORD_AUTORUN)
+        assertEquals("ALT-CTRL-SHIFT-HOME", NavigationAutoRun.CHORD_TURN_LEFT)
+        assertEquals("ALT-CTRL-SHIFT-END", NavigationAutoRun.CHORD_TURN_RIGHT)
     }
 
     @Test fun pressTogglesOnceAndReleaseDoesNot() {

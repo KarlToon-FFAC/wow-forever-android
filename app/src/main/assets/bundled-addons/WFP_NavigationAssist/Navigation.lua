@@ -1,51 +1,79 @@
 -- Installed by the portrait APK. AzerothGPS is a separate companion addon.
 -- "导航自动奔跑" is an on-screen control function, not a key the player binds in WoW.
--- The launcher delivers that press as a click on WFP_NavAssistToggle so ToggleAutoRun
--- runs from a hardware event. WoW's sandbox has no io.open, so a request is painted as
--- a short color strip just to the right of the action-bar pixel block (physical x=256).
--- Kind 1 asks the launcher to inject the override chord; kind 2 asks it to tap Num Lock.
--- Kind 3 asks the launcher to inject ALT-CTRL-SHIFT-F11 so FlipCameraYaw runs from a
--- hardware click on WFP_NavAssistSteer (it must not run from OnUpdate).
--- nav-request.txt is only a fallback if a client ever exposes io.
+-- WoW Forever 1.60.1 marks ToggleAutoRun() and TurnLeftStart()/TurnRightStart() as
+-- Blizzard-only protected functions (calling them from Lua raises ADDON_ACTION_FORBIDDEN),
+-- and FlipCameraYaw() only orbits the camera without turning the character during auto-run.
+-- Instead, this addon sets legal out-of-combat SetOverrideBinding bindings:
+--   ALT-CTRL-SHIFT-F12  -> CLICK WFP_NavAssistToggle:LeftButton
+--   ALT-CTRL-SHIFT-F11  -> TOGGLEAUTORUN
+--   ALT-CTRL-SHIFT-HOME -> TURNLEFT
+--   ALT-CTRL-SHIFT-END  -> TURNRIGHT
+-- and signals the launcher via the 8-cell pixel strip at physical x=256 (WFP_NavAssistRequest):
+--   Kind 0 = IDLE (release any held turn key)
+--   Kind 1 = CLICK (tap ALT-CTRL-SHIFT-F12)
+--   Kind 2 = AUTORUN (release turn, tap ALT-CTRL-SHIFT-F11 -> TOGGLEAUTORUN)
+--   Kind 3 = TURN_LEFT (hold ALT-CTRL-SHIFT-HOME -> TURNLEFT)
+--   Kind 4 = TURN_RIGHT (hold ALT-CTRL-SHIFT-END -> TURNRIGHT)
 local G = WFP_NavGeometry
-local period = 0.25
-local state, userHid, autorunOn, holdStop, inHardwareToggle = "OFF", true, false, false, false
+local ADVISORY_PERIOD = 0.25
+local ACTIVE_PERIOD = 0.05
+local LOOKAHEAD_YD = 6
+local ALIGN_START_DEG = 35
+local ALIGN_DONE_DEG = 18
+local ALIGN_TIMEOUT_SEC = 4.5
+local STEER_ON_DEG = 10
+local STEER_OFF_DEG = 7
+local FALL_DEBOUNCE_SEC = 0.6
+local OFF_ROUTE_YD = 25
+local ARRIVE_YD = 7
+
+local state, userHid, autorunOn, holdStop = "OFF", true, false, false
 local stoppedReason = nil
-local startedAt, elapsed = nil, 0
-local lastLevel, lastContinent, lastMap, lastMode = nil, nil, nil, nil
+local startedAt, alignStartedAt, elapsed = nil, nil, 0
+local lastLevel, lastContinent, lastMap = nil, nil, nil
 local lastX, lastY, lastProgress, previousFacing = nil, nil, nil, nil
-local coupling, pending = nil, nil
+local activeTurn, lastTurnAt, autorunSentAt, rerouteWaitAt, fallingSince = 0, nil, nil, nil, nil
+
 local KEY = "ALT-CTRL-SHIFT-F12"
 local CLICK = "CLICK WFP_NavAssistToggle:LeftButton"
-local STEER_KEY = "ALT-CTRL-SHIFT-F11"
-local STEER_CLICK = "CLICK WFP_NavAssistSteer:LeftButton"
-local REQUEST = "Interface/AddOns/WFP_NavigationAssist/nav-request.txt"
-local KIND_CLICK, KIND_NUMLOCK, KIND_STEER = 1, 2, 3
-local pendingSteer, lastSteerAt = nil, nil
+local AUTORUN_KEY = "ALT-CTRL-SHIFT-F11"
+local TURN_LEFT_KEY = "ALT-CTRL-SHIFT-HOME"
+local TURN_RIGHT_KEY = "ALT-CTRL-SHIFT-END"
+
+local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT = 0, 1, 2, 3, 4
 local navSeq = 0
+local lastPaintedKind = KIND_IDLE
+
 -- 4x2 physical-pixel cells, same 768/h scale as the action-bar wire, flush with its right edge
 -- (64*4 = 256) so Android can find them from that block's origin without a full-frame search.
 local NAV_CELL, NAV_OFFSET_X = 4, 64 * 4
 local navPalette = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
 local navSig = {{0,1,1},{1,0,0},{1,1,1},{1,0,1}} -- cyan, red, white, magenta
-local navKindRgb = {{0,0,0},{0,1,0},{0,0,1},{1,1,0}} -- idle, click, numlock, steer
+local navKindRgb = {
+    {0,0,0}, -- 0: idle (sig 0)
+    {0,1,0}, -- 1: click (sig 2)
+    {0,0,1}, -- 2: autorun toggle (sig 1)
+    {1,1,0}, -- 3: turn left (sig 6)
+    {1,0,0}, -- 4: turn right (sig 4)
+}
+
 local navStrip = CreateFrame("Frame", "WFP_NavAssistRequest", UIParent)
 navStrip:SetFrameStrata("TOOLTIP")
 navStrip:SetFrameLevel(255)
 navStrip:EnableMouse(false)
 if navStrip.SetIgnoreParentScale then navStrip:SetIgnoreParentScale(true) end
 if navStrip.SetIgnoreParentAlpha then navStrip:SetIgnoreParentAlpha(true) end
+
 local navCells = {}
 local function navScale()
     local _, h = GetPhysicalScreenSize()
     local parentScale = not navStrip.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
     if h and h > 0 and parentScale > 0 then navStrip:SetScale(768 / h / parentScale) end
     navStrip:ClearAllPoints()
-    -- Same origin as the action-bar block; cells start at NAV_OFFSET_X in this frame's units
-    -- so they line up with physical x = 256 after the 768/h scale.
     navStrip:SetPoint("TOPLEFT", UIParent, "TOPLEFT")
     navStrip:SetSize(NAV_OFFSET_X + 8 * NAV_CELL, 2)
 end
+
 local function navCell(i, rgb)
     local t = navCells[i]
     if not t then
@@ -58,6 +86,7 @@ local function navCell(i, rgb)
     end
     t:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
 end
+
 local function paintRequest(kind)
     navScale()
     navSeq = navSeq % 35 + 1
@@ -70,42 +99,76 @@ local function paintRequest(kind)
     navCell(7, navPalette[d2 + 1])
     navCell(8, navPalette[check + 1])
     navStrip:Show()
+    lastPaintedKind = kind
     return true
 end
-local function requestFile()
-    if type(io) ~= "table" or type(io.open) ~= "function" then return false end
-    local ok, file = pcall(io.open, REQUEST, "a")
-    if not ok or not file then return false end
-    return pcall(function() file:write("1\n"); file:close() end) and true or false
-end
--- Ask the launcher to inject the override chord (1) or Num Lock (2). The pixel
--- strip is the real channel; a file write is only used when io exists.
+
 local function requestLauncher(kind)
-    local painted = paintRequest(kind)
-    if kind == KIND_NUMLOCK then requestFile() end
-    return painted
+    return paintRequest(kind)
+end
+
+local function setTurn(dir, now)
+    -- dir: 1 = left, -1 = right, 0 = none
+    if dir == 0 then
+        if activeTurn ~= 0 or lastPaintedKind == KIND_TURN_LEFT or lastPaintedKind == KIND_TURN_RIGHT then
+            activeTurn = 0
+            lastTurnAt = now
+            requestLauncher(KIND_IDLE)
+        end
+        return
+    end
+    local kind = dir > 0 and KIND_TURN_LEFT or KIND_TURN_RIGHT
+    activeTurn = dir
+    lastTurnAt = now
+    -- Refresh the strip on every active tick so the launcher's watchdog stays fed.
+    requestLauncher(kind)
 end
 
 local hud = CreateFrame("Frame", "WFP_NavigationAssistHUD", UIParent)
-hud:SetSize(280, 110)
-hud:SetPoint("TOP", UIParent, "TOP", 0, -120)
+hud:SetSize(280, 114)
+hud:SetPoint("TOP", UIParent, "TOP", 0, -210)
 hud:SetFrameStrata("HIGH")
+hud:SetMovable(true)
+hud:EnableMouse(true)
+hud:RegisterForDrag("LeftButton")
+hud:SetScript("OnDragStart", hud.StartMoving)
+hud:SetScript("OnDragStop", hud.StopMovingOrSizing)
 local bg = hud:CreateTexture(nil, "BACKGROUND")
 bg:SetAllPoints()
 bg:SetColorTexture(0.06, 0.08, 0.11, 0.88)
 local label = hud:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 label:SetPoint("TOPLEFT", 12, -10)
-label:SetPoint("TOPRIGHT", -12, -10)
+label:SetPoint("TOPRIGHT", -30, -10)
 label:SetJustifyH("LEFT")
 local detail = hud:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 detail:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -8)
-detail:SetPoint("TOPRIGHT", label, "BOTTOMRIGHT", 0, -8)
+detail:SetPoint("TOPRIGHT", hud, "TOPRIGHT", -12, -34)
 detail:SetJustifyH("LEFT")
 detail:SetJustifyV("TOP")
+
+local refreshMinimapButton
+local function closeHud()
+    if state == "FOLLOW" or state == "ALIGN" or autorunOn then
+        userHid = true
+        stopFollow("手动关闭")
+    else
+        userHid = true
+        state = "OFF"
+        requestLauncher(KIND_IDLE)
+    end
+    hud:Hide()
+    if refreshMinimapButton then refreshMinimapButton() end
+end
+
+local closeBtn = CreateFrame("Button", "WFP_NavigationAssistClose", hud, "UIPanelCloseButton")
+closeBtn:SetSize(24, 24)
+closeBtn:SetPoint("TOPRIGHT", hud, "TOPRIGHT", -2, -2)
+closeBtn:SetScript("OnClick", closeHud)
 
 local function show(title, text)
     label:SetText(title)
     detail:SetText(text or "")
+    if refreshMinimapButton then refreshMinimapButton() end
 end
 local function say(text) print("|cff63c5ffWFP GPS|r " .. text) end
 
@@ -116,22 +179,37 @@ local function readAutorun()
     return nil
 end
 
--- One edge of native auto-run. ToggleAutoRun is protected: pcall does not make a
--- timer, OnUpdate, slash, or HUD-button call legal, and a forbidden call disables
--- the whole addon. Only a hardware click on WFP_NavAssistToggle may try it.
--- Insecure paths must not request the F12 chord (that re-enters onToggle); they
--- ask the launcher to tap Num Lock instead.
+local function playerSpeed()
+    if type(GetUnitSpeed) ~= "function" then return 0 end
+    local ok, sp = pcall(GetUnitSpeed, "player")
+    if ok and G.number(sp) then return sp end
+    return 0
+end
+
+-- Never call ToggleAutoRun() from Lua (it raises ADDON_ACTION_FORBIDDEN in WoW Forever).
+-- Always request KIND_AUTORUN so the launcher taps ALT-CTRL-SHIFT-F11 (bound to TOGGLEAUTORUN).
 local function setAutorun(wantOn)
-    if not G.shouldToggleAutorun(readAutorun(), wantOn) then
+    local known = readAutorun()
+    if not G.shouldToggleAutorun(known, wantOn) then
         autorunOn = wantOn
         return true
     end
-    if inHardwareToggle and type(ToggleAutoRun) == "function" and pcall(ToggleAutoRun) then
-        autorunOn = wantOn
-        return true
+    -- When stopping without IsAutoRunActive, only send a toggle if we actually started auto-run
+    -- (and either it was just sent or the character is still moving), so we don't accidentally
+    -- start auto-run when the player already stopped manually.
+    if not wantOn and known == nil then
+        local moving = playerSpeed() > 0.5
+        local justStarted = autorunSentAt and (GetTime() - autorunSentAt) < 1.5
+        if not autorunOn or (not moving and not justStarted) then
+            autorunOn = false
+            requestLauncher(KIND_IDLE)
+            return true
+        end
     end
-    if requestLauncher(KIND_NUMLOCK) then
+    activeTurn = 0
+    if requestLauncher(KIND_AUTORUN) then
         autorunOn = wantOn
+        autorunSentAt = wantOn and GetTime() or nil
         return true
     end
     return false
@@ -154,16 +232,35 @@ local function collect()
     if (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) then
         flags.combat = true
     end
-    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then flags.dead = true end
-    if (IsFalling and IsFalling()) or (IsSwimming and IsSwimming()) or (IsFlying and IsFlying())
+    local isGhost = UnitIsGhost and UnitIsGhost("player") and true or false
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") and not isGhost then
+        flags.dead = true
+    end
+    if (IsSwimming and IsSwimming()) or (IsFlying and IsFlying())
         or (UnitOnTaxi and UnitOnTaxi("player")) then
         flags.nonground = true
+    elseif IsFalling and IsFalling() then
+        local now = GetTime()
+        fallingSince = fallingSince or now
+        if (now - fallingSince) >= FALL_DEBOUNCE_SEC then
+            flags.nonground = true
+        end
+    else
+        fallingSince = nil
     end
     if flags.combat or flags.dead or flags.nonground then return flags end
     local api, why = apiTable()
     if not api then flags.noApi = true; flags.apiWhy = why; return flags end
-    local journeyOk, leg = G.validJourney(api.Active(), api.JourneyState(), api.Journey())
-    if not journeyOk then flags.journeyWhy = leg; return flags end
+    local journeyState = api.JourneyState()
+    local journey = api.Journey()
+    local journeyOk, leg = G.validJourney(api.Active(), journeyState, journey, isGhost)
+    if not journeyOk then
+        flags.journeyWhy = leg
+        if not G.blockedJourney(journeyState, isGhost) and api.Active() == true and leg == "路线尚未就绪或已阻塞" then
+            flags.transientReroute = true
+        end
+        return flags
+    end
     local x, y, cont = api.PlayerWorld()
     local facing, level = api.Facing(), api.PlayerLevel()
     if not G.number(x) or not G.number(y) or not G.number(cont)
@@ -176,23 +273,22 @@ local function collect()
     local speed = GetUnitSpeed and GetUnitSpeed("player")
     if not G.number(speed) then flags.speedUnreadable = true; return flags end
     local goal = G.distance(x, y, leg.to, level)
-    if goal and goal <= 7 then flags.nearGoal = true; return flags end
+    if goal and goal <= ARRIVE_YD then flags.nearGoal = true; return flags end
     if type(api.OffRoute) == "function" then
         local off = api.OffRoute()
-        if type(off) == "table" and G.number(off.yards) and off.yards > 12 then
+        if type(off) == "table" and G.number(off.yards) and off.yards > OFF_ROUTE_YD then
             flags.offRoute = true
             return flags
         end
     end
-    local point = G.nextPoint(api.Guidance(), x, y, level)
+    local point = G.nextPoint(api.Guidance(), x, y, level, LOOKAHEAD_YD)
     if not point then flags.noWaypoint = true; return flags end
     local err, distance = G.heading(x, y, facing, point, level)
     if not err then flags.badHeading = true; return flags end
-    if C_GamePad and C_GamePad.IsEnabled and not C_GamePad.IsEnabled() then flags.gamepadOff = true end
     flags.sample = {
         x = x, y = y, cont = cont, map = map, level = level,
-        mode = GetCVar and GetCVar("GamePadTurnWithCamera") or nil,
         facing = facing, speed = speed, error = math.deg(err), distance = distance,
+        goal = goal, ghost = isGhost,
     }
     return flags
 end
@@ -204,19 +300,21 @@ local function safeCollect()
 end
 
 local function clearMotion()
-    pending, pendingSteer, coupling, lastSteerAt = nil, nil, nil, nil
+    activeTurn, lastTurnAt, alignStartedAt, rerouteWaitAt, fallingSince = 0, nil, nil, nil, nil
     previousFacing, lastProgress, lastX, lastY, startedAt = nil, nil, nil, nil, nil
 end
 
 local function stopFollow(reason)
-    local was = state == "FOLLOW" or autorunOn
+    local was = state == "FOLLOW" or state == "ALIGN" or autorunOn
     state = userHid and "OFF" or "ADVISORY"
     clearMotion()
     if not was then
+        requestLauncher(KIND_IDLE)
         show("GPS 导航", reason)
         return
     end
     local stopped = setAutorun(false)
+    if not stopped then requestLauncher(KIND_IDLE) end
     holdStop, stoppedReason = true, reason
     local extra = stopped and "" or "\n自动奔跑未能关闭，请再按停止"
     show("已停止", reason .. extra)
@@ -225,7 +323,22 @@ end
 
 local function hint(s)
     local direction = s.error > 3 and "左转" or s.error < -3 and "右转" or "直行"
-    return string.format("%s %.0f° | 路点 %.0f码", direction, math.abs(s.error), s.distance)
+    local dist = s.goal and string.format("终点 %.0f码", s.goal) or string.format("路点 %.0f码", s.distance)
+    return string.format("%s %.0f° | %s", direction, math.abs(s.error), dist)
+end
+
+local function beginRun(s, now)
+    if not setAutorun(true) then
+        stopFollow("无法开启自动奔跑")
+        return
+    end
+    state = "FOLLOW"
+    startedAt = now
+    alignStartedAt = nil
+    lastX, lastY, lastProgress = s.x, s.y, now
+    previousFacing = s.facing
+    show("跟随中", "再按导航按钮或点停止\n" .. hint(s))
+    say("已开始沿当前步行路线自动奔跑")
 end
 
 local function startFollow()
@@ -236,98 +349,129 @@ local function startFollow()
         say(why or "无可用步行路线")
         return
     end
-    if not setAutorun(true) then
-        show("未开始", "无法开启自动奔跑")
-        say("无法开启自动奔跑")
+    local s = flags.sample
+    local now = GetTime()
+    holdStop, stoppedReason = false, nil
+    lastLevel, lastContinent, lastMap = s.level, s.cont, s.map
+    previousFacing, lastX, lastY, lastProgress = s.facing, s.x, s.y, now
+    if math.abs(s.error) > ALIGN_START_DEG then
+        state = "ALIGN"
+        alignStartedAt = now
+        startedAt = nil
+        show("转向对准中", hint(s))
+        say("正在转向对准路线方向…")
+        setTurn(s.error > 0 and 1 or -1, now)
         return
     end
-    local s = flags.sample
-    holdStop, stoppedReason = false, nil
-    state = "FOLLOW"
-    startedAt = GetTime()
-    lastLevel, lastContinent, lastMap, lastMode = s.level, s.cont, s.map, s.mode
-    previousFacing, lastX, lastY, lastProgress = s.facing, s.x, s.y, startedAt
-    coupling, pending = nil, nil
-    show("跟随中", "再按导航按钮或点停止\n" .. hint(s))
-    say("已开始沿当前步行路线自动奔跑")
+    beginRun(s, now)
 end
 
 local function onToggle()
     userHid = false
     if state == "OFF" then state = "ADVISORY" end
     hud:Show()
-    if state == "FOLLOW" or autorunOn then stopFollow("手动停止") else startFollow() end
+    if state == "FOLLOW" or state == "ALIGN" or autorunOn then
+        stopFollow("手动停止")
+    else
+        startFollow()
+    end
 end
 WFP_NavAssist_Toggle = onToggle
 
-local function steer(s, now)
-    if s.speed < 1 then return end
+local function steerFollow(s, now)
     local dx, dy = s.x - (lastX or s.x), s.y - (lastY or s.y)
     if dx * dx + dy * dy >= 4 then lastX, lastY, lastProgress = s.x, s.y, now end
-    if pending then
-        if now - pending.at < 0.6 then return end
-        local sign = G.response(pending.before, s.facing, pending.command)
-        pending = nil
+    -- Keep KIND_AUTORUN visible on the pixel strip for 220ms so the launcher never misses it.
+    if autorunSentAt and (now - autorunSentAt) < 0.22 then
         previousFacing = s.facing
-        if not sign then stopFollow("角色朝向未跟随镜头"); return end
-        if not coupling then coupling = sign
-        elseif sign ~= coupling then stopFollow("角色朝向响应与镜头命令不匹配"); return end
         return
     end
-    previousFacing = s.facing
-    if math.abs(s.error) <= 5 then return end
-    local cmd = (coupling or 1) * math.max(-15, math.min(15, s.error))
-    pending = {before = s.facing, command = cmd, at = now}
-    pendingSteer, lastSteerAt = cmd, now
-    -- FlipCameraYaw is protected: OnUpdate must only ask the launcher to click
-    -- WFP_NavAssistSteer, where the call is legal as a hardware event.
-    if not requestLauncher(KIND_STEER) then
-        stopFollow("镜头转向请求失败")
+    local absErr = math.abs(s.error)
+    if activeTurn ~= 0 then
+        -- Release slightly early (STEER_OFF_DEG) to absorb ~60-100ms frame/key release latency without overshoot.
+        if (s.error * activeTurn) <= STEER_OFF_DEG then
+            setTurn(0, now)
+        else
+            setTurn(activeTurn, now)
+        end
+    elseif absErr >= STEER_ON_DEG then
+        setTurn(s.error > 0 and 1 or -1, now)
     end
-end
-
-local function ourSteerActive(now)
-    if pending then return true end
-    return lastSteerAt and (now - lastSteerAt) < 1
+    previousFacing = s.facing
 end
 
 local function update()
     local now = GetTime()
     local flags = safeCollect()
     local s = flags.sample
+    if state == "ALIGN" then
+        if flags.transientReroute and not flags.combat and not flags.dead and not flags.nonground then
+            rerouteWaitAt = rerouteWaitAt or now
+            if (now - rerouteWaitAt) < 1.5 then
+                setTurn(0, now)
+                show("转向对准中（路线刷新）", "等待 AzerothGPS 更新路线…")
+                return
+            end
+        else
+            rerouteWaitAt = nil
+        end
+        local why = G.routeBlock(flags)
+        if why or not s then stopFollow(why or "位置/方向不可读"); return end
+        if lastLevel ~= nil and (s.level ~= lastLevel or s.cont ~= lastContinent) then
+            stopFollow("地图或层级变化"); return
+        end
+        lastMap = s.map
+        if alignStartedAt and (now - alignStartedAt) > ALIGN_TIMEOUT_SEC then
+            stopFollow("转向对准超时，请确认启动器已连接"); return
+        end
+        if math.abs(s.error) <= ALIGN_DONE_DEG then
+            setTurn(0, now)
+            beginRun(s, now)
+            return
+        end
+        show("转向对准中", hint(s))
+        setTurn(s.error > 0 and 1 or -1, now)
+        previousFacing = s.facing
+        return
+    end
     if state == "FOLLOW" then
+        if flags.transientReroute and not flags.combat and not flags.dead and not flags.nonground then
+            rerouteWaitAt = rerouteWaitAt or now
+            if (now - rerouteWaitAt) < 1.5 then
+                if not autorunSentAt or (now - autorunSentAt) >= 0.22 then setTurn(0, now) end
+                show("跟随中（路线刷新）", "等待 AzerothGPS 更新路线…")
+                return
+            end
+        else
+            rerouteWaitAt = nil
+        end
         local abort = {
             combat = flags.combat, dead = flags.dead, nonground = flags.nonground,
             noApi = flags.noApi, apiWhy = flags.apiWhy, journeyWhy = flags.journeyWhy,
             unreadable = flags.unreadable, mapUnreadable = flags.mapUnreadable,
             speedUnreadable = flags.speedUnreadable, nearGoal = flags.nearGoal,
             offRoute = flags.offRoute, noWaypoint = flags.noWaypoint, badHeading = flags.badHeading,
-            gamepadOff = flags.gamepadOff,
         }
         if s then
-            abort.mapChanged = lastMap ~= nil and (s.level ~= lastLevel or s.cont ~= lastContinent or s.map ~= lastMap)
-            abort.modeChanged = lastMode ~= nil and s.mode ~= lastMode
-            -- Our own hardware camera yaw often looks like mouselook; ignore it
-            -- while a steer is in flight and for the first two seconds of a follow.
+            -- Allow seamless zone border crossings on the same continent/level (e.g. Elwynn -> Stormwind).
+            abort.mapChanged = lastLevel ~= nil and (s.level ~= lastLevel or s.cont ~= lastContinent)
+            lastMap = s.map
             local sinceStart = startedAt and (now - startedAt) or 0
-            abort.mouselook = type(IsMouselooking) == "function" and IsMouselooking()
-                and not ourSteerActive(now) and sinceStart >= 2
+            abort.mouselook = type(IsMouselooking) == "function" and IsMouselooking() and sinceStart >= 1
             abort.speedLow = s.speed < 1
-            abort.turnTooLarge = math.abs(s.error) > 55
-            -- Ignore facing changes until the first camera response is learned. Auto-run
-            -- often yaws the character onto the current camera before we send a command.
-            if previousFacing and not pending and coupling then
-                abort.externalTurn = math.abs(math.deg(G.wrap(s.facing - previousFacing))) > 8
+            local recentlyTurned = activeTurn ~= 0 or (lastTurnAt and (now - lastTurnAt) < 0.45)
+            if previousFacing and not recentlyTurned and sinceStart >= 1 then
+                abort.externalTurn = math.abs(math.deg(G.wrap(s.facing - previousFacing))) > 20
             end
-            if lastProgress and (now - lastProgress) > 2 then
+            if lastProgress and (now - lastProgress) > 3 then
                 local dx, dy = s.x - lastX, s.y - lastY
                 if dx * dx + dy * dy < 4 then abort.noProgress = true end
             end
         end
         local why = G.followAbort(abort, startedAt and (now - startedAt) or nil)
         if why or not s then stopFollow(why or "位置/方向不可读"); return end
-        show("跟随中（再按停止）", hint(s))
-        steer(s, now)
+        show(s.ghost and "跑尸跟随中（再按停止）" or "跟随中（再按停止）", hint(s))
+        steerFollow(s, now)
         return
     end
     local why = G.routeBlock(flags)
@@ -348,87 +492,190 @@ local function button(text, x, fn)
     b:SetText(text)
     b:SetScript("OnClick", fn)
 end
--- HUD buttons are addon UI clicks, not WFP_NavAssistToggle, so they must not
--- call ToggleAutoRun or startFollow themselves. A chord request lets the
--- launcher inject ALT-CTRL-SHIFT-F12 and the hardware OnClick run onToggle.
+
 button("跟随", 16, function()
-    userHid = false
-    if state == "OFF" then state = "ADVISORY" end
-    hud:Show()
-    requestLauncher(KIND_CLICK)
-    if state ~= "FOLLOW" and not autorunOn then
-        show("GPS 导航", "正在请求自动奔跑…")
-    end
+    onToggle()
 end)
 button("停止", 154, function()
     userHid = false
     if not hud:IsShown() then hud:Show() end
     if state == "OFF" then state = "ADVISORY" end
-    if state == "FOLLOW" or autorunOn then
-        requestLauncher(KIND_CLICK)
+    if state == "FOLLOW" or state == "ALIGN" or autorunOn then
+        stopFollow("手动停止")
     else
         show("GPS 导航", "当前没有自动奔跑")
         say("当前没有自动奔跑")
     end
 end)
 
--- Off-screen click target for the control button. Not listed in WoW's keybind UI.
+-- Minimap button: left-click toggles HUD, right-click starts/stops navigation, drag repositions.
+local mmBtn = CreateFrame("Button", "WFP_NavAssistMinimapButton", Minimap)
+mmBtn:SetSize(32, 32)
+mmBtn:SetFrameStrata("MEDIUM")
+mmBtn:SetFrameLevel(8)
+mmBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+mmBtn:RegisterForDrag("LeftButton")
+mmBtn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+local mmBg = mmBtn:CreateTexture(nil, "BACKGROUND")
+mmBg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+mmBg:SetSize(22, 22)
+mmBg:SetPoint("CENTER", 0, 0)
+
+local mmIcon = mmBtn:CreateTexture(nil, "ARTWORK")
+mmIcon:SetTexture("Interface\\Icons\\Ability_Hunter_Pathfinding")
+mmIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+mmIcon:SetSize(19, 19)
+mmIcon:SetPoint("CENTER", 0, 0)
+
+local mmGlow = mmBtn:CreateTexture(nil, "OVERLAY")
+mmGlow:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+mmGlow:SetBlendMode("ADD")
+mmGlow:SetVertexColor(0.25, 0.95, 0.55, 0.85)
+mmGlow:SetSize(32, 32)
+mmGlow:SetPoint("CENTER", 0, 0)
+mmGlow:Hide()
+
+local mmBorder = mmBtn:CreateTexture(nil, "OVERLAY")
+mmBorder:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+mmBorder:SetSize(54, 54)
+mmBorder:SetPoint("TOPLEFT", 0, 0)
+
+local mmAngle = 155
+local function positionMinimapButton(deg)
+    mmAngle = deg or mmAngle
+    local rad = math.rad(mmAngle)
+    local radius = (Minimap and Minimap:GetWidth() and (Minimap:GetWidth() / 2 + 6)) or 80
+    mmBtn:ClearAllPoints()
+    mmBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * radius, math.sin(rad) * radius)
+end
+
+refreshMinimapButton = function()
+    local active = state == "FOLLOW" or state == "ALIGN"
+    mmGlow:SetShown(active)
+    if active then
+        mmIcon:SetVertexColor(0.65, 1, 0.75)
+    elseif hud:IsShown() then
+        mmIcon:SetVertexColor(1, 1, 1)
+    else
+        mmIcon:SetVertexColor(0.75, 0.82, 0.92)
+    end
+end
+
+mmBtn:SetScript("OnDragStart", function(self)
+    self:SetScript("OnUpdate", function()
+        local mx, my = Minimap:GetCenter()
+        local cx, cy = GetCursorPosition()
+        local scale = Minimap:GetEffectiveScale()
+        if not (mx and my and cx and cy and scale and scale > 0) then return end
+        local dx, dy = cx / scale - mx, cy / scale - my
+        local deg = math.deg(math.atan2 and math.atan2(dy, dx) or math.atan(dy, dx))
+        positionMinimapButton(deg)
+        WFP_NavigationAssistDB = WFP_NavigationAssistDB or {}
+        WFP_NavigationAssistDB.minimapAngle = deg
+    end)
+end)
+mmBtn:SetScript("OnDragStop", function(self)
+    self:SetScript("OnUpdate", nil)
+end)
+mmBtn:SetScript("OnClick", function(_, btn)
+    if btn == "RightButton" then
+        onToggle()
+    else
+        if hud:IsShown() then
+            closeHud()
+        else
+            userHid = false
+            if state == "OFF" then state = "ADVISORY" end
+            hud:Show()
+            refreshMinimapButton()
+        end
+    end
+end)
+mmBtn:SetScript("OnEnter", function(self)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine("竖屏 GPS 导航", 0.39, 0.77, 1)
+    local st = (state == "FOLLOW" and "跟随中")
+        or (state == "ALIGN" and "转向对准中")
+        or (hud:IsShown() and "待机（浮窗已显示）")
+        or "已隐藏"
+    GameTooltip:AddLine("状态：" .. st, 1, 1, 1)
+    GameTooltip:AddLine("左键：显示 / 关闭导航浮窗", 0.85, 0.85, 0.85)
+    GameTooltip:AddLine("右键：开始 / 停止自动导航", 0.85, 0.85, 0.85)
+    GameTooltip:AddLine("拖动：调整小地图图标位置", 0.7, 0.7, 0.7)
+    GameTooltip:Show()
+end)
+mmBtn:SetScript("OnLeave", function()
+    if GameTooltip then GameTooltip:Hide() end
+end)
+
+-- Off-screen click target for the control button, plus secure override owners for
+-- TOGGLEAUTORUN / TURNLEFT / TURNRIGHT (all legal Blizzard actions, no protected Lua calls).
 local toggle = CreateFrame("Button", "WFP_NavAssistToggle", UIParent)
 toggle:SetSize(1, 1)
 toggle:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -8, 8)
 toggle:RegisterForClicks("AnyDown")
 toggle:SetScript("OnClick", function()
-    inHardwareToggle = true
     local ok, err = pcall(onToggle)
-    inHardwareToggle = false
     if not ok then error(err) end
 end)
-local steerBtn = CreateFrame("Button", "WFP_NavAssistSteer", UIParent)
-steerBtn:SetSize(1, 1)
-steerBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -8, 8)
-steerBtn:RegisterForClicks("AnyDown")
-steerBtn:SetScript("OnClick", function()
-    local cmd = pendingSteer
-    pendingSteer = nil
-    if type(cmd) ~= "number" or type(FlipCameraYaw) ~= "function" then return end
-    lastSteerAt = GetTime()
-    if not pcall(FlipCameraYaw, cmd) then
-        if state == "FOLLOW" then stopFollow("镜头 API 调用失败") end
-    end
-end)
-local function bindOne(key, click, name, owner)
+
+local bindOwner = CreateFrame("Frame", "WFP_NavAssistBindings", UIParent)
+local function bindClick(key, click, name)
     if GetBindingAction and GetBindingAction(key, true) == click then return end
-    SetOverrideBindingClick(owner, false, key, name, "LeftButton")
+    SetOverrideBindingClick(toggle, false, key, name, "LeftButton")
+end
+local function bindAction(key, action)
+    if GetBindingAction and GetBindingAction(key, true) == action then return end
+    SetOverrideBinding(bindOwner, false, key, action)
 end
 local function bindKey()
     if InCombatLockdown and InCombatLockdown() then return end
-    if type(SetOverrideBindingClick) ~= "function" then return end
-    bindOne(KEY, CLICK, "WFP_NavAssistToggle", toggle)
-    bindOne(STEER_KEY, STEER_CLICK, "WFP_NavAssistSteer", steerBtn)
+    if type(SetOverrideBindingClick) == "function" then
+        bindClick(KEY, CLICK, "WFP_NavAssistToggle")
+    end
+    if type(SetOverrideBinding) == "function" then
+        bindAction(AUTORUN_KEY, "TOGGLEAUTORUN")
+        bindAction(TURN_LEFT_KEY, "TURNLEFT")
+        bindAction(TURN_RIGHT_KEY, "TURNRIGHT")
+    end
 end
 
-hud:SetScript("OnUpdate", function(_, dt)
+-- Always-shown driver frame so bindKey() and OnUpdate keep working reliably.
+local driver = CreateFrame("Frame", "WFP_NavAssistDriver", UIParent)
+driver:Show()
+driver:SetScript("OnUpdate", function(_, dt)
     elapsed = elapsed + dt
+    local period = (state == "FOLLOW" or state == "ALIGN") and ACTIVE_PERIOD or ADVISORY_PERIOD
     if elapsed < period then return end
     elapsed = 0
     bindKey()
     if state == "OFF" then return end
     if not pcall(update) then stopFollow("更新异常") end
 end)
-hud:RegisterEvent("PLAYER_REGEN_DISABLED")
-hud:RegisterEvent("PLAYER_REGEN_ENABLED")
-hud:RegisterEvent("PLAYER_ENTERING_WORLD")
-hud:RegisterEvent("PLAYER_LEAVING_WORLD")
-hud:RegisterEvent("PLAYER_DEAD")
-hud:SetScript("OnEvent", function(_, event)
+driver:RegisterEvent("PLAYER_REGEN_DISABLED")
+driver:RegisterEvent("PLAYER_REGEN_ENABLED")
+driver:RegisterEvent("PLAYER_ENTERING_WORLD")
+driver:RegisterEvent("PLAYER_LEAVING_WORLD")
+driver:RegisterEvent("PLAYER_DEAD")
+driver:RegisterEvent("PLAYER_UNGHOST")
+driver:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
         bindKey()
-        -- HUD stays hidden until /wfpnav on or the control button; navigation is default-off.
+        if event == "PLAYER_ENTERING_WORLD" then
+            if type(WFP_NavigationAssistDB) == "table" and G.number(WFP_NavigationAssistDB.minimapAngle) then
+                mmAngle = WFP_NavigationAssistDB.minimapAngle
+            end
+            positionMinimapButton(mmAngle)
+            refreshMinimapButton()
+        end
         return
     end
-    if state == "FOLLOW" or autorunOn then
+    if state == "FOLLOW" or state == "ALIGN" or autorunOn then
         local reason = (event == "PLAYER_REGEN_DISABLED" and "战斗中")
             or (event == "PLAYER_DEAD" and "死亡")
+            or (event == "PLAYER_UNGHOST" and "已复活")
             or "地图或层级变化"
         stopFollow(reason)
     end
@@ -438,18 +685,23 @@ SLASH_WFPNAV1 = "/wfpnav"
 SlashCmdList.WFPNAV = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
     if msg == "stop" then
-        if state == "FOLLOW" or autorunOn then requestLauncher(KIND_CLICK) else say("当前没有自动奔跑") end
+        if state == "FOLLOW" or state == "ALIGN" or autorunOn then
+            stopFollow("手动停止")
+        else
+            say("当前没有自动奔跑")
+        end
     elseif msg == "off" then
-        if state == "FOLLOW" or autorunOn then requestLauncher(KIND_NUMLOCK) end
-        userHid = true
-        state = "OFF"
-        hud:Hide()
-    elseif msg == "toggle" then requestLauncher(KIND_CLICK)
+        closeHud()
+    elseif msg == "toggle" then
+        onToggle()
     elseif msg == "on" or msg == "" then
         userHid = false
         if state == "OFF" then state = "ADVISORY" end
         hud:Show()
-    else say("导航默认关闭。启用插件后用 /wfpnav on 打开 HUD，或在控件「额外」里选「导航自动奔跑」。") end
+        refreshMinimapButton()
+    else
+        say("导航默认关闭。启用插件后用 /wfpnav on 打开 HUD，或在控件「额外」里选「导航自动奔跑」。")
+    end
 end
 
 state = "OFF"
@@ -457,3 +709,6 @@ userHid = true
 hud:Hide()
 bindKey()
 navScale()
+paintRequest(KIND_IDLE)
+positionMinimapButton(mmAngle)
+refreshMinimapButton()
