@@ -60,4 +60,101 @@ class SoftKeyboardFocusWireTest {
         val pixels = IntArray(w * 8)
         assertNull(SoftKeyboardFocusWire.decode(IntBuffer.wrap(pixels), w, 8, w))
     }
+
+    @Test fun decode_rejectsColoredFocusCell() {
+        val w = 128
+        val h = 8
+        val pixels = IntArray(w * h)
+        val ox = w - 9
+        // Signature [M, C, Y], colored cell 3 (red, sig=4, neither black=0 nor white=7), valid d1/d2/check for focused=false
+        val colors = intArrayOf(0xFF00FF, 0x00FFFF, 0xFFFF00, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000)
+        for (i in colors.indices) SoftKeyboardFocusWire.paintCell1x1(pixels, w, ox, 1, i, colors[i])
+        assertNull(SoftKeyboardFocusWire.decode(IntBuffer.wrap(pixels), w, h, w))
+    }
+
+    @Test fun decode_usesHintRightXOnPaddedFramebuffer() {
+        val paddedW = 400
+        val gridRight = 320
+        val h = 10
+        val pixels = IntArray(paddedW * h)
+        val ox = gridRight - 9
+        val seq = 9
+        val v = seq - 1
+        val d1 = v / 6
+        val d2 = v % 6
+        val check = (d1 + d2 + 1) % 6
+        val colors = intArrayOf(
+            0xFF00FF, 0x00FFFF, 0xFFFF00, 0xFFFFFF,
+            SoftKeyboardFocusWire.PALETTE[d1], SoftKeyboardFocusWire.PALETTE[d2], SoftKeyboardFocusWire.PALETTE[check],
+        )
+        for (y in 1..2) for (i in colors.indices) {
+            SoftKeyboardFocusWire.paintCell1x1(pixels, paddedW, ox, y, i, colors[i])
+        }
+        val state = SoftKeyboardFocusWire.decode(IntBuffer.wrap(pixels), paddedW, h, paddedW, hintRightX = gridRight)
+        assertNotNull(state)
+        assertTrue(state!!.focused)
+        assertEquals(seq, state.seq)
+    }
+
+    @Test fun decode_coexistsWithNavStripAcrossAllKindsAndSeqs() {
+        val navKindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000, 0x00FFFF, 0xFF00FF)
+        val w = 128
+        val h = 10
+        val kbOx = w - 9
+        fun maybeSwap(rgb: Int, swap: Boolean) =
+            if (swap) ((rgb and 0xFF) shl 16) or (rgb and 0xFF00) or ((rgb ushr 16) and 0xFF) else rgb
+
+        // Check both new layout (-18 -> w-26) and legacy tight layout (-10 -> w-18, plus 0px-gap w-17).
+        for (navOx in intArrayOf(w - 26, w - 18, w - 17)) {
+            for (swap in booleanArrayOf(false, true)) {
+                for (navKind in 0..6) {
+                    for (navSeq in 1..NavRequestWire.SEQ_MOD) {
+                        for ((kbFocused, kbSeq) in listOf(true to 1, true to 35, false to 0)) {
+                            val pixels = IntArray(w * h)
+                            val nv = navSeq - 1
+                            val nd1 = nv / 6
+                            val nd2 = nv % 6
+                            val nchk = (nd1 + nd2 + navKind) % 6
+                            val navColors = intArrayOf(
+                                0x00FFFF, 0xFF0000, 0xFFFFFF, 0xFF00FF,
+                                navKindRgb[navKind],
+                                SoftKeyboardFocusWire.PALETTE[nd1],
+                                SoftKeyboardFocusWire.PALETTE[nd2],
+                                SoftKeyboardFocusWire.PALETTE[nchk],
+                            )
+                            val kv = if (kbFocused) kbSeq - 1 else 0
+                            val kd1 = kv / 6
+                            val kd2 = kv % 6
+                            val kchk = (kd1 + kd2 + if (kbFocused) 1 else 0) % 6
+                            val kbColors = intArrayOf(
+                                0xFF00FF, 0x00FFFF, 0xFFFF00,
+                                if (kbFocused) 0xFFFFFF else 0x000000,
+                                SoftKeyboardFocusWire.PALETTE[kd1],
+                                SoftKeyboardFocusWire.PALETTE[kd2],
+                                SoftKeyboardFocusWire.PALETTE[kchk],
+                            )
+                            for (y in 1..2) {
+                                for (i in navColors.indices) {
+                                    NavRequestWire.paintCell1x1(pixels, w, navOx, y, i, maybeSwap(navColors[i], swap))
+                                }
+                                for (i in kbColors.indices) {
+                                    SoftKeyboardFocusWire.paintCell1x1(pixels, w, kbOx, y, i, maybeSwap(kbColors[i], swap))
+                                }
+                            }
+                            val buf = IntBuffer.wrap(pixels)
+                            val kb = SoftKeyboardFocusWire.decode(buf, w, h, w, swappedHint = swap)
+                            assertNotNull("kb null at navOx=$navOx swap=$swap kind=$navKind seq=$navSeq", kb)
+                            assertEquals("kb focused mismatch at navOx=$navOx kind=$navKind seq=$navSeq", kbFocused, kb!!.focused)
+                            assertEquals("kb seq mismatch at navOx=$navOx kind=$navKind seq=$navSeq", kbSeq, kb.seq)
+
+                            val nav = NavRequestWire.decode(buf, w, h, w, swappedHint = swap)
+                            assertNotNull("nav null at navOx=$navOx swap=$swap kind=$navKind seq=$navSeq", nav)
+                            assertEquals(navSeq, nav!!.seq)
+                            assertEquals(navKind, nav.kind)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -29,5 +29,11 @@ class SoftKeyboardAddonTest {
         SoftKeyboardAddon.install(context, addons)
         assertTrue(File(dir, "WFP_SoftKeyboard.toc").isFile)
         assertFalse(File(dir, "WFP_SoftKeyboard.toc.disabled").exists())
+
+        val lua = File(dir, "SoftKeyboard.lua").readText()
+        assertTrue(lua.contains("local CELL, CELLS, HEIGHT = 1, 7, 2"))
+        assertTrue(lua.contains("OnEditFocusGained"))
+        assertTrue(lua.contains("OnEditFocusLost"))
+        assertTrue(lua.contains("hookChatEditBoxes"))
     }
 }

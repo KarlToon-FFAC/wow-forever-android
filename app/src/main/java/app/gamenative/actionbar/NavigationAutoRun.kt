@@ -269,6 +269,7 @@ object NavigationAutoRun {
         sb.appendLine("=== WFP Navigation Diagnostics ===")
         sb.appendLine("frames: seen=${framesSeen.get()} decoded=${framesDecoded.get()} missed=${framesMissed.get()} dim=$lastFrameDim")
         sb.appendLine("lastDecoded: $lastDecodedSummary")
+        sb.appendLine("softKeyboard: ${SoftKeyboardAssist.diagSummary()}")
         sb.appendLine("turnState: desired=$desiredTurnKey held=$heldTurnKey ${serverStateSummary(server)}")
         sb.appendLine("--- Android Events ---")
         synchronized(diagLock) {

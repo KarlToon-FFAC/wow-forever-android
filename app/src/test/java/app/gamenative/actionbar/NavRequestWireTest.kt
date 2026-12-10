@@ -75,7 +75,8 @@ class NavRequestWireTest {
             assertEquals(kind, decoded.kind)
         }
 
-        // Padded framebuffer where UIParent perimeter ends before framebuffer width (hintRightX).
+        // Padded framebuffer where UIParent perimeter ends before framebuffer width (hintRightX)
+        // using the current -18px offset (gridRight - 26) well clear of the soft-keyboard strip.
         val paddedW = 400
         val gridRight = 320
         val padded = IntArray(paddedW * height)
@@ -85,11 +86,11 @@ class NavRequestWireTest {
         val d2 = (seq - 1) % 6
         val check = (d1 + d2 + kind) % 6
         val colors = intArrayOf(0x00FFFF, 0xFF0000, 0xFFFFFF, 0xFF00FF, kindRgb[kind], palette[d1], palette[d2], palette[check])
-        for (y in 1..2) for (i in colors.indices) NavRequestWire.paintCell1x1(padded, paddedW, gridRight - 18, y, i, colors[i])
+        for (y in 1..2) for (i in colors.indices) NavRequestWire.paintCell1x1(padded, paddedW, gridRight - 26, y, i, colors[i])
         val detailed = NavRequestWire.decodeDetailed(IntBuffer.wrap(padded), paddedW, height, paddedW, hintRightX = gridRight)!!
         assertEquals(seq, detailed.seq)
         assertEquals(kind, detailed.kind)
-        assertEquals(gridRight - 18, detailed.x)
+        assertEquals(gridRight - 26, detailed.x)
         assertEquals(1, detailed.y)
     }
 

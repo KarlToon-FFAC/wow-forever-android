@@ -65,7 +65,7 @@ internal object NavRequestWire {
                 add(width)
             }
             for (anchor in anchors) {
-                val minX = maxOf(0, anchor - 30)
+                val minX = maxOf(0, anchor - 34)
                 val maxX = minOf(width - CELLS, anchor - CELLS + 2)
                 for (swapped in swaps) {
                     for (y in 0..6) {

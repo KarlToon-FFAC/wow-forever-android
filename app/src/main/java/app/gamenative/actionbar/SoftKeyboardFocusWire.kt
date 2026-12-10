@@ -26,18 +26,27 @@ internal object SoftKeyboardFocusWire {
         hintOx: Int? = null,
         hintOy: Int? = null,
         swappedHint: Boolean? = null,
+        hintRightX: Int? = null,
     ): State? {
         if (height < 2 || stride < width) return null
         val swaps = if (swappedHint != null) listOf(swappedHint) else listOf(false, true)
-        // v2: 1x1 strip near top-right outer border.
+        // v2: 1px-wide strip near top-right outer border (-2px from right, 2px tall).
+        // Scan tightly around [anchor - 12 .. anchor - CELLS + 2] so we never overlap the
+        // navigation request strip further left (which previously caused false idle hits).
         if (width >= 20) {
-            val minX = maxOf(0, width - 16)
-            val maxX = width - CELLS
-            for (swapped in swaps) {
-                for (y in 0..4) {
-                    for (x in minX..maxX) {
-                        readWithCell(pixels, width, height, stride, x, y, swapped, cellSize = 1, heightPx = 1)
-                            ?.let { return it }
+            val anchors = buildList {
+                if (hintRightX != null && hintRightX in CELLS..width) add(hintRightX)
+                add(width)
+            }
+            for (anchor in anchors) {
+                val minX = maxOf(0, anchor - 12)
+                val maxX = minOf(width - CELLS, anchor - CELLS + 2)
+                for (swapped in swaps) {
+                    for (y in 0..6) {
+                        for (x in minX..maxX) {
+                            readWithCell(pixels, width, height, stride, x, y, swapped, cellSize = 1, heightPx = 1)
+                                ?.let { return it }
+                        }
                     }
                 }
             }
@@ -88,7 +97,9 @@ internal object SoftKeyboardFocusWire {
         if (signature(color(pixels, width, height, stride, ox + xOff, oy, swapped)) != 5) return null
         if (signature(color(pixels, width, height, stride, ox + cellSize + xOff, oy, swapped)) != 3) return null
         if (signature(color(pixels, width, height, stride, ox + 2 * cellSize + xOff, oy, swapped)) != 6) return null
-        val focused = signature(color(pixels, width, height, stride, ox + 3 * cellSize + xOff, oy, swapped)) == 7
+        val focusSig = signature(color(pixels, width, height, stride, ox + 3 * cellSize + xOff, oy, swapped))
+        if (focusSig != 0 && focusSig != 7) return null
+        val focused = focusSig == 7
         val d1 = paletteIndex(signature(color(pixels, width, height, stride, ox + 4 * cellSize + xOff, oy, swapped))) ?: return null
         val d2 = paletteIndex(signature(color(pixels, width, height, stride, ox + 5 * cellSize + xOff, oy, swapped))) ?: return null
         val check = paletteIndex(signature(color(pixels, width, height, stride, ox + 6 * cellSize + xOff, oy, swapped))) ?: return null

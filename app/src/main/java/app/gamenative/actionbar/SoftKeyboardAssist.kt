@@ -2,6 +2,7 @@ package app.gamenative.actionbar
 
 import android.os.Looper
 import java.nio.IntBuffer
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Watches [SoftKeyboardFocusWire] on presented frames and notifies when in-game EditBox focus
@@ -18,8 +19,11 @@ object SoftKeyboardAssist {
     private val main by lazy { android.os.Handler(Looper.getMainLooper()) }
     @Volatile private var lastFocused: Boolean? = null
     @Volatile private var lastSeq = 0
+    private val framesSeen = AtomicLong()
+    private val framesDecoded = AtomicLong()
+    private val eventsPosted = AtomicLong()
 
-    @JvmStatic fun consumePixels(
+    @JvmStatic @JvmOverloads fun consumePixels(
         pixels: IntBuffer,
         width: Int,
         height: Int,
@@ -27,8 +31,11 @@ object SoftKeyboardAssist {
         hintOx: Int? = null,
         hintOy: Int? = null,
         swapped: Boolean? = null,
+        hintRightX: Int? = null,
     ) {
-        val state = SoftKeyboardFocusWire.decode(pixels, width, height, stride, hintOx, hintOy, swapped) ?: return
+        framesSeen.incrementAndGet()
+        val state = SoftKeyboardFocusWire.decode(pixels, width, height, stride, hintOx, hintOy, swapped, hintRightX) ?: return
+        framesDecoded.incrementAndGet()
         val wasFocused = lastFocused
         // Ignore the initial idle paint so we do not hide the keyboard at login.
         if (wasFocused == null && !state.focused) {
@@ -41,14 +48,21 @@ object SoftKeyboardAssist {
         if (!focusChanged && !retap) return
         lastFocused = state.focused
         lastSeq = state.seq
+        eventsPosted.incrementAndGet()
         val cb = listener
         val showOrHide = state.focused
         main.post { cb?.onEditFocusChanged(showOrHide) }
     }
 
+    internal fun diagSummary(): String =
+        "seen=${framesSeen.get()} decoded=${framesDecoded.get()} posted=${eventsPosted.get()} lastFocused=$lastFocused lastSeq=$lastSeq hasListener=${listener != null}"
+
     internal fun resetForTest() {
         listener = null
         lastFocused = null
         lastSeq = 0
+        framesSeen.set(0)
+        framesDecoded.set(0)
+        eventsPosted.set(0)
     }
 }

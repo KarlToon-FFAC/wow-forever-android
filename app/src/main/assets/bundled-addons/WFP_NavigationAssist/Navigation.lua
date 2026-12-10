@@ -28,7 +28,7 @@ local STEER_OFF_DEG = 7
 local SPIN_GUARD_DEG = 270
 local SPIN_GUARD_SEC = 3.2
 local LOOK_CHECK_SEC = 0.30
-local FALL_DEBOUNCE_SEC = 0.6
+local SPEED_LOW_DEBOUNCE_SEC = 0.45
 local OFF_ROUTE_YD = 25
 local ARRIVE_YD = 7
 
@@ -37,7 +37,7 @@ local stoppedReason = nil
 local startedAt, alignStartedAt, elapsed = nil, nil, 0
 local lastLevel, lastContinent, lastMap = nil, nil, nil
 local lastX, lastY, lastProgress, previousFacing = nil, nil, nil, nil
-local activeTurn, lastTurnAt, autorunSentAt, rerouteWaitAt, fallingSince = 0, nil, nil, nil, nil
+local activeTurn, lastTurnAt, autorunSentAt, rerouteWaitAt, speedLowSince = 0, nil, nil, nil, nil
 local lookSign = 1
 local turnStartedAt, turnSweepDeg, turnCheckAt, turnCheckFacing, turnMode = nil, 0, nil, nil, nil
 
@@ -51,9 +51,9 @@ local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT, KIND
 local navSeq = 0
 local lastPaintedKind = KIND_IDLE
 
--- 1x2 physical-pixel strip on the top-right outer border (-10px from right, 1px down), flush
--- left of the 7x1 soft-keyboard strip so the corner stays visually clean while tolerating
--- vertical sub-pixel rounding across resolutions.
+-- 1x2 physical-pixel strip on the top-right outer border (-18px from right, 1px down), leaving
+-- a wide gap left of the 7x2 soft-keyboard strip (-2px from right) so the two strips can never
+-- overlap or cross-match across resolutions while tolerating vertical sub-pixel rounding.
 local NAV_CELL, NAV_HEIGHT = 1, 2
 local navPalette = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
 local navSig = {{0,1,1},{1,0,0},{1,1,1},{1,0,1}} -- cyan, red, white, magenta
@@ -80,7 +80,7 @@ local function navScale()
     local parentScale = not navStrip.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
     if h and h > 0 and parentScale > 0 then navStrip:SetScale(768 / h / parentScale) end
     navStrip:ClearAllPoints()
-    navStrip:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -10, -1)
+    navStrip:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -18, -1)
     navStrip:SetSize(8 * NAV_CELL, NAV_HEIGHT)
 end
 
@@ -143,6 +143,10 @@ end
 
 local function rightMouseDown()
     return type(IsMouseButtonDown) == "function" and IsMouseButtonDown("RightButton") and true or false
+end
+
+local function isTyping()
+    return type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil
 end
 
 local function leftMouseDown()
@@ -234,7 +238,9 @@ end
 local hud = CreateFrame("Frame", "WFP_NavigationAssistHUD", UIParent)
 hud:SetSize(280, 114)
 hud:SetPoint("TOP", UIParent, "TOP", 0, -210)
-hud:SetFrameStrata("HIGH")
+hud:SetFrameStrata("MEDIUM")
+hud:SetFrameLevel(1)
+hud:SetClampedToScreen(true)
 hud:SetMovable(true)
 hud:EnableMouse(true)
 hud:RegisterForDrag("LeftButton")
@@ -344,17 +350,12 @@ local function collect()
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") and not isGhost then
         flags.dead = true
     end
+    -- Jumping (IsFalling) must NEVER interrupt ground navigation (including downhill jumps,
+    -- mounted jumps, obstacle hops, and consecutive bunny-hopping). Swimming/flying/taxi still stop.
+    local isFalling = IsFalling and IsFalling() and true or false
     if (IsSwimming and IsSwimming()) or (IsFlying and IsFlying())
         or (UnitOnTaxi and UnitOnTaxi("player")) then
         flags.nonground = true
-    elseif IsFalling and IsFalling() then
-        local now = GetTime()
-        fallingSince = fallingSince or now
-        if (now - fallingSince) >= FALL_DEBOUNCE_SEC then
-            flags.nonground = true
-        end
-    else
-        fallingSince = nil
     end
     if flags.combat or flags.dead or flags.nonground then return flags end
     local api, why = apiTable()
@@ -396,7 +397,7 @@ local function collect()
     flags.sample = {
         x = x, y = y, cont = cont, map = map, level = level,
         facing = facing, speed = speed, error = math.deg(err), distance = distance,
-        goal = goal, ghost = isGhost,
+        goal = goal, ghost = isGhost, falling = isFalling,
     }
     return flags
 end
@@ -408,7 +409,7 @@ local function safeCollect()
 end
 
 local function clearMotion()
-    activeTurn, lastTurnAt, alignStartedAt, rerouteWaitAt, fallingSince = 0, nil, nil, nil, nil
+    activeTurn, lastTurnAt, alignStartedAt, rerouteWaitAt, speedLowSince = 0, nil, nil, nil, nil
     resetTurnTracking()
     previousFacing, lastProgress, lastX, lastY, startedAt = nil, nil, nil, nil, nil
 end
@@ -445,6 +446,7 @@ local function beginRun(s, now)
     state = "FOLLOW"
     startedAt = now
     alignStartedAt = nil
+    speedLowSince = nil
     lastX, lastY, lastProgress = s.x, s.y, now
     previousFacing = s.facing
     logNav("FOLLOW", string.format("err=%.1f dist=%.1f fac=%.1f seq=%d %s",
@@ -530,6 +532,13 @@ local function steerFollow(s, now)
         previousFacing = s.facing
         return
     end
+    -- While the player is typing in chat/EditBox, release LEFT/RIGHT turns so arrow holds never
+    -- disturb the text cursor or trigger false turn-stall aborts.
+    if isTyping() then
+        if activeTurn ~= 0 then setTurn(0, now, s.facing) end
+        previousFacing = s.facing
+        return
+    end
     local absErr = math.abs(s.error)
     if activeTurn ~= 0 then
         -- Release slightly early (STEER_OFF_DEG) to absorb ~60-100ms frame/key release latency without overshoot.
@@ -580,6 +589,12 @@ local function update()
             beginRun(s, now)
             return
         end
+        if isTyping() then
+            if activeTurn ~= 0 then setTurn(0, now, s.facing) end
+            alignStartedAt = now
+            previousFacing = s.facing
+            return
+        end
         checkTurnProgress(s, now, false)
         show("转向对准中", hint(s))
         setTurn(s.error > 0 and 1 or -1, now, s.facing)
@@ -610,7 +625,14 @@ local function update()
             lastMap = s.map
             local sinceStart = startedAt and (now - startedAt) or 0
             -- Do NOT abort on IsMouselooking(): Android portrait/shooter camera holds right-mouse mouselook.
-            abort.speedLow = s.speed < 1
+            -- Ignore brief speed dips during jumps (s.falling) and debounce genuine ground stops.
+            if s.speed < 1 and not s.falling then
+                speedLowSince = speedLowSince or now
+                abort.speedLow = (now - speedLowSince) >= SPEED_LOW_DEBOUNCE_SEC
+            else
+                speedLowSince = nil
+                abort.speedLow = false
+            end
             local recentlyTurned = activeTurn ~= 0 or (lastTurnAt and (now - lastTurnAt) < 0.6)
             if previousFacing and not recentlyTurned and sinceStart >= 1 then
                 abort.externalTurn = math.abs(math.deg(G.wrap(s.facing - previousFacing))) > 35
@@ -783,7 +805,7 @@ local function bindAction(key, action)
     SetOverrideBinding(bindOwner, false, key, action)
 end
 bindKey = function()
-    if InCombatLockdown and InCombatLockdown() then return end
+    if (InCombatLockdown and InCombatLockdown()) or isTyping() then return end
     if type(SetOverrideBindingClick) == "function" then
         bindClick(KEY, CLICK, "WFP_NavAssistToggle")
     end

@@ -158,7 +158,7 @@ object ActionBarSync {
             val grid = WireGrid.locate(ints, w, h, stride)
             val hintRightX = grid?.takeIf { it.isPerimeter }?.let { it.originX + it.gridW }
             NavigationAutoRun.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped, hintRightX)
-            SoftKeyboardAssist.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped)
+            SoftKeyboardAssist.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped, hintRightX)
         }
     }
 
