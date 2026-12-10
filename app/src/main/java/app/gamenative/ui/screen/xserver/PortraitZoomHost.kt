@@ -16,7 +16,12 @@ import android.widget.LinearLayout
 import kotlin.math.hypot
 
 /** The rendered surface and its input sibling share one transform. Android maps child touch coordinates back into game space. */
-internal class PortraitZoomHost(context: Context, val widePan: Boolean = false, private val zoomEnabled: Boolean = true) : FrameLayout(context) {
+internal class PortraitZoomHost(context: Context, val widePan: Boolean = false, private var zoomEnabled: Boolean = true) : FrameLayout(context) {
+    fun setZoomEnabled(enabled: Boolean) {
+        zoomEnabled = enabled
+        if (!enabled) resetViewport(width = width)
+    }
+
     val content = FrameLayout(context).apply { pivotX = 0f; pivotY = 0f }
     var onWheel: ((Float, Float, Int) -> Unit)? = null
     var useThreeFingerWheel: () -> Boolean = { true }

@@ -87,6 +87,9 @@
     <string name="screen_effects_close">关闭</string>
     <string name="quick_menu_tab_controller">控制器</string>
     <string name="quick_menu_tab_mechanics">公共机制</string>
+    <string name="switch_to_landscape">切换到横屏</string>
+    <string name="switch_to_portrait">切换到竖屏</string>
+    <string name="switch_orientation_description">旋转手机画面与操控布局，并尽量在不退出角色的情况下改游戏分辨率。画面可能短暂黑一下。</string>
     <string name="enemy_targeting_mode_title">敌对目标切换方式</string>
     <string name="enemy_targeting_click">鼠标点击血条</string>
     <string name="enemy_targeting_click_description">点血条上的编号标记选中；找不到就不操作。</string>

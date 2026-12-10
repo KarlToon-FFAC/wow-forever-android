@@ -319,6 +319,12 @@ class LsfgQuickMenuState(
     val onPerformanceModeChanged: (Boolean) -> Unit = {},
 )
 
+/** In-game portrait ↔ landscape flip. Bundled as one parameter for the same register-limit reason. */
+class OrientationQuickMenuState(
+    val isPortrait: Boolean = true,
+    val onSwitch: () -> Unit = {},
+)
+
 @Composable
 fun QuickMenu(
     isVisible: Boolean,
@@ -342,6 +348,7 @@ fun QuickMenu(
     onShooterModeSettingsClick: () -> Unit = {},
     activeToggleIds: Set<Int> = emptySet(),
     lsfg: LsfgQuickMenuState = LsfgQuickMenuState(),
+    orientation: OrientationQuickMenuState = OrientationQuickMenuState(),
     onAnimationComplete: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -834,7 +841,10 @@ fun QuickMenu(
                                     }
 
                                     QuickMenuTab.MECHANICS -> {
-                                        SharedMechanicsQuickMenuTab(modifier = Modifier.fillMaxSize())
+                                        SharedMechanicsQuickMenuTab(
+                                            modifier = Modifier.fillMaxSize(),
+                                            orientation = orientation,
+                                        )
                                     }
 
                                     QuickMenuTab.CONTROLLER -> {
@@ -2025,7 +2035,10 @@ private fun SwipeWheelDirectionToggle(container: Container) {
 
 /** "公共机制": settings for gameplay mechanics shared by every layout. */
 @Composable
-private fun SharedMechanicsQuickMenuTab(modifier: Modifier = Modifier) {
+private fun SharedMechanicsQuickMenuTab(
+    modifier: Modifier = Modifier,
+    orientation: OrientationQuickMenuState = OrientationQuickMenuState(),
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var mode by remember { mutableStateOf(app.gamenative.actionbar.EnemyTargeting.mode(context)) }
     val modes = app.gamenative.actionbar.EnemyTargetingMode.entries
@@ -2039,6 +2052,24 @@ private fun SharedMechanicsQuickMenuTab(modifier: Modifier = Modifier) {
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        QuickMenuItemRow(
+            item = QuickMenuItem(
+                id = -1,
+                icon = Icons.Default.ScreenRotation,
+                labelResId = if (orientation.isPortrait) R.string.switch_to_landscape else R.string.switch_to_portrait,
+                accentColor = PluviaTheme.colors.accentPurple,
+            ),
+            isActive = false,
+            onClick = orientation.onSwitch,
+        )
+        Text(
+            text = stringResource(R.string.switch_orientation_description),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         QuickMenuDropdownRow(
             title = stringResource(R.string.enemy_targeting_mode_title),
             subtitle = stringResource(

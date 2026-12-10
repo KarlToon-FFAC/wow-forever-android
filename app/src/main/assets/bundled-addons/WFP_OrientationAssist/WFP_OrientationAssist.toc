@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: 竖屏横屏分辨率切换
+## Notes: 启动器注入 ALT-CTRL-SHIFT-F10（横屏）或 ALT-CTRL-SHIFT-INSERT（竖屏）时按 Constants 分辨率 SetCVar 并 RestartGx，不退出角色。
+## Version: 1.0.0
+Constants.lua
+Orientation.lua

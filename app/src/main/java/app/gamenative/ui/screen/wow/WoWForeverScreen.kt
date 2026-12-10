@@ -1444,6 +1444,12 @@ private data class GpuProfile(val screenSize: String, val label: String, val fam
 }
 
 private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: Boolean): String? {
+    val (width, height, rotate) = windowMetricsForScreenSize(context)
+    return if (portrait) portraitScreenSize(width, height, rotateToPortrait = rotate)
+    else fitScreenSize(baseSize, width, height)
+}
+
+private fun windowMetricsForScreenSize(context: Context): Triple<Int, Int, Boolean> {
     val activity = BrightnessManager.findActivity(context)
     val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
@@ -1454,8 +1460,18 @@ private fun fitScreenSizeToWindow(context: Context, baseSize: String, portrait: 
             activity.window.decorView.let { it.width to it.height }
         else -> context.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
     }
-    return if (portrait) portraitScreenSize(width, height, rotateToPortrait = activity?.isInMultiWindowMode != true)
-    else fitScreenSize(baseSize, width, height)
+    return Triple(width, height, activity?.isInMultiWindowMode != true)
+}
+
+internal fun portraitScreenSizeForLaunch(context: Context): String? {
+    val (w, h, rotate) = windowMetricsForScreenSize(context)
+    return portraitScreenSize(w, h, rotateToPortrait = rotate)
+}
+
+internal fun landscapeScreenSizeForLaunch(context: Context, baseSize: String): String? {
+    val (w, h, _) = windowMetricsForScreenSize(context)
+    if (w <= 0 || h <= 0) return null
+    return fitScreenSize(baseSize, w, h)
 }
 
 private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, screenSize: String, driver: DriverEntry, portrait: Boolean, onStatus: (String) -> Unit): String {
@@ -1481,11 +1497,18 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
             val addonsDir = File(gameRoot, "$FLAVOR_DIR/Interface/AddOns")
             // Independent addon folders: install in parallel after recover finishes.
             val addonsT0 = LaunchTiming.start("addons-install")
+            val portraitSizeForAddon = portraitScreenSizeForLaunch(appContext) ?: screenSize
+            val landscapeSizeForAddon = landscapeScreenSizeForLaunch(appContext, gpu.screenSize) ?: screenSize
             val addonJobs = listOf(
                 pool.submit<Unit> { app.gamenative.actionbar.ActionBarAddon.install(appContext, addonsDir) },
                 pool.submit<Unit> { app.gamenative.actionbar.GamepadCursorFixAddon.install(appContext, addonsDir) },
                 pool.submit<Unit> { app.gamenative.actionbar.NavigationAssistAddon.install(appContext, addonsDir) },
                 pool.submit<Unit> { app.gamenative.actionbar.SoftKeyboardAddon.install(appContext, addonsDir) },
+                pool.submit<Unit> {
+                    app.gamenative.actionbar.OrientationAssistAddon.install(
+                        appContext, addonsDir, portraitSizeForAddon, landscapeSizeForAddon,
+                    )
+                },
                 pool.submit<Unit> { prepareHudAddon(appContext, addonsDir, portrait && SPLIT_HUD_ENABLED) },
             )
             for (job in addonJobs) job.get(2, TimeUnit.MINUTES)
@@ -1527,9 +1550,21 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
         onStatus("首次创建运行环境…")
         checkNotNull(containerManager.createContainer(CONTAINER_ID, config)) { "Container creation failed. Check system storage and logs." }
     }
+    val storedPortrait = portraitScreenSizeForLaunch(context) ?: if (portrait) screenSize else null
+    val storedLandscape = landscapeScreenSizeForLaunch(context, gpu.screenSize) ?: if (!portrait) screenSize else null
+    var extrasChanged = false
+    if (!storedPortrait.isNullOrBlank() && container.getExtra(InGameOrientation.EXTRA_PORTRAIT_SIZE) != storedPortrait) {
+        container.putExtra(InGameOrientation.EXTRA_PORTRAIT_SIZE, storedPortrait)
+        extrasChanged = true
+    }
+    if (!storedLandscape.isNullOrBlank() && container.getExtra(InGameOrientation.EXTRA_LANDSCAPE_SIZE) != storedLandscape) {
+        container.putExtra(InGameOrientation.EXTRA_LANDSCAPE_SIZE, storedLandscape)
+        extrasChanged = true
+    }
     WowFrameGeneration.prepare(context, container)
     // Avoid rewriting .container JSON when launch config is unchanged (common warm path).
     saveContainerIfChanged(container, config)
+    if (extrasChanged) container.saveData()
     if (BattleNetBrowserLogin.enabled(context)) {
         // Even an empty login.txt can select the password path instead of the launcher session.
         File(gameRoot, "${FLAVOR_DIR}/login.txt").delete()

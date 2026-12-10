@@ -311,6 +311,40 @@ public class WindowManager extends XResourceManager {
         triggerOnChangeWindowZOrder(window);
     }
 
+    /**
+     * Resizes the root window (and its drawable) to the new screen size, then tries to resize
+     * each mapped root child that still matches the previous screen size — typically Wine's
+     * virtual desktop. Sends ConfigureNotify so clients can react. No RandR; this is best-effort.
+     *
+     * @return number of root children that were resized
+     */
+    public int resizeScreen(short width, short height) {
+        if (width <= 0 || height <= 0) throw new IllegalArgumentException("invalid screen size");
+        short oldW = rootWindow.getWidth();
+        short oldH = rootWindow.getHeight();
+        if (oldW == width && oldH == height) return 0;
+        changeWindowGeometry(rootWindow, (short)0, (short)0, width, height);
+        rootWindow.sendEvent(Event.STRUCTURE_NOTIFY,
+            new ConfigureNotify(rootWindow, rootWindow, null, 0, 0, width, height, rootWindow.getBorderWidth(),
+                rootWindow.attributes.isOverrideRedirect()));
+        int resizedChildren = 0;
+        for (Window child : new ArrayList<>(rootWindow.getChildren())) {
+            if (!child.attributes.isMapped()) continue;
+            if (child.getWidth() != oldW || child.getHeight() != oldH) continue;
+            changeWindowGeometry(child, child.getX(), child.getY(), width, height);
+            Window previousSibling = child.previousSibling();
+            boolean overrideRedirect = child.attributes.isOverrideRedirect();
+            child.sendEvent(Event.STRUCTURE_NOTIFY,
+                new ConfigureNotify(child, child, previousSibling, child.getX(), child.getY(), width, height,
+                    child.getBorderWidth(), overrideRedirect));
+            rootWindow.sendEvent(Event.SUBSTRUCTURE_NOTIFY,
+                new ConfigureNotify(rootWindow, child, previousSibling, child.getX(), child.getY(), width, height,
+                    child.getBorderWidth(), overrideRedirect));
+            resizedChildren++;
+        }
+        return resizedChildren;
+    }
+
     public Window findPointWindow(short rootX, short rootY) {
         return findPointWindow(rootWindow, rootX, rootY);
     }
