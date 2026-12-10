@@ -7,7 +7,7 @@ import org.junit.Test
 
 class NavRequestWireTest {
     private val palette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF)
-    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000)
+    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000, 0x00FFFF, 0xFF00FF)
 
     private fun paint(seq: Int, kind: Int, ox: Int = NavRequestWire.OFFSET_X, oy: Int = 0, swap: Boolean = false): Pair<IntArray, Int> {
         val stride = ox + NavRequestWire.CELLS * NavRequestWire.CELL + 8
@@ -45,6 +45,35 @@ class NavRequestWireTest {
         val right = NavRequestWire.decode(IntBuffer.wrap(pixels4), stride4, 4, stride4)!!
         assertEquals(5, right.seq)
         assertEquals(NavRequestWire.KIND_TURN_RIGHT, right.kind)
+
+        val (pixels5, stride5) = paint(seq = 6, kind = NavRequestWire.KIND_LOOK_LEFT)
+        val lookLeft = NavRequestWire.decode(IntBuffer.wrap(pixels5), stride5, 4, stride5)!!
+        assertEquals(6, lookLeft.seq)
+        assertEquals(NavRequestWire.KIND_LOOK_LEFT, lookLeft.kind)
+
+        val (pixels6, stride6) = paint(seq = 7, kind = NavRequestWire.KIND_LOOK_RIGHT)
+        val lookRight = NavRequestWire.decode(IntBuffer.wrap(pixels6), stride6, 4, stride6)!!
+        assertEquals(7, lookRight.seq)
+        assertEquals(NavRequestWire.KIND_LOOK_RIGHT, lookRight.kind)
+    }
+
+    @Test fun decodesMouselookTurnKindsFromTopRight1x1Strip() {
+        val width = 128
+        val height = 16
+        val ox = width - 18
+        val oy = 1
+        for ((seq, kind) in listOf(9 to NavRequestWire.KIND_LOOK_LEFT, 10 to NavRequestWire.KIND_LOOK_RIGHT)) {
+            val pixels = IntArray(width * height)
+            val v = seq - 1
+            val d1 = v / 6
+            val d2 = v % 6
+            val check = (d1 + d2 + kind) % 6
+            val colors = intArrayOf(0x00FFFF, 0xFF0000, 0xFFFFFF, 0xFF00FF, kindRgb[kind], palette[d1], palette[d2], palette[check])
+            for (i in colors.indices) NavRequestWire.paintCell1x1(pixels, width, ox, oy, i, colors[i])
+            val decoded = NavRequestWire.decode(IntBuffer.wrap(pixels), width, height, width)!!
+            assertEquals(seq, decoded.seq)
+            assertEquals(kind, decoded.kind)
+        }
     }
 
     @Test fun followsAHintedOriginAndRejectedABrokenChecksum() {

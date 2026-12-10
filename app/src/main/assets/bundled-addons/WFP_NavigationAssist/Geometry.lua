@@ -33,6 +33,62 @@ end
 function G.nextPoint(g, x, y, level, minDist)
     if type(g) ~= "table" then return nil end
     local need = G.number(minDist) and minDist or 2
+    if type(g.waypoints) == "table" and #g.waypoints >= 2 then
+        local startIdx = nil
+        if G.distance(x, y, g.waypoints[1], level) then
+            startIdx = 1
+        elseif G.number(g.index) and g.index >= 1 and g.index % 1 == 0
+            and G.distance(x, y, g.waypoints[g.index], level) then
+            startIdx = g.index
+            if startIdx > 1 and G.distance(x, y, g.waypoints[startIdx - 1], level) then
+                startIdx = startIdx - 1
+            end
+        end
+        if startIdx then
+            local limit = math.min(#g.waypoints, startIdx + 199)
+            local lastIdx = startIdx
+            for i = startIdx + 1, limit do
+                if not G.distance(x, y, g.waypoints[i], level) then break end -- Never look past another layer.
+                lastIdx = i
+            end
+            if lastIdx > startIdx then
+                -- Project player onto the nearby same-level polyline so untrimmed waypoints behind
+                -- the player never pull steering backwards into a circle.
+                local hintIdx = (G.number(g.index) and g.index >= startIdx and g.index % 1 == 0) and g.index or startIdx
+                local projLast = math.min(lastIdx - 1, hintIdx + 40)
+                local bestSeg, bestDistSq, bestRawT = startIdx, math.huge, 0
+                for i = startIdx, projLast do
+                    local a, b = g.waypoints[i], g.waypoints[i + 1]
+                    local abx, aby = b.worldX - a.worldX, b.worldY - a.worldY
+                    local ab2 = abx * abx + aby * aby
+                    local rawT, t = 0, 0
+                    if ab2 > 1e-9 then
+                        rawT = ((x - a.worldX) * abx + (y - a.worldY) * aby) / ab2
+                        t = rawT < 0 and 0 or (rawT > 1 and 1 or rawT)
+                    end
+                    local px = a.worldX + abx * t
+                    local py = a.worldY + aby * t
+                    local dx, dy = x - px, y - py
+                    local d2 = dx * dx + dy * dy
+                    if d2 <= bestDistSq + 1e-6 then
+                        bestSeg, bestDistSq, bestRawT = i, d2, rawT
+                    end
+                end
+                if bestSeg == lastIdx - 1 and bestRawT > 1 then
+                    return nil
+                end
+                local fallback = nil
+                for i = bestSeg + 1, lastIdx do
+                    local p = g.waypoints[i]
+                    local pd = G.distance(x, y, p, level)
+                    if not pd then return fallback end
+                    if pd >= need then return p end
+                    if pd >= 2 then fallback = p end
+                end
+                return fallback
+            end
+        end
+    end
     local d = G.distance(x, y, g.point, level)
     if not d then return nil end
     if d >= need then return g.point end

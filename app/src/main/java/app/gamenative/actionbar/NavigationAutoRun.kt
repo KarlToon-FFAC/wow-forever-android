@@ -2,6 +2,7 @@ package app.gamenative.actionbar
 
 import android.os.Looper
 import com.winlator.inputcontrols.Binding
+import com.winlator.winhandler.MouseEventFlags
 import com.winlator.xserver.Pointer
 import com.winlator.xserver.XKeycode
 import com.winlator.xserver.XServer
@@ -140,6 +141,16 @@ object NavigationAutoRun {
                 main.post { holdTurn(xServer, XKeycode.KEY_RIGHT) }
                 return
             }
+            NavRequestWire.KIND_LOOK_LEFT -> {
+                desiredTurnKey = null
+                main.post { steerMouselook(xServer, left = true) }
+                return
+            }
+            NavRequestWire.KIND_LOOK_RIGHT -> {
+                desiredTurnKey = null
+                main.post { steerMouselook(xServer, left = false) }
+                return
+            }
             NavRequestWire.KIND_CLICK, NavRequestWire.KIND_AUTORUN -> {
                 if (request.seq == lastSeq) return
                 lastSeq = request.seq
@@ -190,19 +201,29 @@ object NavigationAutoRun {
         // In shooter mouselook mode (right button held), LEFT/RIGHT would strafe instead of turn.
         // Steer smoothly with small relative pointer deltas instead (cannot stick).
         if (xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_RIGHT)) {
-            releaseTurn(xServer)
-            val now = clock()
-            if (now - lastMouselookSteerMs >= MOUSELOOK_STEER_MS) {
-                lastMouselookSteerMs = now
-                val dx = if (key == XKeycode.KEY_LEFT) -MOUSELOOK_STEER_DX else MOUSELOOK_STEER_DX
-                xServer.injectPointerMoveDelta(dx, 0)
-            }
+            steerMouselook(xServer, key == XKeycode.KEY_LEFT)
             return
         }
         if (heldTurnKey == key) return
         releaseTurn(xServer)
         xServer.injectKeyPress(key, 0, false)
         heldTurnKey = key
+    }
+
+    private fun steerMouselook(xServer: XServer, left: Boolean) {
+        main.removeCallbacks(turnWatchdog)
+        releaseTurn(xServer)
+        val now = clock()
+        if (now - lastMouselookSteerMs >= MOUSELOOK_STEER_MS) {
+            lastMouselookSteerMs = now
+            val dx = if (left) -MOUSELOOK_STEER_DX else MOUSELOOK_STEER_DX
+            val handler = xServer.winHandler
+            if (handler != null) {
+                handler.mouseEvent(MouseEventFlags.MOVE, dx, 0, 0)
+            } else {
+                xServer.injectPointerMoveDelta(dx, 0)
+            }
+        }
     }
 
     private fun releaseTurn(xServer: XServer) {
@@ -230,6 +251,6 @@ object NavigationAutoRun {
     private const val POLL_MS = 100L
     private const val REPEAT_GUARD_MS = 400L
     private const val TURN_WATCHDOG_MS = 250L
-    private const val MOUSELOOK_STEER_MS = 45L
-    private const val MOUSELOOK_STEER_DX = 16
+    private const val MOUSELOOK_STEER_MS = 35L
+    private const val MOUSELOOK_STEER_DX = 22
 }

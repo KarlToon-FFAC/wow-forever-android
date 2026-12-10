@@ -93,7 +93,18 @@ object ActionBarFace {
     private val inset = RectF()
     private var normalFrame: Bitmap? = null
     private var emptySlot: Bitmap? = null
-    @JvmStatic fun draw(view: View, canvas: Canvas, slot: Int, x: Float, y: Float, side: Float, alpha: Int, pressed: Boolean) {
+    @JvmStatic @JvmOverloads fun draw(
+        view: View,
+        canvas: Canvas,
+        slot: Int,
+        x: Float,
+        y: Float,
+        side: Float,
+        alpha: Int,
+        pressed: Boolean,
+        cornerLabel: String? = null,
+        labelScale: Float = 1f,
+    ) {
         if (side < 2 || alpha <= 0) return
         val reading = ActionBarSync.reading(slot)
         val icon = reading?.let { ActionTextures.get(view.context, it.icon) }
@@ -135,8 +146,10 @@ object ActionBarFace {
             canvas.drawRect(inset, paint)
             paint.style = Paint.Style.FILL
         }
-        // WoW-style item stack / usable quantity in the lower-right corner (items only; count==0 skips).
-        if (reading != null && reading.count > 0) drawCornerCount(canvas, inset, reading.count, alpha)
+        val hasCornerLabel = !cornerLabel.isNullOrBlank()
+        // WoW-style item stack / usable quantity in the lower-right corner (moves to upper-right when a user corner label is shown).
+        if (reading != null && reading.count > 0) drawCornerCount(canvas, inset, reading.count, alpha, topRight = hasCornerLabel)
+        if (hasCornerLabel) drawCornerLabel(canvas, inset, cornerLabel!!, labelScale, alpha)
         val delay = if (reading != null && reading.remaining > 0f) 40L else 160L
         val now = SystemClock.uptimeMillis()
         val pending = nextRefresh[view] ?: 0
@@ -171,8 +184,8 @@ object ActionBarFace {
         paint.color = Color.BLACK; paint.alpha = alpha; c.drawText(text, x, baseline, paint)
         paint.style = Paint.Style.FILL; paint.color = Color.WHITE; paint.alpha = alpha; c.drawText(text, x, baseline, paint)
     }
-    /** Lower-right stack count, matching Blizzard action-button Count text placement. */
-    internal fun drawCornerCount(c: Canvas, bounds: RectF, count: Int, alpha: Int) {
+    /** Lower-right (or upper-right when a corner label occupies the lower-right) stack count. */
+    internal fun drawCornerCount(c: Canvas, bounds: RectF, count: Int, alpha: Int, topRight: Boolean = false) {
         if (count <= 0) return
         val text = if (count > 999) "999+" else count.toString()
         val size = minOf(bounds.width(), bounds.height()) * .34f
@@ -180,7 +193,7 @@ object ActionBarFace {
         paint.textSize = size
         paint.textAlign = Paint.Align.RIGHT
         val x = bounds.right - size * .08f
-        val y = bounds.bottom - size * .12f
+        val y = if (topRight) bounds.top + size * .92f else bounds.bottom - size * .12f
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = (size * .14f).coerceAtLeast(1f)
         paint.strokeJoin = Paint.Join.ROUND
@@ -191,6 +204,42 @@ object ActionBarFace {
         paint.color = Color.rgb(255, 236, 140)
         paint.alpha = alpha
         c.drawText(text, x, y, paint)
+        paint.textAlign = Paint.Align.CENTER
+    }
+
+    /** Lower-right button label overlaid on a single action-bar slot with adjustable font scale. */
+    internal fun drawCornerLabel(c: Canvas, bounds: RectF, text: String, labelScale: Float, alpha: Int) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || alpha <= 0) return
+        val clampedScale = labelScale.coerceIn(0.5f, 2.5f)
+        val side = minOf(bounds.width(), bounds.height())
+        if (side < 2f) return
+        val baseSize = side * .26f * clampedScale
+        paint.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        paint.textSize = baseSize
+        paint.textAlign = Paint.Align.RIGHT
+        val maxWidth = bounds.width() * .92f
+        val measured = paint.measureText(trimmed)
+        if (measured > maxWidth && measured > 0f) {
+            paint.textSize = baseSize * (maxWidth / measured)
+        }
+        val effectiveSize = paint.textSize
+        val pad = maxOf(1.5f, side * .05f)
+        val x = bounds.right - pad
+        val y = bounds.bottom - pad - paint.descent() * .6f
+        val saved = c.save()
+        c.clipRect(bounds)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = (effectiveSize * .18f).coerceAtLeast(1.5f)
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = Color.BLACK
+        paint.alpha = alpha
+        c.drawText(trimmed, x, y, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        paint.alpha = alpha
+        c.drawText(trimmed, x, y, paint)
+        c.restoreToCount(saved)
         paint.textAlign = Paint.Align.CENTER
     }
 }

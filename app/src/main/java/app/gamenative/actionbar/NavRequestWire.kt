@@ -8,8 +8,10 @@ import java.nio.IntBuffer
  * Kind 0 is IDLE (release any held turn key);
  * Kind 1 is the ALT-CTRL-SHIFT-F12 click on WFP_NavAssistToggle;
  * Kind 2 is ALT-CTRL-SHIFT-F11 (override-bound to Blizzard's TOGGLEAUTORUN);
- * Kind 3 is HOLD TURN_LEFT (ALT-CTRL-SHIFT-HOME -> TURNLEFT);
- * Kind 4 is HOLD TURN_RIGHT (ALT-CTRL-SHIFT-END -> TURNRIGHT).
+ * Kind 3 is HOLD TURN_LEFT (LEFT -> TURNLEFT);
+ * Kind 4 is HOLD TURN_RIGHT (RIGHT -> TURNRIGHT);
+ * Kind 5 is MOUSELOOK_LEFT (relative pointer delta left when IsMouselooking() is true);
+ * Kind 6 is MOUSELOOK_RIGHT (relative pointer delta right when IsMouselooking() is true).
  *
  * WoW's Lua sandbox has no [io.open], so this is the request channel that actually works.
  */
@@ -23,6 +25,8 @@ internal object NavRequestWire {
     const val KIND_AUTORUN = 2
     const val KIND_TURN_LEFT = 3
     const val KIND_TURN_RIGHT = 4
+    const val KIND_LOOK_LEFT = 5
+    const val KIND_LOOK_RIGHT = 6
     const val KIND_STEER = 3 // legacy alias
     const val SEQ_MOD = 35
 
@@ -104,6 +108,8 @@ internal object NavRequestWire {
             1 -> KIND_AUTORUN
             6 -> KIND_TURN_LEFT
             4 -> KIND_TURN_RIGHT
+            3 -> KIND_LOOK_LEFT
+            5 -> KIND_LOOK_RIGHT
             else -> return null
         }
         val d1 = paletteIndex(signature(color(pixels, width, height, stride, ox + 5 * cellSize + xOff, oy, swapped))) ?: return null

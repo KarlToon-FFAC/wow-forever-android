@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="control_layer">显示此控件的层</string>
+    <string name="control_layer_hint_shared">所有层常驻（与其它层互斥）</string>
+    <string name="control_layer_hint_multi">支持单层或多层并存（与共享层互斥）</string>
+    <string name="control_layer_hint_empty">请至少选择 1 个层</string>
     <string name="control_layer_preview">预览操作层</string>
     <string name="control_layer_shared">共享层</string>
     <string name="control_layer_base">基础层</string>

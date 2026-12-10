@@ -102,10 +102,14 @@ fun ElementEditorDialog(
     val originalText by remember { mutableStateOf(element.text) }
     val originalType by remember { mutableStateOf(element.type) }
     val originalShape by remember { mutableStateOf(element.shape) }
-    val originalLayer = remember(element) { element.controlLayer }
+    val originalLayers = remember(element) { element.controlLayers }
     val originalModeShiftTarget = remember(element) { element.modeShiftTarget }
     val originalPartyLayout = remember(element) { element.partyMonitorLayout }
     val originalPartyShowSelf = remember(element) { element.isPartyMonitorShowSelf }
+    val originalActionSlot = remember(element) { element.actionBarSlot }
+    val originalWowIconKey = remember(element) { element.wowIconKey }
+    val originalShowIconLabel = remember(element) { element.showIconLabel }
+    val originalIconLabelScale = remember(element) { element.iconLabelScale }
     val originalBindings by remember {
         mutableStateOf((0 until element.bindingCount).map { element.getBindingComboAt(it) })
     }
@@ -118,13 +122,14 @@ fun ElementEditorDialog(
     var choosingAction by remember(element) { mutableStateOf(false) }
     var wowIconKey by remember(element) { mutableStateOf(element.wowIconKey) }
     var showIconLabel by remember(element) { mutableStateOf(element.showIconLabel) }
+    var iconLabelScale by remember(element) { mutableFloatStateOf(element.iconLabelScale) }
     var sensitivity by remember(element) { mutableFloatStateOf(element.touchpadSensitivity) }
     var deadzoneX by remember(element) { mutableFloatStateOf(element.stickDeadzoneX) }
     var deadzoneY by remember(element) { mutableFloatStateOf(element.stickDeadzoneY) }
     var stickX by remember(element) { mutableFloatStateOf(element.stickSensitivityX) }
     var stickY by remember(element) { mutableFloatStateOf(element.stickSensitivityY) }
     var choosingWowIcon by remember(element) { mutableStateOf(false) }
-    var controlLayer by remember(element) { mutableStateOf(originalLayer) }
+    var controlLayers by remember(element) { mutableStateOf<Set<ControlLayer>>(originalLayers) }
     var targetLayer by remember(element) { mutableStateOf(element.modeShiftTarget) }
     var radialMenuId by remember(element) { mutableStateOf(element.radialMenuId) }
     var menus by remember(element) { mutableStateOf(view.profile?.radialMenus.orEmpty().toList()) }
@@ -289,6 +294,7 @@ fun ElementEditorDialog(
         element.actionBarSlot = if (selectedType == ControlElement.Type.BUTTON) actionSlot else 0
         element.wowIconKey = wowIconKey
         element.showIconLabel = showIconLabel
+        element.iconLabelScale = iconLabelScale
         element.touchpadSensitivity = sensitivity
         element.setStickDeadzones(deadzoneX, deadzoneY)
         element.setStickSensitivity(stickX, stickY)
@@ -299,7 +305,11 @@ fun ElementEditorDialog(
             element.setTypeWithoutReset(selectedType)
         }
         element.setShape(currentShape)
-        element.controlLayer = if (selectedType == ControlElement.Type.MODE_SHIFT) ControlLayer.SHARED else controlLayer
+        if (selectedType == ControlElement.Type.MODE_SHIFT) {
+            element.setControlLayer(ControlLayer.SHARED)
+        } else if (controlLayers.isNotEmpty()) {
+            element.setControlLayers(controlLayers)
+        }
         element.modeShiftTarget = targetLayer
         element.radialMenuId = radialMenuId
         if (menuListEdited) view.profile?.setRadialMenus(menus, defaultMenuId)
@@ -321,6 +331,7 @@ fun ElementEditorDialog(
         }
 
         applyCurrentControlAppearance()
+        view.reconcileLayerSelection()
         view.profile?.save()
         view.invalidate()
         hasUnsavedChanges = false
@@ -360,7 +371,15 @@ fun ElementEditorDialog(
         element.isPartyMonitorShowSelf = partyShowSelf
         view.invalidate()
     }
+    LaunchedEffect(showIconLabel, iconLabelScale, actionSlot, wowIconKey, selectedType) {
+        element.actionBarSlot = if (selectedType == ControlElement.Type.BUTTON) actionSlot else 0
+        element.wowIconKey = wowIconKey
+        element.showIconLabel = showIconLabel
+        element.iconLabelScale = iconLabelScale
+        view.invalidate()
+    }
 
+    val layersValid = selectedType == ControlElement.Type.MODE_SHIFT || controlLayers.isNotEmpty()
     val typeNames = types.map {
         when (it) {
             ControlElement.Type.BUTTON -> "普通按钮"
@@ -425,7 +444,7 @@ fun ElementEditorDialog(
                             }
                         },
                         actions = {
-                            IconButton(onClick = { saveChanges(); onSave() }) {
+                            IconButton(enabled = layersValid, onClick = { saveChanges(); onSave() }) {
                                 Icon(Icons.Default.Save, stringResource(R.string.save))
                             }
                         },
@@ -442,9 +461,20 @@ fun ElementEditorDialog(
                 ) {
                     // Compact Sticky Header: Live Preview + Type & Layer in one card
                     EditorSectionCard {
+                        val isActionBarButton = selectedType == ControlElement.Type.BUTTON && actionSlot > 0
+                        val defaultActionSlotLabel = if (actionSlot > 96) "${actionSlot - 96}" else "${(actionSlot - 1) % 12 + 1}"
+                        val previewCenterText = if (isActionBarButton) {
+                            if (actionSlot > 96) "姿·${actionSlot - 96}" else "${(actionSlot - 1) / 12 + 1}·${(actionSlot - 1) % 12 + 1}"
+                        } else {
+                            currentText.ifEmpty { bindingShortLabel(element.getBindingAt(0)).ifEmpty { "A" } }
+                        }
+                        val previewCornerLabel = if (isActionBarButton && showIconLabel) {
+                            val custom = if (currentTextEdited || !originalText.isNullOrEmpty()) currentText else ""
+                            custom.ifEmpty { defaultActionSlotLabel }
+                        } else null
                         ControlAppearancePreview(
                             type = selectedType,
-                            text = currentText.ifEmpty { bindingShortLabel(element.getBindingAt(0)).ifEmpty { "A" } },
+                            text = previewCenterText,
                             shape = currentShape,
                             orientation = currentOrientation,
                             segmentCount = currentVisibleSegments,
@@ -453,52 +483,44 @@ fun ElementEditorDialog(
                             opacity = currentButtonOpacity,
                             strokeScale = currentButtonStrokeScale,
                             fillColor = currentButtonFillColor,
+                            cornerLabel = previewCornerLabel,
+                            cornerLabelScale = iconLabelScale,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(Modifier.weight(1f)) {
-                                SettingsListDropdown(
-                                    colors = settingsTileColors(),
-                                    title = { Text("控件类型", style = MaterialTheme.typography.labelMedium) },
-                                    value = currentTypeIndex,
-                                    items = typeNames,
-                                    onItemSelected = { index ->
-                                        val newType = types[index]
-                                        currentTypeIndex = index
-                                        currentShape = when (newType) {
-                                            ControlElement.Type.STICK,
-                                            ControlElement.Type.SHOOTER_MODE -> ControlElement.Shape.CIRCLE
-                                            ControlElement.Type.MOUSE_WHEEL,
-                                            ControlElement.Type.NOTEBOOK_TOUCHPAD,
-                                            ControlElement.Type.TRACKPAD,
-                                            ControlElement.Type.RANGE_BUTTON,
-                                            ControlElement.Type.PARTY_MONITOR -> ControlElement.Shape.ROUND_RECT
-                                            else -> currentShape
-                                        }
-                                        element.setTypeWithoutReset(newType)
-                                        hasUnsavedChanges = true
-                                        bindingsRefreshKey++
-                                        view.invalidate()
-                                    },
-                                )
-                            }
-                            if (selectedType != ControlElement.Type.MODE_SHIFT) {
-                                val layers = ControlLayer.values()
-                                Box(Modifier.weight(1f)) {
-                                    SettingsListDropdown(
-                                        colors = settingsTileColors(),
-                                        title = { Text(stringResource(R.string.control_layer), style = MaterialTheme.typography.labelMedium) },
-                                        value = layers.indexOf(controlLayer).coerceAtLeast(0),
-                                        items = layers.map { stringResource(it.labelResource()) },
-                                        onItemSelected = {
-                                            controlLayer = layers[it]
-                                            hasUnsavedChanges = true
-                                        },
-                                    )
-                                }
-                            }
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            SettingsListDropdown(
+                                colors = settingsTileColors(),
+                                title = { Text("控件类型", style = MaterialTheme.typography.labelMedium) },
+                                value = currentTypeIndex,
+                                items = typeNames,
+                                onItemSelected = { index ->
+                                    val newType = types[index]
+                                    currentTypeIndex = index
+                                    currentShape = when (newType) {
+                                        ControlElement.Type.STICK,
+                                        ControlElement.Type.SHOOTER_MODE -> ControlElement.Shape.CIRCLE
+                                        ControlElement.Type.MOUSE_WHEEL,
+                                        ControlElement.Type.NOTEBOOK_TOUCHPAD,
+                                        ControlElement.Type.TRACKPAD,
+                                        ControlElement.Type.RANGE_BUTTON,
+                                        ControlElement.Type.PARTY_MONITOR -> ControlElement.Shape.ROUND_RECT
+                                        else -> currentShape
+                                    }
+                                    element.setTypeWithoutReset(newType)
+                                    hasUnsavedChanges = true
+                                    bindingsRefreshKey++
+                                    view.invalidate()
+                                },
+                            )
+                        }
+                        if (selectedType != ControlElement.Type.MODE_SHIFT) {
+                            ControlLayerMultiPicker(
+                                selectedLayers = controlLayers,
+                                onLayersChanged = {
+                                    controlLayers = it
+                                    hasUnsavedChanges = true
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
                         }
                     }
 
@@ -969,6 +991,7 @@ fun ElementEditorDialog(
                                     currentTextEdited || !originalText.isNullOrEmpty() -> currentText
                                     selectedType == ControlElement.Type.MODE_SHIFT -> targetLayer.name
                                     displaysMenuName -> selectedMenu?.name.orEmpty()
+                                    selectedType == ControlElement.Type.BUTTON && actionSlot > 0 -> ""
                                     else -> currentText
                                 }
                                 EditorSectionCard("文字与图标") {
@@ -976,12 +999,25 @@ fun ElementEditorDialog(
                                         colors = settingsTileColors(),
                                         title = { Text(stringResource(R.string.label_text)) },
                                         value = label,
-                                        onValueChange = { currentText = it; currentTextEdited = true; hasUnsavedChanges = true },
+                                        onValueChange = {
+                                            currentText = it
+                                            currentTextEdited = true
+                                            if (selectedType == ControlElement.Type.BUTTON && actionSlot > 0 && it.isNotBlank() && !showIconLabel) {
+                                                showIconLabel = true
+                                            }
+                                            hasUnsavedChanges = true
+                                        },
                                         action = {
                                             IconButton(onClick = {
-                                                currentText = initialDisplayText
-                                                currentTextEdited = false
-                                                element.setText(originalText)
+                                                if (selectedType == ControlElement.Type.BUTTON && actionSlot > 0) {
+                                                    currentText = ""
+                                                    currentTextEdited = true
+                                                    element.setText(null)
+                                                } else {
+                                                    currentText = initialDisplayText
+                                                    currentTextEdited = false
+                                                    element.setText(originalText)
+                                                }
                                                 hasUnsavedChanges = true
                                                 view.invalidate()
                                             }) {
@@ -1007,12 +1043,59 @@ fun ElementEditorDialog(
                                             },
                                             onClick = { choosingWowIcon = true },
                                         )
-                                        SettingsSwitch(
-                                            colors = settingsTileColors(),
-                                            title = { Text(stringResource(R.string.icon_with_label)) },
-                                            state = showIconLabel,
-                                            onCheckedChange = { showIconLabel = it; hasUnsavedChanges = true },
-                                        )
+                                    }
+                                    val isActionSlotButton = selectedType == ControlElement.Type.BUTTON && actionSlot > 0
+                                    SettingsSwitch(
+                                        colors = settingsTileColors(),
+                                        title = {
+                                            Text(
+                                                stringResource(
+                                                    if (isActionSlotButton) R.string.action_bar_corner_label
+                                                    else R.string.icon_with_label,
+                                                ),
+                                            )
+                                        },
+                                        subtitle = if (isActionSlotButton) {
+                                            { Text(stringResource(R.string.action_bar_corner_label_subtitle)) }
+                                        } else null,
+                                        state = showIconLabel,
+                                        onCheckedChange = { showIconLabel = it; hasUnsavedChanges = true },
+                                    )
+                                    if (showIconLabel) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.icon_label_font_size, iconLabelScale),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.width(102.dp),
+                                            )
+                                            Slider(
+                                                value = iconLabelScale.coerceIn(
+                                                    ControlElement.MIN_ICON_LABEL_SCALE,
+                                                    ControlElement.MAX_ICON_LABEL_SCALE,
+                                                ),
+                                                onValueChange = {
+                                                    iconLabelScale = (it * 10f).roundToInt() / 10f
+                                                    hasUnsavedChanges = true
+                                                },
+                                                valueRange = ControlElement.MIN_ICON_LABEL_SCALE..ControlElement.MAX_ICON_LABEL_SCALE,
+                                                steps = 19,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    iconLabelScale = ControlElement.DEFAULT_ICON_LABEL_SCALE
+                                                    hasUnsavedChanges = true
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            ) {
+                                                Text(stringResource(R.string.reset), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1295,7 +1378,7 @@ fun ElementEditorDialog(
             title = { Text(stringResource(R.string.unsaved_changes)) },
             text = { Text(stringResource(R.string.unsaved_changes_message)) },
             confirmButton = {
-                TextButton(onClick = { saveChanges(); showExitConfirmation = false; onDismiss() }) {
+                TextButton(enabled = layersValid, onClick = { saveChanges(); showExitConfirmation = false; onDismiss() }) {
                     Text(stringResource(R.string.save))
                 }
             },
@@ -1303,7 +1386,7 @@ fun ElementEditorDialog(
                 TextButton(onClick = {
                     element.setScale(originalScale)
                     element.setTypeWithoutReset(originalType)
-                    element.controlLayer = originalLayer
+                    element.setControlLayers(originalLayers)
                     element.modeShiftTarget = originalModeShiftTarget
                     element.partyMonitorLayout = originalPartyLayout
                     element.isPartyMonitorShowSelf = originalPartyShowSelf
@@ -1322,6 +1405,10 @@ fun ElementEditorDialog(
                     element.shooterLookSensitivity = originalLookSensitivity
                     element.shooterJoystickSize = originalJoystickSize
                     element.setToggleSwitch(originalToggleSwitch)
+                    element.actionBarSlot = originalActionSlot
+                    element.wowIconKey = originalWowIconKey
+                    element.showIconLabel = originalShowIconLabel
+                    element.iconLabelScale = originalIconLabelScale
                     element.setText(originalText)
                     originalControlAppearances.forEach { (control, appearance) -> appearance.applyTo(control) }
                     view.invalidate()
@@ -1330,6 +1417,62 @@ fun ElementEditorDialog(
                 }) { Text(stringResource(R.string.discard)) }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ControlLayerMultiPicker(
+    selectedLayers: Set<ControlLayer>,
+    onLayersChanged: (Set<ControlLayer>) -> Unit,
+    modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
+) {
+    val isEmpty = selectedLayers.isEmpty()
+    val isShared = ControlLayer.SHARED in selectedLayers
+    val hintText = when {
+        isEmpty -> stringResource(R.string.control_layer_hint_empty)
+        isShared -> stringResource(R.string.control_layer_hint_shared)
+        else -> stringResource(R.string.control_layer_hint_multi)
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showTitle) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.control_layer),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = hintText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isEmpty) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Text(
+                text = hintText,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isEmpty) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ControlLayer.values().forEach { layer ->
+                CompactChoiceChip(
+                    label = stringResource(layer.labelResource()),
+                    selected = layer in selectedLayers,
+                    onClick = { onLayersChanged(ControlLayer.toggleSelection(selectedLayers, layer)) },
+                )
+            }
+        }
     }
 }
 

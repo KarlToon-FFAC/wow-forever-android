@@ -87,4 +87,8 @@
     <string name="batch_auto_repeat_enable">支持长按上滑锁定</string>
     <string name="batch_auto_repeat_interval">连发速度 · %1$.1f 秒</string>
     <string name="button_auto_repeat_mode_mixed">所选按钮设置不同，请选择</string>
+    <string name="batch_control_layer">所属控件层（%1$d 个按钮）</string>
+    <string name="action_bar_corner_label">在按钮右下角显示标签</string>
+    <string name="action_bar_corner_label_subtitle">默认显示动作条格号，也可在上方输入自定义文字</string>
+    <string name="icon_label_font_size">标签字号 · %1$.1f×</string>
 </resources>

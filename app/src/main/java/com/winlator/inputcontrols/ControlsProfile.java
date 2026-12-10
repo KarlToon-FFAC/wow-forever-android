@@ -465,7 +465,21 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                     Log.w("ControlsProfile", "Skipping element with unknown type: " + elementJSONObject.getString("type"));
                     continue;
                 }
-                element.setControlLayer(ControlLayer.fromProfile(elementJSONObject.optString("controlLayer"), ControlLayer.SHARED));
+                JSONArray controlLayersArray = elementJSONObject.optJSONArray("controlLayers");
+                if (controlLayersArray != null && controlLayersArray.length() > 0) {
+                    java.util.EnumSet<ControlLayer> parsedLayers = java.util.EnumSet.noneOf(ControlLayer.class);
+                    for (int j = 0; j < controlLayersArray.length(); j++) {
+                        ControlLayer parsedLayer = ControlLayer.fromProfile(controlLayersArray.optString(j), null);
+                        if (parsedLayer != null) parsedLayers.add(parsedLayer);
+                    }
+                    if (!parsedLayers.isEmpty()) {
+                        element.setControlLayers(parsedLayers);
+                    } else {
+                        element.setControlLayer(ControlLayer.fromProfile(elementJSONObject.optString("controlLayer"), ControlLayer.SHARED));
+                    }
+                } else {
+                    element.setControlLayer(ControlLayer.fromProfile(elementJSONObject.optString("controlLayer"), ControlLayer.SHARED));
+                }
                 element.setModeShiftTarget(ControlLayer.fromProfile(elementJSONObject.optString("modeShiftTarget"), ControlLayer.A));
                 if (elementJSONObject.has("lookThrough")) {
                     element.setLookThroughSetting(elementJSONObject.getBoolean("lookThrough"));
@@ -492,6 +506,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 element.setActionBarSlot(elementJSONObject.optInt("actionBarSlot"));
                 element.setWowIconKey(elementJSONObject.optString("wowIconKey", ""));
                 element.setShowIconLabel(elementJSONObject.optBoolean("showIconLabel", false));
+                element.setIconLabelScale((float)elementJSONObject.optDouble("iconLabelScale", ControlElement.DEFAULT_ICON_LABEL_SCALE));
                 if (element.getType() == ControlElement.Type.STICK) {
                     element.setStickDeadzones((float) elementJSONObject.optDouble("stickDeadzoneX", -1),
                             (float) elementJSONObject.optDouble("stickDeadzoneY", -1));

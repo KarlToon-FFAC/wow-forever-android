@@ -2,6 +2,7 @@ package app.gamenative.ui.screen.xserver
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -9,8 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import app.gamenative.R
 import com.winlator.inputcontrols.ControlElement
+import com.winlator.inputcontrols.ControlLayer
 import com.winlator.widget.InputControlsView
 import kotlin.math.roundToInt
 
@@ -36,12 +39,28 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
     var autoRepeatSeconds by remember {
         mutableFloatStateOf((repeatable.firstOrNull()?.autoRepeatIntervalMs ?: ControlElement.DEFAULT_AUTO_REPEAT_INTERVAL_MS) / 1000f)
     }
+    val layerEligible = remember(buttons) { buttons.filter { it.type != ControlElement.Type.MODE_SHIFT } }
+    var editLayers by remember { mutableStateOf(false) }
+    var selectedLayers by remember {
+        mutableStateOf<Set<ControlLayer>>(layerEligible.map { it.controlLayers }.distinct().singleOrNull() ?: emptySet())
+    }
 
     AlertDialog(onDismissRequest = onClose,
         title = { Text(stringResource(R.string.batch_edit_count, buttons.size)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.batch_choose_properties))
+                if (layerEligible.isNotEmpty()) {
+                    BatchOption(stringResource(R.string.batch_control_layer, layerEligible.size), editLayers) { editLayers = it }
+                    if (editLayers) {
+                        app.gamenative.ui.component.dialog.ControlLayerMultiPicker(
+                            selectedLayers = selectedLayers,
+                            onLayersChanged = { selectedLayers = it },
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            showTitle = false,
+                        )
+                    }
+                }
                 if (eligible.isNotEmpty()) {
                     BatchOption(stringResource(R.string.batch_trigger_timing, eligible.size), editTiming) { editTiming = it }
                     if (editTiming) app.gamenative.ui.component.dialog.TriggerTimingPicker(onRelease) { onRelease = it }
@@ -89,7 +108,8 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
             }
         },
         confirmButton = {
-            TextButton(enabled = (editSize || editOpacity || editShape || editTiming || editAutoRepeat)
+            TextButton(enabled = (editLayers || editSize || editOpacity || editShape || editTiming || editAutoRepeat)
+                    && (!editLayers || selectedLayers.isNotEmpty())
                     && (!editTiming || onRelease != null)
                     && (!editAutoRepeat || !autoRepeat || autoRepeatLockMode != null), onClick = {
                 view.applyButtonProperties(size.takeIf { editSize }, when {
@@ -101,7 +121,8 @@ internal fun BatchButtonAppearanceDialog(view: InputControlsView, onClose: () ->
                     (autoRepeatSeconds * 1000f).roundToInt().takeIf {
                         editAutoRepeat && autoRepeat && autoRepeatLockMode == ControlElement.AutoRepeatLockMode.REPEAT
                     },
-                    autoRepeatLockMode.takeIf { editAutoRepeat && autoRepeat })
+                    autoRepeatLockMode.takeIf { editAutoRepeat && autoRepeat },
+                    selectedLayers.takeIf { editLayers })
                 onClose()
             }) { Text(stringResource(R.string.batch_apply)) }
         },

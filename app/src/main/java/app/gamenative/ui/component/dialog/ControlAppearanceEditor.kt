@@ -18,11 +18,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.gamenative.R
 import app.gamenative.ui.component.settings.SettingsTextField
 import app.gamenative.ui.theme.settingsTileColors
@@ -111,6 +114,8 @@ internal fun ControlAppearancePreview(
     strokeScale: Float,
     /** RGB fill, or [ControlElement.DEFAULT_BUTTON_FILL_COLOR] (-1) for none. */
     fillColor: Int = ControlElement.DEFAULT_BUTTON_FILL_COLOR,
+    cornerLabel: String? = null,
+    cornerLabelScale: Float = ControlElement.DEFAULT_ICON_LABEL_SCALE,
 ) {
     Row(
         modifier = Modifier
@@ -135,6 +140,8 @@ internal fun ControlAppearancePreview(
             opacity = opacity,
             strokeScale = strokeScale,
             fillColor = fillColor,
+            cornerLabel = cornerLabel,
+            cornerLabelScale = cornerLabelScale,
             active = false,
             modifier = Modifier.weight(1f)
         )
@@ -149,6 +156,8 @@ internal fun ControlAppearancePreview(
             opacity = opacity,
             strokeScale = strokeScale,
             fillColor = fillColor,
+            cornerLabel = cornerLabel,
+            cornerLabelScale = cornerLabelScale,
             active = true,
             modifier = Modifier.weight(1f),
             label = stringResource(R.string.active)
@@ -170,7 +179,9 @@ private fun ControlPreviewPill(
     fillColor: Int,
     active: Boolean,
     modifier: Modifier = Modifier,
-    label: String? = null
+    label: String? = null,
+    cornerLabel: String? = null,
+    cornerLabelScale: Float = ControlElement.DEFAULT_ICON_LABEL_SCALE,
 ) {
     val normalDrawColor = rgbToComposeColor(normalColor, opacity)
     val activeDrawColor = rgbToComposeColor(activeColor, opacity)
@@ -206,7 +217,9 @@ private fun ControlPreviewPill(
                 activeColor = activeDrawColor,
                 fillColor = fillDrawColor,
                 active = active,
-                strokeScale = strokeScale
+                strokeScale = strokeScale,
+                cornerLabel = cornerLabel,
+                cornerLabelScale = cornerLabelScale,
             )
         }
     }
@@ -220,11 +233,14 @@ private fun ButtonPreview(
     activeColor: Color,
     fillColor: Color?,
     active: Boolean,
-    strokeScale: Float
+    strokeScale: Float,
+    cornerLabel: String? = null,
+    cornerLabelScale: Float = ControlElement.DEFAULT_ICON_LABEL_SCALE,
 ) {
     val composeShape = buttonPreviewShape(shape)
     val drawColor = if (active) activeColor else normalColor
     val strokeWidth = 2.dp * strokeScale
+    val hasCornerLabel = !cornerLabel.isNullOrBlank()
     Box(
         modifier = Modifier
             .then(if (shape == ControlElement.Shape.CIRCLE || shape == ControlElement.Shape.SQUARE) Modifier.size(56.dp) else Modifier.width(96.dp).height(48.dp))
@@ -235,10 +251,29 @@ private fun ButtonPreview(
     ) {
         Text(
             text = text.take(8),
-            color = drawColor,
+            color = if (hasCornerLabel) drawColor.copy(alpha = drawColor.alpha * 0.45f) else drawColor,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold
         )
+        if (hasCornerLabel) {
+            Text(
+                text = cornerLabel!!.trim().take(8),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = (10f * cornerLabelScale.coerceIn(
+                        ControlElement.MIN_ICON_LABEL_SCALE,
+                        ControlElement.MAX_ICON_LABEL_SCALE,
+                    )).sp,
+                    fontWeight = FontWeight.Bold,
+                    shadow = Shadow(color = Color.Black, offset = Offset.Zero, blurRadius = 4f),
+                ),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 5.dp, bottom = 3.dp),
+            )
+        }
     }
 }
 

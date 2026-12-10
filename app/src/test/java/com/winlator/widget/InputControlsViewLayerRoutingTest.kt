@@ -324,4 +324,54 @@ class InputControlsViewLayerRoutingTest {
         verify(exactly = 1) { listener.onRadialMenuTouchEnd(1, false) }
         verify(exactly = 0) { listener.onRadialMenuTouchEnd(any(), true) }
     }
+
+    @Test
+    fun multiLayerButtonPreservesHoldAcrossItsAssignedLayersAndBatchEditsLayers() {
+        val multi = element(200, ControlLayer.BASE).apply {
+            setControlLayers(setOf(ControlLayer.BASE, ControlLayer.A))
+            setBindingAt(0, Binding.GAMEPAD_BUTTON_A)
+        }
+        val other = element(400, ControlLayer.BASE).apply {
+            setBindingAt(0, Binding.GAMEPAD_BUTTON_B)
+        }
+        val mode = element(600, ControlLayer.SHARED, ControlElement.Type.MODE_SHIFT)
+        view.layout(0, 0, 1000, 800)
+        profile.name = "MultiBatch"
+        view.setProfile(profile)
+
+        // Held button assigned to BASE+A stays pressed when switching BASE -> A, releases when switching to B.
+        down(0, 200f)
+        assertTrue(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_A.toInt()))
+        view.selectControlLayer(ControlLayer.A)
+        assertTrue(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_A.toInt()))
+        view.selectControlLayer(ControlLayer.B)
+        assertFalse(profile.gamepadState.isPressed(ExternalController.IDX_BUTTON_A.toInt()))
+        up(0)
+        view.selectControlLayer(ControlLayer.BASE)
+
+        // Batch edit layers in multi-select mode (MODE_SHIFT stays SHARED; empty layer set rejected).
+        view.setEditMode(true)
+        view.editorLayer = ControlLayer.BASE
+        view.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(1000, 800, android.graphics.Bitmap.Config.ARGB_8888)))
+        view.setMultiSelecting(true)
+        listOf(200f, 400f, 600f).forEach { down(0, it); up(0) }
+        assertEquals(listOf(multi, other, mode), view.selectedButtons)
+
+        assertFalse(view.applyButtonProperties(null, null, null, null, null, null, null, emptySet()))
+        assertTrue(view.applyButtonProperties(null, null, null, null, null, null, null, setOf(ControlLayer.BASE, ControlLayer.C)))
+        assertEquals(setOf(ControlLayer.BASE, ControlLayer.C), multi.controlLayers)
+        assertEquals(setOf(ControlLayer.BASE, ControlLayer.C), other.controlLayers)
+        assertEquals(setOf(ControlLayer.SHARED), mode.controlLayers)
+        assertEquals(listOf(multi, other, mode), view.selectedButtons)
+
+        // Moving controls off the previewed BASE layer to A+D prunes them from selectedButtons and persists to disk.
+        assertTrue(view.applyButtonProperties(null, null, null, null, null, null, null, setOf(ControlLayer.A, ControlLayer.D)))
+        assertEquals(listOf(mode), view.selectedButtons)
+
+        view.setMultiSelecting(false)
+        profile.loadElements(view)
+        assertEquals(setOf(ControlLayer.A, ControlLayer.D), profile.elements[0].controlLayers)
+        assertEquals(setOf(ControlLayer.A, ControlLayer.D), profile.elements[1].controlLayers)
+        assertEquals(setOf(ControlLayer.SHARED), profile.elements[2].controlLayers)
+    }
 }

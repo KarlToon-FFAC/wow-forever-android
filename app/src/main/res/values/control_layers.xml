@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="control_layer">Show on layer</string>
+    <string name="control_layer">Show on layers</string>
+    <string name="control_layer_hint_shared">Shown on all layers (mutually exclusive with other layers)</string>
+    <string name="control_layer_hint_multi">Single or multi-layer (mutually exclusive with Shared)</string>
+    <string name="control_layer_hint_empty">Select at least one layer</string>
     <string name="control_layer_preview">Preview control layer</string>
     <string name="control_layer_shared">Shared</string>
     <string name="control_layer_base">Base</string>

@@ -22,8 +22,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class ControlElement {
     public static final float STICK_DEAD_ZONE = 0.15f;
@@ -77,7 +80,7 @@ public class ControlElement {
     }
     private final InputControlsView inputControlsView;
     private Type type = Type.BUTTON;
-    private ControlLayer controlLayer = ControlLayer.SHARED;
+    private final EnumSet<ControlLayer> controlLayers = EnumSet.of(ControlLayer.SHARED);
     private ControlLayer modeShiftTarget = ControlLayer.A;
     private Shape shape = Shape.CIRCLE;
     private BindingCombo[] bindings = {BindingCombo.none(), BindingCombo.none(), BindingCombo.none(), BindingCombo.none()};
@@ -141,8 +144,13 @@ public class ControlElement {
         return notebook;
     }
 
+    public static final float DEFAULT_ICON_LABEL_SCALE = 1.0f;
+    public static final float MIN_ICON_LABEL_SCALE = 0.5f;
+    public static final float MAX_ICON_LABEL_SCALE = 2.5f;
+
     private byte iconId;
     private boolean showIconLabel;
+    private float iconLabelScale = DEFAULT_ICON_LABEL_SCALE;
     private float touchpadSensitivity = 1.0f;
     private float stickSensitivityX = 1.0f, stickSensitivityY = 1.0f;
 
@@ -170,6 +178,10 @@ public class ControlElement {
     }
     public boolean getShowIconLabel() { return showIconLabel; }
     public void setShowIconLabel(boolean value) { showIconLabel = value; }
+    public float getIconLabelScale() { return iconLabelScale; }
+    public void setIconLabelScale(float value) {
+        iconLabelScale = Float.isNaN(value) ? DEFAULT_ICON_LABEL_SCALE : Mathf.clamp(value, MIN_ICON_LABEL_SCALE, MAX_ICON_LABEL_SCALE);
+    }
     public float getTouchpadSensitivity() { return touchpadSensitivity; }
     public void setTouchpadSensitivity(float value) {
         touchpadSensitivity = Float.isNaN(value) ? 1f : Math.max(.1f, Math.min(3f, value));
@@ -566,11 +578,29 @@ public class ControlElement {
     }
 
     public ControlLayer getControlLayer() {
-        return type == Type.MODE_SHIFT ? ControlLayer.SHARED : controlLayer;
+        return type == Type.MODE_SHIFT ? ControlLayer.SHARED : controlLayers.iterator().next();
     }
 
     public void setControlLayer(ControlLayer layer) {
-        controlLayer = layer != null ? layer : ControlLayer.SHARED;
+        setControlLayers(layer != null ? EnumSet.of(layer) : null);
+    }
+
+    public Set<ControlLayer> getControlLayers() {
+        return type == Type.MODE_SHIFT
+                ? Collections.singleton(ControlLayer.SHARED)
+                : Collections.unmodifiableSet(EnumSet.copyOf(controlLayers));
+    }
+
+    public void setControlLayers(Set<ControlLayer> layers) {
+        EnumSet<ControlLayer> normalized = ControlLayer.normalize(layers);
+        controlLayers.clear();
+        controlLayers.addAll(normalized);
+    }
+
+    public boolean isVisibleOnLayer(ControlLayer layer) {
+        if (layer == null) return false;
+        if (type == Type.MODE_SHIFT || controlLayers.contains(ControlLayer.SHARED)) return true;
+        return controlLayers.contains(layer);
     }
 
     public ControlLayer getModeShiftTarget() {
@@ -913,7 +943,7 @@ public class ControlElement {
         copy.canvasX = canvasX;
         copy.canvasY = canvasY;
         copy.setType(type);
-        copy.setControlLayer(controlLayer);
+        copy.setControlLayers(controlLayers);
         copy.setModeShiftTarget(modeShiftTarget);
         copy.setShape(shape);
         copy.setX(getX());
@@ -928,6 +958,7 @@ public class ControlElement {
         copy.setAutoRepeatLockMode(autoRepeatLockMode);
         copy.setAutoRepeatIntervalMs(autoRepeatIntervalMs);
         copy.setShowIconLabel(showIconLabel);
+        copy.setIconLabelScale(iconLabelScale);
         copy.setTouchpadSensitivity(touchpadSensitivity);
         copy.setStickDeadzones(stickDeadzoneX, stickDeadzoneY);
         copy.setStickSensitivity(stickSensitivityX, stickSensitivityY);
@@ -1120,7 +1151,7 @@ public class ControlElement {
         if (text != null && !text.isEmpty()) {
             return text;
         }
-        else if (usesActionBar()) return String.valueOf((actionBarSlot - 1) % 12 + 1);
+        else if (usesActionBar()) return String.valueOf(actionBarSlot > 96 ? actionBarSlot - 96 : (actionBarSlot - 1) % 12 + 1);
         else if (type == Type.MODE_SHIFT) return modeShiftTarget.name();
         else if (isRadialMenuButton() && inputControlsView.getProfile() != null) {
             RadialMenu menu = inputControlsView.getProfile().getRadialMenu(radialMenuId);
@@ -1453,17 +1484,10 @@ public class ControlElement {
 
                 if (usesActionBar()) {
                     float side = Math.min(boundingBox.width(), boundingBox.height()) * .96f;
-                    float iconX = cx;
-                    if (showIconLabel && text != null && !text.isEmpty()) {
-                        side = Math.min(side, boundingBox.width() * .40f);
-                        iconX = boundingBox.left + side * .6f;
-                        paint.setStyle(Paint.Style.FILL);
-                        paint.setColor(contentColor);
-                        paint.setTextAlign(Paint.Align.LEFT);
-                        paint.setTextSize(Math.min(getTextSizeForWidth(paint, text, boundingBox.width() - side * 1.3f), snappingSize * 2 * scale));
-                        canvas.drawText(text, iconX + side * .58f, cy - (paint.ascent() + paint.descent()) / 2, paint);
-                    }
-                    app.gamenative.actionbar.ActionBarFace.draw(inputControlsView, canvas, actionBarSlot, iconX, cy, side, normalColor >>> 24, pressedFace);
+                    String cornerLabel = showIconLabel ? getDisplayText() : null;
+                    app.gamenative.actionbar.ActionBarFace.draw(
+                            inputControlsView, canvas, actionBarSlot, cx, cy, side,
+                            normalColor >>> 24, pressedFace, cornerLabel, iconLabelScale);
                     break;
                 }
                 Bitmap wowIcon = wowIconKey.isEmpty() ? null
@@ -1474,7 +1498,7 @@ public class ControlElement {
                     float gap = width * .04f;
                     String label = getDisplayText();
                     float available = width - side - gap;
-                    paint.setTextSize(Math.min(getTextSizeForWidth(paint, label, available), snappingSize * 2 * scale));
+                    paint.setTextSize(Math.min(getTextSizeForWidth(paint, label, available), snappingSize * 2 * scale * iconLabelScale));
                     float labelWidth = paint.measureText(label);
                     float left = cx - (side + gap + labelWidth) * .5f;
                     if (wowIcon != null) {
@@ -1793,7 +1817,15 @@ public class ControlElement {
             JSONObject elementJSONObject = new JSONObject();
             elementJSONObject.put("type", type.name());
             elementJSONObject.put("shape", shape.name());
-            if (getControlLayer() != ControlLayer.SHARED) elementJSONObject.put("controlLayer", controlLayer.name());
+            Set<ControlLayer> layers = getControlLayers();
+            if (!layers.contains(ControlLayer.SHARED)) {
+                elementJSONObject.put("controlLayer", layers.iterator().next().name());
+                if (layers.size() > 1) {
+                    JSONArray layersJSONArray = new JSONArray();
+                    for (ControlLayer layer : layers) layersJSONArray.put(layer.name());
+                    elementJSONObject.put("controlLayers", layersJSONArray);
+                }
+            }
             if (type == Type.MODE_SHIFT) elementJSONObject.put("modeShiftTarget", modeShiftTarget.name());
 
             JSONArray bindingsJSONArray = new JSONArray();
@@ -1819,6 +1851,9 @@ public class ControlElement {
             if (usesActionBar()) elementJSONObject.put("actionBarSlot", actionBarSlot);
             if (!wowIconKey.isEmpty()) elementJSONObject.put("wowIconKey", wowIconKey);
             if (showIconLabel) elementJSONObject.put("showIconLabel", true);
+            if (Math.abs(iconLabelScale - DEFAULT_ICON_LABEL_SCALE) > 0.001f) {
+                elementJSONObject.put("iconLabelScale", (double) iconLabelScale);
+            }
             if (type == Type.STICK) {
                 if (stickDeadzoneX >= 0f) elementJSONObject.put("stickDeadzoneX", (double) stickDeadzoneX);
                 if (stickDeadzoneY >= 0f) elementJSONObject.put("stickDeadzoneY", (double) stickDeadzoneY);

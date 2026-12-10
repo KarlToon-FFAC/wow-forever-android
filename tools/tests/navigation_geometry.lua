@@ -17,6 +17,15 @@ local a,b,c=p(1,0),p(10,0),p(20,0,2)
 assert(G.nextPoint({point=a,index=1,waypoints={a,b,c}},0,0,1)==b)
 assert(not G.nextPoint({point=a,index=1,waypoints={a,c,b}},0,0,1))
 assert(not G.nextPoint(nil,0,0,1))
+-- Untrimmed waypoints behind the player must not pull steering backwards into circles.
+local w1,w2,w3,w4=p(0,0),p(10,0),p(25,0),p(40,5)
+assert(G.nextPoint({point=w2,index=2,waypoints={w1,w2,w3,w4}},18,0.5,1,8)==w4)
+assert(G.nextPoint({point=w2,index=2,waypoints={w1,w2,w3,w4}},18,0.5,1,6)==w3)
+-- Overshooting an exterior corner advances onto the next leg instead of turning back to the corner vertex.
+local c1,c2,c3=p(0,0),p(10,0),p(10,10)
+assert(G.nextPoint({point=c2,index=2,waypoints={c1,c2,c3}},12,0,1,2)==c3)
+-- Running past the final waypoint stops instead of looping 180 degrees backwards.
+assert(not G.nextPoint({point=w2,index=2,waypoints={w1,w2}},15,0,1,2))
 assert(G.validJourney(true,{}, {legs={{mode="walk"}}}))
 -- A walk leg already present is usable while AzerothGPS is still settling or busy.
 local ok, leg = G.validJourney(true,{busy=true,settling=true},{settling=true,legs={{mode="walk",yards=40}}})

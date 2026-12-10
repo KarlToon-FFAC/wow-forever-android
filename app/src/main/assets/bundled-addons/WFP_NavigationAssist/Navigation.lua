@@ -8,21 +8,26 @@
 --   ALT-CTRL-SHIFT-F11 -> TOGGLEAUTORUN
 --   LEFT               -> TURNLEFT  (unmodified key so Wine/X11 key-up never sticks)
 --   RIGHT              -> TURNRIGHT (unmodified key so Wine/X11 key-up never sticks)
--- and signals the launcher via the 8-cell pixel strip at physical x=256 (WFP_NavAssistRequest):
+-- and signals the launcher via the 8-cell pixel strip at the top-right border (WFP_NavAssistRequest):
 --   Kind 0 = IDLE (release any held turn key)
 --   Kind 1 = CLICK (tap ALT-CTRL-SHIFT-F12)
 --   Kind 2 = AUTORUN (release turn, tap ALT-CTRL-SHIFT-F11 -> TOGGLEAUTORUN)
---   Kind 3 = TURN_LEFT (hold LEFT -> TURNLEFT, or mouselook delta in shooter mode)
---   Kind 4 = TURN_RIGHT (hold RIGHT -> TURNRIGHT, or mouselook delta in shooter mode)
+--   Kind 3 = TURN_LEFT (hold LEFT -> TURNLEFT)
+--   Kind 4 = TURN_RIGHT (hold RIGHT -> TURNRIGHT)
+--   Kind 5 = LOOK_LEFT (relative pointer delta left while IsMouselooking() is true)
+--   Kind 6 = LOOK_RIGHT (relative pointer delta right while IsMouselooking() is true)
 local G = WFP_NavGeometry
 local ADVISORY_PERIOD = 0.25
 local ACTIVE_PERIOD = 0.05
-local LOOKAHEAD_YD = 6
+local LOOKAHEAD_YD = 8
 local ALIGN_START_DEG = 35
 local ALIGN_DONE_DEG = 18
 local ALIGN_TIMEOUT_SEC = 4.5
 local STEER_ON_DEG = 10
 local STEER_OFF_DEG = 7
+local SPIN_GUARD_DEG = 270
+local SPIN_GUARD_SEC = 3.2
+local LOOK_CHECK_SEC = 0.30
 local FALL_DEBOUNCE_SEC = 0.6
 local OFF_ROUTE_YD = 25
 local ARRIVE_YD = 7
@@ -33,6 +38,8 @@ local startedAt, alignStartedAt, elapsed = nil, nil, 0
 local lastLevel, lastContinent, lastMap = nil, nil, nil
 local lastX, lastY, lastProgress, previousFacing = nil, nil, nil, nil
 local activeTurn, lastTurnAt, autorunSentAt, rerouteWaitAt, fallingSince = 0, nil, nil, nil, nil
+local lookSign = 1
+local turnStartedAt, turnSweepDeg, turnCheckAt, turnCheckFacing, turnMode = nil, 0, nil, nil, nil
 
 local KEY = "ALT-CTRL-SHIFT-F12"
 local CLICK = "CLICK WFP_NavAssistToggle:LeftButton"
@@ -40,7 +47,7 @@ local AUTORUN_KEY = "ALT-CTRL-SHIFT-F11"
 local TURN_LEFT_KEY = "LEFT"
 local TURN_RIGHT_KEY = "RIGHT"
 
-local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT = 0, 1, 2, 3, 4
+local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT, KIND_LOOK_LEFT, KIND_LOOK_RIGHT = 0, 1, 2, 3, 4, 5, 6
 local navSeq = 0
 local lastPaintedKind = KIND_IDLE
 
@@ -55,6 +62,8 @@ local navKindRgb = {
     {0,0,1}, -- 2: autorun toggle (sig 1)
     {1,1,0}, -- 3: turn left (sig 6)
     {1,0,0}, -- 4: turn right (sig 4)
+    {0,1,1}, -- 5: mouselook left (sig 3)
+    {1,0,1}, -- 6: mouselook right (sig 5)
 }
 
 local navStrip = CreateFrame("Frame", "WFP_NavAssistRequest", UIParent)
@@ -107,17 +116,57 @@ local function requestLauncher(kind)
     return paintRequest(kind)
 end
 
-local function setTurn(dir, now)
+local function inMouselook()
+    return type(IsMouselooking) == "function" and IsMouselooking() and true or false
+end
+
+-- Release stuck GamePad Freelook (IsMouselooking() == true with no mouse button held) when
+-- triggered by a hardware toggle click, so TURNLEFT/TURNRIGHT do not act as strafe.
+local function clearStuckMouselook()
+    if not inMouselook() or type(MouselookStop) ~= "function" then return end
+    local lDown = type(IsMouseButtonDown) == "function" and IsMouseButtonDown("LeftButton")
+    local rDown = type(IsMouseButtonDown) == "function" and IsMouseButtonDown("RightButton")
+    if not lDown and not rDown then
+        pcall(MouselookStop)
+    end
+end
+
+local function resetTurnTracking()
+    turnStartedAt, turnSweepDeg, turnCheckAt, turnCheckFacing, turnMode = nil, 0, nil, nil, nil
+end
+
+local function setTurn(dir, now, facing)
     -- dir: 1 = left, -1 = right, 0 = none
     if dir == 0 then
-        if activeTurn ~= 0 or lastPaintedKind == KIND_TURN_LEFT or lastPaintedKind == KIND_TURN_RIGHT then
+        if activeTurn ~= 0
+            or lastPaintedKind == KIND_TURN_LEFT or lastPaintedKind == KIND_TURN_RIGHT
+            or lastPaintedKind == KIND_LOOK_LEFT or lastPaintedKind == KIND_LOOK_RIGHT then
             activeTurn = 0
+            resetTurnTracking()
             lastTurnAt = now
             requestLauncher(KIND_IDLE)
         end
         return
     end
-    local kind = dir > 0 and KIND_TURN_LEFT or KIND_TURN_RIGHT
+    -- While WoW is in mouselook (including GamePad Freelook), LEFT/RIGHT strafe instead of
+    -- turning, which with GamePadTurnWithCamera curves the character in circles. Route to
+    -- relative pointer deltas (KIND_LOOK_LEFT/RIGHT) instead.
+    local mouselook = inMouselook()
+    local mode = mouselook and "look" or "key"
+    if activeTurn ~= dir or turnMode ~= mode then
+        turnStartedAt = now
+        turnSweepDeg = 0
+        turnCheckAt = now
+        turnCheckFacing = facing
+        turnMode = mode
+    end
+    local kind
+    if mouselook then
+        local effectiveDir = dir * lookSign
+        kind = effectiveDir > 0 and KIND_LOOK_LEFT or KIND_LOOK_RIGHT
+    else
+        kind = dir > 0 and KIND_TURN_LEFT or KIND_TURN_RIGHT
+    end
     activeTurn = dir
     lastTurnAt = now
     -- Refresh the strip on every active tick so the launcher's watchdog stays fed.
@@ -146,7 +195,7 @@ detail:SetPoint("TOPRIGHT", hud, "TOPRIGHT", -12, -34)
 detail:SetJustifyH("LEFT")
 detail:SetJustifyV("TOP")
 
-local refreshMinimapButton
+local refreshMinimapButton, stopFollow
 local function closeHud()
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
         userHid = true
@@ -207,6 +256,7 @@ local function setAutorun(wantOn)
         end
     end
     activeTurn = 0
+    resetTurnTracking()
     if requestLauncher(KIND_AUTORUN) then
         autorunOn = wantOn
         autorunSentAt = wantOn and GetTime() or nil
@@ -301,10 +351,11 @@ end
 
 local function clearMotion()
     activeTurn, lastTurnAt, alignStartedAt, rerouteWaitAt, fallingSince = 0, nil, nil, nil, nil
+    resetTurnTracking()
     previousFacing, lastProgress, lastX, lastY, startedAt = nil, nil, nil, nil, nil
 end
 
-local function stopFollow(reason)
+stopFollow = function(reason)
     local was = state == "FOLLOW" or state == "ALIGN" or autorunOn
     state = userHid and "OFF" or "ADVISORY"
     clearMotion()
@@ -360,7 +411,7 @@ local function startFollow()
         startedAt = nil
         show("转向对准中", hint(s))
         say("正在转向对准路线方向…")
-        setTurn(s.error > 0 and 1 or -1, now)
+        setTurn(s.error > 0 and 1 or -1, now, s.facing)
         return
     end
     beginRun(s, now)
@@ -373,10 +424,33 @@ local function onToggle()
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
         stopFollow("手动停止")
     else
+        clearStuckMouselook()
         startFollow()
     end
 end
 WFP_NavAssist_Toggle = onToggle
+
+local function checkTurnProgress(s, now, allowSpinAbort)
+    if activeTurn == 0 then return true end
+    if previousFacing then
+        turnSweepDeg = turnSweepDeg + math.abs(math.deg(G.wrap(s.facing - previousFacing)))
+    end
+    if turnMode == "look" and turnCheckAt and turnCheckFacing and (now - turnCheckAt) >= LOOK_CHECK_SEC then
+        local turned = G.wrap(s.facing - turnCheckFacing)
+        -- If actual facing moved opposite to requested turn direction by > ~4 deg, mouse yaw is inverted.
+        if turned * activeTurn < -0.07 then
+            lookSign = -lookSign
+        end
+        turnCheckAt = now
+        turnCheckFacing = s.facing
+    end
+    if allowSpinAbort and (turnSweepDeg > SPIN_GUARD_DEG
+        or (turnStartedAt and (now - turnStartedAt) > SPIN_GUARD_SEC)) then
+        stopFollow("转向未收敛，已自动保护停止")
+        return false
+    end
+    return true
+end
 
 local function steerFollow(s, now)
     local dx, dy = s.x - (lastX or s.x), s.y - (lastY or s.y)
@@ -392,10 +466,11 @@ local function steerFollow(s, now)
         if (s.error * activeTurn) <= STEER_OFF_DEG then
             setTurn(0, now)
         else
-            setTurn(activeTurn, now)
+            if not checkTurnProgress(s, now, true) then return end
+            setTurn(activeTurn, now, s.facing)
         end
     elseif absErr >= STEER_ON_DEG then
-        setTurn(s.error > 0 and 1 or -1, now)
+        setTurn(s.error > 0 and 1 or -1, now, s.facing)
     end
     previousFacing = s.facing
 end
@@ -429,8 +504,9 @@ local function update()
             beginRun(s, now)
             return
         end
+        checkTurnProgress(s, now, false)
         show("转向对准中", hint(s))
-        setTurn(s.error > 0 and 1 or -1, now)
+        setTurn(s.error > 0 and 1 or -1, now, s.facing)
         previousFacing = s.facing
         return
     end

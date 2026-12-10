@@ -87,4 +87,8 @@
     <string name="batch_auto_repeat_enable">Allow long-press slide-up lock</string>
     <string name="batch_auto_repeat_interval">Repeat interval · %1$.1fs</string>
     <string name="button_auto_repeat_mode_mixed">Mixed settings — choose a value</string>
+    <string name="batch_control_layer">Control layers (%1$d buttons)</string>
+    <string name="action_bar_corner_label">Show bottom-right label</string>
+    <string name="action_bar_corner_label_subtitle">Shows slot number by default, or your custom label above</string>
+    <string name="icon_label_font_size">Label size · %1$.1f×</string>
 </resources>

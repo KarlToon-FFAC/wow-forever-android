@@ -41,6 +41,36 @@ class ActionBarItemCountTest {
         assertEquals(Color.GREEN, stack.getPixel(10, 10))
     }
 
+    @Test fun cornerLabelDrawsInLowerRightScalesWithFontSizeAndMovesCountToUpperRight() {
+        fun paintLabel(label: String, scale: Float): Bitmap {
+            val b = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
+            b.eraseColor(Color.GREEN)
+            ActionBarFace.drawCornerLabel(Canvas(b), RectF(0f, 0f, 120f, 120f), label, scale, 255)
+            return b
+        }
+        val blank = paintLabel("   ", 1.0f)
+        assertEquals(Color.GREEN, blank.getPixel(110, 110))
+
+        val small = paintLabel("Q", 0.6f)
+        val large = paintLabel("Q", 2.0f)
+        fun paintedPixels(b: Bitmap, xs: IntRange, ys: IntRange): Int {
+            var n = 0
+            for (y in ys) for (x in xs) if (b.getPixel(x, y) != Color.GREEN) n++
+            return n
+        }
+        val smallCount = paintedPixels(small, 60..119, 60..119)
+        val largeCount = paintedPixels(large, 40..119, 40..119)
+        assertTrue("small corner label should paint lower-right pixels", smallCount > 0)
+        assertTrue("larger labelScale should paint more pixels ($largeCount vs $smallCount)", largeCount > smallCount * 2)
+        assertEquals(Color.GREEN, small.getPixel(10, 10))
+
+        // When topRight = true (corner label present), stack count draws in the upper-right quadrant.
+        val topCount = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        ActionBarFace.drawCornerCount(Canvas(topCount), RectF(0f, 0f, 100f, 100f), 15, 255, topRight = true)
+        assertTrue(paintedPixels(topCount, 60..99, 0..45) > 0)
+        assertEquals(0, paintedPixels(topCount, 60..99, 70..99))
+    }
+
     @Test fun decodeBarsReadsItemCountFromHighBits() {
         val lines = WirePixels.csv("relay-cooldown-bar-frames.csv")
         val words = lines[0].toMutableList()

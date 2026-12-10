@@ -416,9 +416,29 @@ public class InputControlsView extends View {
         invalidate();
     }
 
+    public synchronized void reconcileLayerSelection() {
+        if (!editMode) return;
+        layoutMenus.reconcileLayers();
+        if (multiSelecting) {
+            boolean removed = false;
+            java.util.Iterator<ControlElement> it = selectedButtons.iterator();
+            while (it.hasNext()) {
+                ControlElement button = it.next();
+                if (!isInCurrentLayer(button)) {
+                    button.setSelected(false);
+                    it.remove();
+                    removed = true;
+                }
+            }
+            if (removed && selectionListener != null) selectionListener.accept(selectedButtons.size());
+        } else if (selectedElement != null && !isInCurrentLayer(selectedElement)) {
+            selectElement(null);
+        }
+        invalidate();
+    }
+
     private boolean isVisibleIn(ControlElement element, ControlLayer layer) {
-        ControlLayer elementLayer = element.getControlLayer();
-        return elementLayer == ControlLayer.SHARED || elementLayer == layer;
+        return element != null && element.isVisibleOnLayer(layer);
     }
 
     boolean isInCurrentLayer(ControlElement element) {
@@ -939,7 +959,15 @@ public class InputControlsView extends View {
     public boolean applyButtonProperties(Float scale, Float opacity, ControlElement.Shape shape, Boolean onRelease,
                                          Boolean autoRepeat, Integer autoRepeatIntervalMs,
                                          ControlElement.AutoRepeatLockMode autoRepeatLockMode) {
+        return applyButtonProperties(scale, opacity, shape, onRelease, autoRepeat, autoRepeatIntervalMs, autoRepeatLockMode, null);
+    }
+
+    public boolean applyButtonProperties(Float scale, Float opacity, ControlElement.Shape shape, Boolean onRelease,
+                                         Boolean autoRepeat, Integer autoRepeatIntervalMs,
+                                         ControlElement.AutoRepeatLockMode autoRepeatLockMode,
+                                         java.util.Set<ControlLayer> controlLayers) {
         if (!editMode || !multiSelecting || profile == null || selectedButtons.isEmpty()) return false;
+        if (controlLayers != null && controlLayers.isEmpty()) return false;
         for (ControlElement button : selectedButtons) {
             if (!profile.getElements().contains(button) || !isInCurrentLayer(button)) return false;
         }
@@ -953,7 +981,11 @@ public class InputControlsView extends View {
                 if (autoRepeatLockMode != null) button.setAutoRepeatLockMode(autoRepeatLockMode);
                 if (autoRepeatIntervalMs != null) button.setAutoRepeatIntervalMs(autoRepeatIntervalMs);
             }
+            if (controlLayers != null && button.getType() != ControlElement.Type.MODE_SHIFT) {
+                button.setControlLayers(controlLayers);
+            }
         }
+        if (controlLayers != null) reconcileLayerSelection();
         profile.save();
         invalidate();
         return true;
@@ -1175,7 +1207,7 @@ public class InputControlsView extends View {
 
     private synchronized ControlElement intersectElement(float x, float y) {
         if (layoutMenus.current() != null && !layoutMenus.editingBounds().contains((int)x,(int)y)) return null;
-        if (editMode && !multiSelecting && selectedElement != null && selectedElement.containsPoint(x, y)) return selectedElement;
+        if (editMode && !multiSelecting && selectedElement != null && isInCurrentLayer(selectedElement) && selectedElement.containsPoint(x, y)) return selectedElement;
         if (profile != null) {
             for (ControlElement element : editingElements()) {
                 if (isInCurrentLayer(element) && !isStickHiddenByShooterMode(element) && element.containsPoint(x, y)) return element;
