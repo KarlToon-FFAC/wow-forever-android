@@ -40,8 +40,9 @@ class PartyMonitorFaceTest {
         val enemies = listOf(
             EnemySlot(1, true, false, false, true, 0, 0, threatCode = EnemyThreat.STATUS_3, holder = 3),
         )
-        PartySync.update(PartyFrame(members), 1000L)
-        EnemySync.update(EnemyFrame(true, false, enemies), 1000L)
+        val now = android.os.SystemClock.uptimeMillis()
+        PartySync.update(PartyFrame(members), now)
+        EnemySync.update(EnemyFrame(true, false, enemies), now)
 
         val withSelf = PartyMonitorFace.buildSlots(showSelf = true, editMode = false, members, enemies)
         assertEquals(listOf(1, 2, 3), withSelf.map { it.member?.index })

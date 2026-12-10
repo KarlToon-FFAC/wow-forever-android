@@ -159,6 +159,10 @@ class PerimeterWireGridTest {
         val p1Base = p0Base + PartyWire.ENTRY_CELLS
         emitP(p1Base, p1Bits); emitP(p1Base + 1, 11); emitP(p1Base + 2, 1); emitP(p1Base + 3, PartyWire.UNKNOWN_HEALTH)
         b.putWord(p1Base + 4, 'B'.code); pSum = wireSum(pSum, 'B'.code)
+        for (e in 2 until PartyWire.ENTRIES) {
+            val base = p0Base + e * PartyWire.ENTRY_CELLS
+            emitP(base, 0); emitP(base + 1, 0); emitP(base + 2, 0); emitP(base + 3, PartyWire.UNKNOWN_HEALTH)
+        }
         b.putWord(partyStart + 4 + PartyWire.ENTRIES * PartyWire.ENTRY_CELLS, pSum)
         b.paintStrip(1, 0.50f)
 
