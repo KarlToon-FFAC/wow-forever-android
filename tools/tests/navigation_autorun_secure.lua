@@ -28,6 +28,8 @@ assert(nav:find('"TOPRIGHT", -18, -1', 1, true), "navStrip must stay well left o
 assert(nav:find('hud:SetFrameStrata("MEDIUM")', 1, true), "HUD must stay at MEDIUM strata so chat input stays clickable")
 assert(not nav:find("FALL_DEBOUNCE_SEC", 1, true), "jumping (IsFalling) must not trigger nonground abort")
 assert(nav:find("SPEED_LOW_DEBOUNCE_SEC", 1, true), "speedLow must be debounced and ignore brief jump dips")
+assert(not nav:find("PLAYER_REGEN_DISABLED", 1, true), "entering combat must not interrupt navigation")
+assert(nav:find("G.validJourney(api.Active(), journeyState, journey, isGhost, true)", 1, true), "combat journey state must be allowed during navigation")
 assert(nav:find("ALT-CTRL-SHIFT-F12", 1, true))
 assert(nav:find("ALT-CTRL-SHIFT-F11", 1, true))
 assert(nav:find('TURN_LEFT_KEY = "LEFT"', 1, true))

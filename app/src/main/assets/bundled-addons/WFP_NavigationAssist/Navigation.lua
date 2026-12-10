@@ -343,9 +343,9 @@ end
 
 local function collect()
     local flags = {}
-    if (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) then
-        flags.combat = true
-    end
+    -- Combat must NOT interrupt ground navigation: override bindings (TOGGLEAUTORUN / TURNLEFT /
+    -- TURNRIGHT) are pre-bound out of combat and remain legally callable during combat lockdown.
+    local inCombat = ((InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player"))) and true or false
     local isGhost = UnitIsGhost and UnitIsGhost("player") and true or false
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") and not isGhost then
         flags.dead = true
@@ -357,15 +357,15 @@ local function collect()
         or (UnitOnTaxi and UnitOnTaxi("player")) then
         flags.nonground = true
     end
-    if flags.combat or flags.dead or flags.nonground then return flags end
+    if flags.dead or flags.nonground then return flags end
     local api, why = apiTable()
     if not api then flags.noApi = true; flags.apiWhy = why; return flags end
     local journeyState = api.JourneyState()
     local journey = api.Journey()
-    local journeyOk, leg = G.validJourney(api.Active(), journeyState, journey, isGhost)
+    local journeyOk, leg = G.validJourney(api.Active(), journeyState, journey, isGhost, true)
     if not journeyOk then
         flags.journeyWhy = leg
-        if not G.blockedJourney(journeyState, isGhost) and api.Active() == true and leg == "路线尚未就绪或已阻塞" then
+        if not G.blockedJourney(journeyState, isGhost, true) and api.Active() == true and leg == "路线尚未就绪或已阻塞" then
             flags.transientReroute = true
         end
         return flags
@@ -397,7 +397,7 @@ local function collect()
     flags.sample = {
         x = x, y = y, cont = cont, map = map, level = level,
         facing = facing, speed = speed, error = math.deg(err), distance = distance,
-        goal = goal, ghost = isGhost, falling = isFalling,
+        goal = goal, ghost = isGhost, falling = isFalling, combat = inCombat,
     }
     return flags
 end
@@ -644,7 +644,9 @@ local function update()
         end
         local why = G.followAbort(abort, startedAt and (now - startedAt) or nil)
         if why or not s then stopFollow(why or "位置/方向不可读"); return end
-        show(s.ghost and "跑尸跟随中（再按停止）" or "跟随中（再按停止）", hint(s))
+        local title = s.ghost and "跑尸跟随中（再按停止）"
+            or (s.combat and "战斗跟随中（再按停止）" or "跟随中（再按停止）")
+        show(title, hint(s))
         steerFollow(s, now)
         return
     end
@@ -828,7 +830,6 @@ driver:SetScript("OnUpdate", function(_, dt)
     if state == "OFF" then return end
     if not pcall(update) then stopFollow("更新异常") end
 end)
-driver:RegisterEvent("PLAYER_REGEN_DISABLED")
 driver:RegisterEvent("PLAYER_REGEN_ENABLED")
 driver:RegisterEvent("PLAYER_ENTERING_WORLD")
 driver:RegisterEvent("PLAYER_LEAVING_WORLD")
@@ -847,8 +848,7 @@ driver:SetScript("OnEvent", function(_, event)
         return
     end
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
-        local reason = (event == "PLAYER_REGEN_DISABLED" and "战斗中")
-            or (event == "PLAYER_DEAD" and "死亡")
+        local reason = (event == "PLAYER_DEAD" and "死亡")
             or (event == "PLAYER_UNGHOST" and "已复活")
             or "地图或层级变化"
         stopFollow(reason)

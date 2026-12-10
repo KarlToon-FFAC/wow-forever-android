@@ -111,9 +111,10 @@ end
 -- settling mean a background search or later stops still arriving; a walk leg that is
 -- already present is usable, and "the legs can change once it settles".
 -- Journey() itself may also have settling=true while legs[1] is already a walk.
-function G.blockedJourney(state, allowCorpse)
+function G.blockedJourney(state, allowCorpse, allowCombat)
     if type(state) ~= "table" or not state.blocked then return false end
     if allowCorpse and state.blocked == "corpse" then return false end
+    if allowCombat and state.blocked == "combat" then return false end
     return true
 end
 function G.journeyInProgress(state, journey)
@@ -126,9 +127,9 @@ function G.walkLeg(journey)
     if type(leg) == "table" and leg.mode == "walk" then return leg end
     return nil
 end
-function G.validJourney(active, state, journey, allowCorpse)
+function G.validJourney(active, state, journey, allowCorpse, allowCombat)
     if active ~= true then return false, "无活动路线" end
-    if G.blockedJourney(state, allowCorpse) then return false, "路线尚未就绪或已阻塞" end
+    if G.blockedJourney(state, allowCorpse, allowCombat) then return false, "路线尚未就绪或已阻塞" end
     local leg = G.walkLeg(journey)
     if leg then return true, leg end
     if G.journeyInProgress(state, journey) or journey == nil then

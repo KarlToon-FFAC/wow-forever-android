@@ -105,6 +105,8 @@ class NavigationAssistAddonTest {
         assertTrue(navigation.contains("hud:SetClampedToScreen(true)"))
         assertTrue(navigation.contains("SPEED_LOW_DEBOUNCE_SEC"))
         assertFalse(navigation.contains("FALL_DEBOUNCE_SEC"))
+        assertFalse(navigation.contains("PLAYER_REGEN_DISABLED"))
+        assertTrue(navigation.contains("G.validJourney(api.Active(), journeyState, journey, isGhost, true)"))
         assertFalse(navigation.contains("pcall(ToggleAutoRun)"))
         assertFalse(navigation.contains("pcall(FlipCameraYaw"))
         assertFalse(navigation.contains("beginProbe"))
