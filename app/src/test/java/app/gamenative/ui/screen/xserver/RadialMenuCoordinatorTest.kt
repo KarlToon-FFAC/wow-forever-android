@@ -6,6 +6,7 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
 import com.winlator.inputcontrols.Binding
+import com.winlator.inputcontrols.ControlLayer
 import com.winlator.inputcontrols.ControlsProfile
 import com.winlator.inputcontrols.RadialMenu
 import com.winlator.widget.InputControlsView
