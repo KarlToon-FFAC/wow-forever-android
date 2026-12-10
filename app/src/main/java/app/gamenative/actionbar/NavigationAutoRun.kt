@@ -375,19 +375,21 @@ object NavigationAutoRun {
             if (desiredTurnKey == null) releaseTurn(xServer, "stale")
             return
         }
-        main.removeCallbacks(turnWatchdog)
-        main.postDelayed(turnWatchdog, TURN_WATCHDOG_MS)
         // Only route to relative mouse delta when right mouse button is actually held on Android;
         // otherwise LEFT/RIGHT must be held so TURNLEFT/TURNRIGHT turns cleanly.
         if (isRightMouseHeld(xServer)) {
             steerMouselook(xServer, key == XKeycode.KEY_LEFT)
             return
         }
-        if (heldTurnKey == key) return
-        releaseTurn(xServer, "switch")
-        xServer.injectKeyPress(key, 0, false)
-        heldTurnKey = key
-        recordDiag("KEY_DOWN", "${key.name} ${serverStateSummary(xServer)}")
+        if (heldTurnKey != key) {
+            releaseTurn(xServer, "switch")
+            xServer.injectKeyPress(key, 0, false)
+            heldTurnKey = key
+            recordDiag("KEY_DOWN", "${key.name} ${serverStateSummary(xServer)}")
+        }
+        // Arm/feed watchdog AFTER releaseTurn() so releaseTurn's removeCallbacks() never cancels it.
+        main.removeCallbacks(turnWatchdog)
+        main.postDelayed(turnWatchdog, TURN_WATCHDOG_MS)
     }
 
     internal fun steerMouselook(xServer: XServer, left: Boolean) {
