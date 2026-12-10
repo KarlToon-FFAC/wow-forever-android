@@ -2,7 +2,6 @@ package app.gamenative.actionbar
 
 import androidx.collection.ArraySet
 import com.winlator.winhandler.MouseEventFlags
-import com.winlator.winhandler.WinHandler
 import com.winlator.xserver.Keyboard
 import com.winlator.xserver.Pointer
 import com.winlator.xserver.XKeycode
@@ -11,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +23,15 @@ import java.util.concurrent.TimeUnit
 class NavigationAutoRunSteeringRegressionTest {
     private val palette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF)
     private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000, 0x00FFFF, 0xFF00FF)
+
+    private class FakeWin32Input(
+        override var isConnected: Boolean = true,
+        override var heldMouseButtons: Int = 0,
+        override var stickIdleMs: Long = Long.MAX_VALUE,
+    ) : NavigationAutoRun.Win32Input {
+        val moves = mutableListOf<Pair<Int, Int>>()
+        override fun sendMouseMove(dx: Int, dy: Int) { moves += dx to dy }
+    }
 
     @After fun tearDown() {
         NavigationAutoRun.resetForTest()
@@ -46,34 +55,31 @@ class NavigationAutoRunSteeringRegressionTest {
         winHeld: Int = 0,
         relMouse: Boolean = false,
         winConnected: Boolean = true,
-    ): Pair<XServer, WinHandler> {
+    ): Pair<XServer, FakeWin32Input> {
         val pointer = mockk<Pointer>(relaxed = true)
         every { pointer.isButtonPressed(Pointer.Button.BUTTON_RIGHT) } returns x11Right
         val keyboard = mockk<Keyboard>(relaxed = true)
         every { keyboard.pressedKeys } returns ArraySet()
-        val winHandler = mockk<WinHandler>(relaxed = true)
-        every { winHandler.heldMouseButtons } returns winHeld
-        every { winHandler.isConnected } returns winConnected
-        every { winHandler.stickIdleMs } returns Long.MAX_VALUE
+        val fakeWin32 = FakeWin32Input(isConnected = winConnected, heldMouseButtons = winHeld)
         val xServer = mockk<XServer>(relaxed = true)
         XServer::class.java.getDeclaredField("pointer").apply { isAccessible = true }.set(xServer, pointer)
         XServer::class.java.getDeclaredField("keyboard").apply { isAccessible = true }.set(xServer, keyboard)
-        every { xServer.winHandler } returns winHandler
         every { xServer.isRelativeMouseMovement } returns relMouse
         every { xServer.isPointerMotionLocked } returns false
-        return xServer to winHandler
+        NavigationAutoRun.win32InputFactory = { fakeWin32 }
+        return xServer to fakeWin32
     }
 
     @Test
     fun lookRequestWithoutRightButtonHeldFallsBackToArrowKeyInsteadOfZeroDegreeMouseMove() {
-        val (xServer, winHandler) = mockServer(x11Right = false, winHeld = 0, relMouse = true, winConnected = true)
+        val (xServer, fakeWin32) = mockServer(x11Right = false, winHeld = 0, relMouse = true, winConnected = true)
         NavigationAutoRun.attachServer(xServer)
 
         NavigationAutoRun.consumePixels(frameWith(1, NavRequestWire.KIND_LOOK_LEFT), 128, 16, 128)
         shadowOf(android.os.Looper.getMainLooper()).idle()
 
         verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_LEFT, 0, false) }
-        verify(exactly = 0) { winHandler.mouseEvent(any(), any(), any(), any(), any()) }
+        assertTrue(fakeWin32.moves.isEmpty())
         verify(exactly = 0) { xServer.injectPointerMoveDelta(any(), any()) }
 
         NavigationAutoRun.consumePixels(frameWith(2, NavRequestWire.KIND_IDLE), 128, 16, 128)
@@ -88,9 +94,9 @@ class NavigationAutoRunSteeringRegressionTest {
 
     @Test
     fun lookRequestWithWin32RightMouseHeldSteersViaWinHandlerRelativeMoveWithoutArrowKey() {
-        var now = 10_000L
+        val now = 10_000L
         NavigationAutoRun.clock = { now }
-        val (xServer, winHandler) = mockServer(
+        val (xServer, fakeWin32) = mockServer(
             x11Right = false,
             winHeld = MouseEventFlags.RIGHTDOWN,
             relMouse = true,
@@ -101,15 +107,15 @@ class NavigationAutoRunSteeringRegressionTest {
         NavigationAutoRun.consumePixels(frameWith(1, NavRequestWire.KIND_LOOK_RIGHT), 128, 16, 128)
         shadowOf(android.os.Looper.getMainLooper()).idle()
 
-        verify(exactly = 1) { winHandler.mouseEvent(MouseEventFlags.MOVE, 22, 0, 0, true) }
+        assertEquals(listOf(22 to 0), fakeWin32.moves)
         verify(exactly = 0) { xServer.injectKeyPress(XKeycode.KEY_RIGHT, 0, false) }
     }
 
     @Test
     fun turnRequestWithX11RightMouseHeldSteersViaPointerDeltaWithoutArrowKey() {
-        var now = 20_000L
+        val now = 20_000L
         NavigationAutoRun.clock = { now }
-        val (xServer, winHandler) = mockServer(
+        val (xServer, fakeWin32) = mockServer(
             x11Right = true,
             winHeld = 0,
             relMouse = false,
@@ -121,7 +127,7 @@ class NavigationAutoRunSteeringRegressionTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
 
         verify(exactly = 1) { xServer.injectPointerMoveDelta(-22, 0) }
-        verify(exactly = 0) { winHandler.mouseEvent(any(), any(), any(), any(), any()) }
+        assertTrue(fakeWin32.moves.isEmpty())
         verify(exactly = 0) { xServer.injectKeyPress(XKeycode.KEY_LEFT, 0, false) }
     }
 

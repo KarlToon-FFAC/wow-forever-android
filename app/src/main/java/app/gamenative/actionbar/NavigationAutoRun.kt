@@ -48,8 +48,27 @@ object NavigationAutoRun {
 
     fun interface Handler { fun onPress() }
 
+    /** Abstraction over [com.winlator.winhandler.WinHandler] so JVM tests never trigger `libevshim` static init. */
+    internal interface Win32Input {
+        val isConnected: Boolean
+        val heldMouseButtons: Int
+        val stickIdleMs: Long
+        fun sendMouseMove(dx: Int, dy: Int)
+    }
+
+    private fun defaultWin32Input(xServer: XServer): Win32Input? =
+        xServer.winHandler?.let { handler ->
+            object : Win32Input {
+                override val isConnected get() = handler.isConnected
+                override val heldMouseButtons get() = handler.heldMouseButtons
+                override val stickIdleMs get() = handler.stickIdleMs
+                override fun sendMouseMove(dx: Int, dy: Int) = handler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0, true)
+            }
+        }
+
     @Volatile var handler: Handler? = null
     @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
+    @Volatile internal var win32InputFactory: (XServer) -> Win32Input? = ::defaultWin32Input
 
     private val main by lazy { android.os.Handler(Looper.getMainLooper()) }
     private val tick = object : Runnable {
@@ -129,6 +148,7 @@ object NavigationAutoRun {
     internal fun resetForTest() {
         handler = null
         clock = { System.currentTimeMillis() }
+        win32InputFactory = ::defaultWin32Input
         server = null
         requestFile = null
         logDir = null
@@ -289,7 +309,7 @@ object NavigationAutoRun {
     internal fun isRightMouseHeld(xServer: XServer): Boolean {
         val x11Right = runCatching { xServer.pointer?.isButtonPressed(Pointer.Button.BUTTON_RIGHT) == true }.getOrDefault(false)
         if (x11Right) return true
-        val held = runCatching { xServer.winHandler?.heldMouseButtons ?: 0 }.getOrDefault(0)
+        val held = runCatching { win32InputFactory(xServer)?.heldMouseButtons ?: 0 }.getOrDefault(0)
         return (held and MouseEventFlags.RIGHTDOWN) != 0
     }
 
@@ -298,7 +318,7 @@ object NavigationAutoRun {
         val x11R = runCatching { xServer.pointer?.isButtonPressed(Pointer.Button.BUTTON_RIGHT) == true }.getOrDefault(false)
         val rel = runCatching { xServer.isRelativeMouseMovement }.getOrDefault(false)
         val lock = runCatching { xServer.isPointerMotionLocked }.getOrDefault(false)
-        val wh = runCatching { xServer.winHandler }.getOrNull()
+        val wh = runCatching { win32InputFactory(xServer) }.getOrNull()
         val whConn = runCatching { wh?.isConnected == true }.getOrDefault(false)
         val whHeld = runCatching { wh?.heldMouseButtons ?: 0 }.getOrDefault(0)
         val stickIdle = runCatching { wh?.stickIdleMs ?: -1L }.getOrDefault(-1L)
@@ -377,9 +397,9 @@ object NavigationAutoRun {
         if (now - lastMouselookSteerMs >= MOUSELOOK_STEER_MS) {
             lastMouselookSteerMs = now
             val dx = if (left) -MOUSELOOK_STEER_DX else MOUSELOOK_STEER_DX
-            val handler = xServer.winHandler
-            if (xServer.isRelativeMouseMovement && handler != null && handler.isConnected) {
-                handler.mouseEvent(MouseEventFlags.MOVE, dx, 0, 0, true)
+            val win32 = win32InputFactory(xServer)
+            if (xServer.isRelativeMouseMovement && win32 != null && win32.isConnected) {
+                win32.sendMouseMove(dx, 0)
                 recordDiag("LOOK_WIN32", "dx=$dx")
             } else {
                 xServer.injectPointerMoveDelta(dx, 0)
