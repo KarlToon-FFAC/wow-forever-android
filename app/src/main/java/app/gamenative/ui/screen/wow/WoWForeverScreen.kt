@@ -638,7 +638,11 @@ fun WoWForeverScreen(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "GitHub 上发布了新版本，点下方查看说明并更新。",
+                            text = when {
+                                update.hasDelta -> "支持增量升级（约 ${AppUpdater.formatBytes(update.deltaSizeBytes)}，全量 ${AppUpdater.formatBytes(update.sizeBytes)}），点下方查看说明并更新。"
+                                update.sizeBytes > 0L -> "GitHub 上发布了新版本（全量约 ${AppUpdater.formatBytes(update.sizeBytes)}），点下方查看说明并更新。"
+                                else -> "GitHub 上发布了新版本，点下方查看说明并更新。"
+                            },
                             fontSize = 12.sp,
                             color = Color(0xFFCBD5E1),
                             lineHeight = 16.sp,
@@ -1053,6 +1057,19 @@ fun WoWForeverScreen(
                 },
                 text = {
                     Column {
+                        if (update.hasDelta || update.sizeBytes > 0L) {
+                            Text(
+                                text = if (update.hasDelta) {
+                                    "增量升级包：${AppUpdater.formatBytes(update.deltaSizeBytes)}（原全量 ${AppUpdater.formatBytes(update.sizeBytes)}）"
+                                } else {
+                                    "全量安装包：${AppUpdater.formatBytes(update.sizeBytes)}"
+                                },
+                                fontSize = 12.sp,
+                                color = WowGold,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                         if (update.notes.isNotBlank()) {
                             Text(
                                 text = renderReleaseNotes(update.notes),
@@ -1067,8 +1084,9 @@ fun WoWForeverScreen(
                             Spacer(modifier = Modifier.height(16.dp))
                         }
                         if (isDownloadingAppUpdate) {
+                            val stageLabel = if (update.hasDelta && appUpdateProgress >= 0.85f) "合成安装包" else "下载中"
                             Text(
-                                text = "下载中：${(appUpdateProgress * 100).toInt()}%",
+                                text = "$stageLabel：${(appUpdateProgress * 100).toInt()}%",
                                 fontSize = 12.sp,
                                 color = WowGold,
                                 fontWeight = FontWeight.Bold,

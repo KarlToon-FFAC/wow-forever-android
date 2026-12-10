@@ -25,13 +25,28 @@ object AppUpdater {
     private const val APK_NAME = "WoW-Forever-Portrait-arm64.apk"
     private val portraitTag = Regex("portrait-vc([0-9]+)")
 
+    internal fun deltaAssetName(fromCode: Int): String = "WoW-Forever-Portrait-arm64.from-vc$fromCode.wfdp"
+
+    fun formatBytes(bytes: Long): String = when {
+        bytes < 1024L -> "${bytes} B"
+        bytes < 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    }
+
     data class Release(
         val version: String,
         val name: String,
         val notes: String,
         val downloadUrl: String,
         val sizeBytes: Long,
-    )
+        val deltaDownloadUrl: String? = null,
+        val deltaSizeBytes: Long = 0L,
+    ) {
+        val hasDelta: Boolean
+            get() = deltaDownloadUrl != null && deltaSizeBytes > 0L && (sizeBytes <= 0L || deltaSizeBytes < sizeBytes)
+        val effectiveSizeBytes: Long
+            get() = if (hasDelta) deltaSizeBytes else sizeBytes
+    }
 
     data class Upstream(val head: String, val missingCommits: Int) {
         val notice: String?
@@ -88,27 +103,45 @@ object AppUpdater {
         return code > currentCode
     }
 
-    fun parseRelease(jsonString: String, currentCode: Int = BuildConfig.VERSION_CODE): Release? = runCatching {
+    fun parseRelease(
+        jsonString: String,
+        currentCode: Int = BuildConfig.VERSION_CODE,
+        minCode: Int = currentCode,
+    ): Release? = runCatching {
         val json = JSONObject(jsonString)
         val tag = json.optString("tag_name")
-        if (json.optBoolean("draft") || !isNewer(tag, currentCode)) return null
+        if (json.optBoolean("draft") || !isNewer(tag, minCode)) return null
 
         val assets = json.optJSONArray("assets") ?: return null
+        val expectedApkUrl = "https://github.com/$REPOSITORY/releases/download/$tag/$APK_NAME"
+        val deltaName = deltaAssetName(currentCode)
+        val expectedDeltaUrl = "https://github.com/$REPOSITORY/releases/download/$tag/$deltaName"
+        var apkUrl: String? = null
+        var apkSize = 0L
+        var deltaUrl: String? = null
+        var deltaSize = 0L
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val name = asset.optString("name")
             val url = asset.optString("browser_download_url")
-            if (name == APK_NAME && url == "https://github.com/$REPOSITORY/releases/download/$tag/$APK_NAME") {
-                return Release(
-                    version = tag.trimStart('v', 'V'),
-                    name = json.optString("name", tag),
-                    notes = json.optString("body"),
-                    downloadUrl = url,
-                    sizeBytes = asset.optLong("size", 0L),
-                )
+            if (name == APK_NAME && url == expectedApkUrl) {
+                apkUrl = url
+                apkSize = asset.optLong("size", 0L)
+            } else if (name == deltaName && url == expectedDeltaUrl) {
+                deltaUrl = url
+                deltaSize = asset.optLong("size", 0L)
             }
         }
-        null
+        val finalApkUrl = apkUrl ?: return null
+        Release(
+            version = tag.trimStart('v', 'V'),
+            name = json.optString("name", tag),
+            notes = json.optString("body"),
+            downloadUrl = finalApkUrl,
+            sizeBytes = apkSize,
+            deltaDownloadUrl = deltaUrl,
+            deltaSizeBytes = deltaSize,
+        )
     }.getOrNull()
 
     suspend fun check(currentCode: Int = BuildConfig.VERSION_CODE): Release? = withContext(Dispatchers.IO) {
@@ -126,7 +159,7 @@ object AppUpdater {
                     if (!response.isSuccessful) return@withContext newest
                     val releases = JSONArray(response.body?.string() ?: return@withContext newest)
                     for (i in 0 until releases.length()) {
-                        val release = parseRelease(releases.getJSONObject(i).toString(), bestCode) ?: continue
+                        val release = parseRelease(releases.getJSONObject(i).toString(), currentCode, bestCode) ?: continue
                         newest = release
                         bestCode = versionCode(release.version)!!
                     }
@@ -151,6 +184,21 @@ object AppUpdater {
         if (dest.exists() && dest.length() == release.sizeBytes && release.sizeBytes > 0) {
             onProgress(1f)
             return@withContext dest
+        }
+        val deltaUrl = release.deltaDownloadUrl
+        val baseApk = runCatching { context.applicationInfo?.sourceDir?.let(::File) }.getOrNull()
+        if (release.hasDelta && deltaUrl != null && baseApk != null && baseApk.isFile) {
+            val patchFile = File(dir, "WoW-Forever-${release.version}.wfdp")
+            try {
+                Net.fetchFile(deltaUrl, patchFile) { p -> onProgress(p * 0.85f) }
+                AppDeltaPatcher.apply(baseApk, patchFile, dest) { p -> onProgress(0.85f + p * 0.15f) }
+                patchFile.delete()
+                return@withContext dest
+            } catch (e: Exception) {
+                Timber.w(e, "Incremental update failed, falling back to full APK")
+                patchFile.delete()
+                dest.delete()
+            }
         }
         Net.fetchFile(release.downloadUrl, dest, onProgress)
         dest

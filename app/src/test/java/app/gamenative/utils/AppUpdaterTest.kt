@@ -117,4 +117,71 @@ class AppUpdaterTest {
     fun parseRelease_invalidJson_returnsNull() {
         assertNull(AppUpdater.parseRelease("not-json", 332))
     }
+
+    @Test
+    fun parseRelease_matchingDeltaAsset_exposesDeltaInfo() {
+        val json = """
+            {
+                "tag_name": "portrait-vc335",
+                "name": "WoW Forever build 87",
+                "body": "Incremental update support",
+                "assets": [
+                    {
+                        "name": "WoW-Forever-Portrait-arm64.apk",
+                        "browser_download_url": "https://github.com/KarlToon-FFAC/wow-forever-android/releases/download/portrait-vc335/WoW-Forever-Portrait-arm64.apk",
+                        "size": 250000000
+                    },
+                    {
+                        "name": "WoW-Forever-Portrait-arm64.from-vc332.wfdp",
+                        "browser_download_url": "https://github.com/KarlToon-FFAC/wow-forever-android/releases/download/portrait-vc335/WoW-Forever-Portrait-arm64.from-vc332.wfdp",
+                        "size": 4500000
+                    }
+                ]
+            }
+        """.trimIndent()
+
+        val release = AppUpdater.parseRelease(json, currentCode = 332, minCode = 334)
+        assertNotNull(release)
+        assertTrue(release!!.hasDelta)
+        assertEquals(
+            "https://github.com/KarlToon-FFAC/wow-forever-android/releases/download/portrait-vc335/WoW-Forever-Portrait-arm64.from-vc332.wfdp",
+            release.deltaDownloadUrl,
+        )
+        assertEquals(4500000L, release.deltaSizeBytes)
+        assertEquals(4500000L, release.effectiveSizeBytes)
+    }
+
+    @Test
+    fun parseRelease_wrongBaseOrRepoDeltaAsset_fallsBackToFullApk() {
+        val json = """
+            {
+                "tag_name": "portrait-vc335",
+                "name": "WoW Forever build 87",
+                "body": "Incremental update support",
+                "assets": [
+                    {
+                        "name": "WoW-Forever-Portrait-arm64.apk",
+                        "browser_download_url": "https://github.com/KarlToon-FFAC/wow-forever-android/releases/download/portrait-vc335/WoW-Forever-Portrait-arm64.apk",
+                        "size": 250000000
+                    },
+                    {
+                        "name": "WoW-Forever-Portrait-arm64.from-vc331.wfdp",
+                        "browser_download_url": "https://github.com/KarlToon-FFAC/wow-forever-android/releases/download/portrait-vc335/WoW-Forever-Portrait-arm64.from-vc331.wfdp",
+                        "size": 4500000
+                    },
+                    {
+                        "name": "WoW-Forever-Portrait-arm64.from-vc332.wfdp",
+                        "browser_download_url": "https://github.com/evil/repo/releases/download/portrait-vc335/WoW-Forever-Portrait-arm64.from-vc332.wfdp",
+                        "size": 4500000
+                    }
+                ]
+            }
+        """.trimIndent()
+
+        val release = AppUpdater.parseRelease(json, currentCode = 332)
+        assertNotNull(release)
+        org.junit.Assert.assertFalse(release!!.hasDelta)
+        assertNull(release.deltaDownloadUrl)
+        assertEquals(250000000L, release.effectiveSizeBytes)
+    }
 }

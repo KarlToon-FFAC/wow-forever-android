@@ -103,7 +103,32 @@ jobs:
           "$tools/apksigner" verify --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > badging.txt
           grep -F "package: name='app.wowforever.portrait' versionCode='$PORTRAIT_CODE'" badging.txt
-          sha256sum "$apk" > SHA256SUMS.txt
+
+          # Generate incremental delta patches (.wfdp) from up to the 3 most recent portrait-vc* releases.
+          delta_files=()
+          mkdir -p "$RUNNER_TEMP/prev-apks"
+          full_size=$(stat -c%s "$apk")
+          prev_tags=$(gh release list --limit 20 --json tagName,isDraft --jq '.[] | select(.isDraft == false) | .tagName' | grep -E '^portrait-vc[0-9]+$' | grep -v "^portrait-vc${PORTRAIT_CODE}$" | head -n 3 || true)
+          for prev_tag in $prev_tags; do
+            prev_code="${prev_tag#portrait-vc}"
+            prev_apk="$RUNNER_TEMP/prev-apks/${prev_tag}.apk"
+            if gh release download "$prev_tag" -p "$apk" -O "$prev_apk" 2>/dev/null; then
+              delta="WoW-Forever-Portrait-arm64.from-vc${prev_code}.wfdp"
+              if python3 tools/make_apk_delta.py "$prev_apk" "$apk" "$delta" --verify; then
+                delta_size=$(stat -c%s "$delta")
+                if [ "$delta_size" -lt $((full_size * 80 / 100)) ]; then
+                  delta_files+=("$delta")
+                else
+                  rm -f "$delta"
+                fi
+              else
+                rm -f "$delta"
+              fi
+              rm -f "$prev_apk"
+            fi
+          done
+
+          sha256sum "$apk" ${delta_files[@]+"${delta_files[@]}"} > SHA256SUMS.txt
           tag="portrait-vc$PORTRAIT_CODE"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release download "$tag" -p "$apk" --dir "$RUNNER_TEMP/check-release"
@@ -116,5 +141,5 @@ jobs:
             release_flags=(--latest)
             notes="$(git log -1 --format=%b)"
           fi
-          gh release create "$tag" "$apk" SHA256SUMS.txt --target "$GITHUB_SHA" \
+          gh release create "$tag" "$apk" ${delta_files[@]+"${delta_files[@]}"} SHA256SUMS.txt --target "$GITHUB_SHA" \
             --title "魔兽竖屏版 $PORTRAIT_CODE" --notes "$notes" "${release_flags[@]}"
