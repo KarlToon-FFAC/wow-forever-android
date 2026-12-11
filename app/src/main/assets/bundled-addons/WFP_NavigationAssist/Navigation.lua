@@ -501,11 +501,11 @@ local function collect()
         routeCache.dirty = false
         routeCache.at, routeCache.x, routeCache.y = now, x, y
         routeCache.cont, routeCache.level, routeCache.isGhost = cont, level, isGhost
-        local js = api.JourneyState()
-        local jr = api.Journey()
-        local settling = G.journeyInProgress(js, jr)
-        local jOk, jLeg = G.validJourney(true, js, jr, isGhost, true)
-        routeCache.journeyState, routeCache.journey, routeCache.settling = js, jr, settling
+        local journeyState = api.JourneyState()
+        local journey = api.Journey()
+        local settling = G.journeyInProgress(journeyState, journey)
+        local jOk, jLeg = G.validJourney(api.Active(), journeyState, journey, isGhost, true)
+        routeCache.journeyState, routeCache.journey, routeCache.settling = journeyState, journey, settling
         routeCache.journeyOk, routeCache.leg = jOk, jLeg
         if jOk then
             local freshGui = api.Guidance()
