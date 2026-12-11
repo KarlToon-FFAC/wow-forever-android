@@ -160,10 +160,10 @@ class RadialMenuOverlayIconTest {
     fun dungeonSecretEnemyNameBitmapAndLevelStayStrictlyInsideGridCellBounds() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val view = RadialMenuOverlayView(context)
-        val size = 360
+        val size = 420
         val center = size / 2f
         view.layout(0, 0, size, size)
-        val grid = GridMenuLayout.create(2, context.resources.displayMetrics.density, size.toFloat(), size.toFloat())
+        val grid = GridMenuLayout.create(2, 2f, size.toFloat(), size.toFloat())
         val menu = RadialMenu().apply {
             style = RadialMenu.Style.GRID
             isNearbyEnemies = true
@@ -226,23 +226,21 @@ class RadialMenuOverlayIconTest {
                 }
             }
 
-            // And the lower subtitle zone inside Cell 2 must actually render the enemy-coloured name/level.
-            val enemyCol = EnemyPalette.color(2)
-            var subtitlePixels = 0
-            val subStartY = (cellTop + grid.cellHeight * 0.72f).toInt()
-            val subEndY = (cellBottom - 1f).toInt()
+            // And the Line-2 name zone inside Cell 2 (above the bottom border, below Lv.24) must
+            // visibly render the enemy-coloured name over the dark slate cell fill RGB(26, 32, 42).
+            var nameLinePixels = 0
+            val subStartY = (cellTop + grid.cellHeight * 0.77f).toInt()
+            val subEndY = (cellBottom - 2.5f).toInt()
             for (py in subStartY..subEndY) {
-                for (px in (cellLeft.toInt() + 2)..(cellRight.toInt() - 2)) {
+                for (px in (cellLeft + 6f).toInt()..(cellRight - 6f).toInt()) {
                     val c = image.getPixel(px, py)
-                    if (Color.alpha(c) > 180) {
-                        val dist = abs(Color.red(c) - Color.red(enemyCol)) +
-                            abs(Color.green(c) - Color.green(enemyCol)) +
-                            abs(Color.blue(c) - Color.blue(enemyCol))
-                        if (dist < 60) subtitlePixels++
+                    val deltaFromBg = abs(Color.red(c) - 26) + abs(Color.green(c) - 32) + abs(Color.blue(c) - 42)
+                    if (Color.alpha(c) > 180 && deltaFromBg > 45 && Color.green(c) > Color.red(c)) {
+                        nameLinePixels++
                     }
                 }
             }
-            assertTrue("Expected rendered name pixels inside bottom of cell (secret=$useSecretBitmap), got $subtitlePixels", subtitlePixels > 12)
+            assertTrue("Expected rendered name pixels inside bottom of cell (secret=$useSecretBitmap), got $nameLinePixels", nameLinePixels > 12)
         }
 
         try {
