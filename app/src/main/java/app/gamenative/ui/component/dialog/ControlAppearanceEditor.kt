@@ -210,6 +210,7 @@ private fun ControlPreviewPill(
             ControlElement.Type.NOTEBOOK_TOUCHPAD, ControlElement.Type.TRACKPAD -> TrackpadPreview(normalDrawColor, activeDrawColor, active, strokeScale)
             ControlElement.Type.SHOOTER_MODE -> ShooterModePreview(normalDrawColor, activeDrawColor, active, strokeScale)
             ControlElement.Type.PARTY_MONITOR -> PartyMonitorPreview(opacity, active)
+            ControlElement.Type.ENEMY_MONITOR -> EnemyMonitorPreview(opacity, active)
             else -> ButtonPreview(
                 text = text,
                 shape = shape,
@@ -597,6 +598,50 @@ private fun PartyMonitorPreview(opacity: Float, active: Boolean) {
                             .background(cells[idx].copy(alpha = a))
                             .border(1.dp, if (idx == 1) Color(0xFFEF4444) else Color.Black.copy(alpha = 0.4f), RoundedCornerShape(3.dp)),
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnemyMonitorPreview(opacity: Float, active: Boolean) {
+    val a = opacity.coerceIn(0.2f, 1f)
+    val badges = listOf(Color(0xFFFFD60A), Color(0xFF22D3EE), Color(0xFFFB923C), Color(0xFF4ADE80))
+    Column(
+        modifier = Modifier
+            .size(84.dp, 54.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF0E131B).copy(alpha = a * 0.88f))
+            .border(1.dp, if (active) Color(0xFFFACC15) else Color(0xFF475569), RoundedCornerShape(6.dp))
+            .padding(3.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        repeat(2) { r ->
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(2) { c ->
+                    val idx = r * 2 + c
+                    val isBoss = idx == 0
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(3.dp))
+                            .background((if (isBoss) Color(0xFF3F161D) else Color(0xFF1A222E)).copy(alpha = a))
+                            .border(
+                                1.dp,
+                                if (isBoss) Color(0xFFFBBF24) else badges[idx].copy(alpha = 0.85f),
+                                RoundedCornerShape(3.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (isBoss) "BOSS" else "#${idx + 1}",
+                            color = if (isBoss) Color(0xFFFEF08A) else badges[idx],
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }

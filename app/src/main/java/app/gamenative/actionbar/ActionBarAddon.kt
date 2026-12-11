@@ -50,6 +50,15 @@ object ActionBarAddon {
      * menu bound to nearby non-friendly units uses every number without a fixed direction.
      */
     internal fun collectEnemies(profile: JSONObject, into: MutableMap<Int, Int?> = sortedMapOf()): MutableMap<Int, Int?> {
+        val elements = profile.optJSONArray("elements")
+        if (elements != null) {
+            for (i in 0 until elements.length()) {
+                if (elements.optJSONObject(i)?.optString("type") == "ENEMY_MONITOR") {
+                    for (k in 1..RadialMenu.MAX_ENEMY_INDEX) if (!into.containsKey(k)) into[k] = null
+                    break
+                }
+            }
+        }
         val menus = profile.optJSONArray("radialMenus") ?: return into
         for (i in 0 until menus.length()) {
             val menu = RadialMenu.fromJSONObject(menus.optJSONObject(i) ?: continue)
@@ -67,8 +76,14 @@ object ActionBarAddon {
         }
         return into
     }
-    /** True when a radial menu with enemy cells shows threat on them (see [RadialMenu.usesThreat]). */
+    /** True when a radial menu with enemy cells or a persistent enemy monitor shows threat on them (see [RadialMenu.usesThreat]). */
     internal fun collectThreat(profile: JSONObject): Boolean {
+        val elements = profile.optJSONArray("elements")
+        if (elements != null) {
+            for (i in 0 until elements.length()) {
+                if (elements.optJSONObject(i)?.optString("type") == "ENEMY_MONITOR") return true
+            }
+        }
         val menus = profile.optJSONArray("radialMenus") ?: return false
         for (i in 0 until menus.length()) {
             if (RadialMenu.fromJSONObject(menus.optJSONObject(i) ?: continue).usesThreat()) return true

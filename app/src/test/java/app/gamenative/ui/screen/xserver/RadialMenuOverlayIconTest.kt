@@ -250,4 +250,78 @@ class RadialMenuOverlayIconTest {
             EnemySync.reset()
         }
     }
+
+    @Test
+    fun bossEnemyRendersCrimsonGoldBossBadgeStrictlyInsideGridCell() {
+        val baseCtx = ApplicationProvider.getApplicationContext<Context>()
+        val hiDpiConfig = android.content.res.Configuration(baseCtx.resources.configuration).apply {
+            densityDpi = 320
+        }
+        val context = baseCtx.createConfigurationContext(hiDpiConfig)
+        val view = RadialMenuOverlayView(context)
+        val size = 560
+        val center = size / 2f
+        view.layout(0, 0, size, size)
+
+        val density = context.resources.displayMetrics.density
+        val grid = GridMenuLayout.create(2, density, size.toFloat(), size.toFloat(), 100)
+        val menu = RadialMenu().apply {
+            style = RadialMenu.Style.GRID
+            isThreatDisplay = false
+            isEnemyNameOnly = true
+            addSlot(RadialMenu.Slot().apply { enemyIndex = 1 })
+            addSlot(RadialMenu.Slot().apply { enemyIndex = 2 })
+        }
+
+        val now = android.os.SystemClock.uptimeMillis()
+        EnemySync.reset()
+        try {
+            // Slot 1: regular trash; Slot 2: dungeon Boss with space-separated name "巴基尔 斯瑞德".
+            EnemySync.update(
+                EnemyFrame(
+                    true,
+                    false,
+                    listOf(
+                        EnemySlot(1, true, false, false, true, 1, 300, level = 24, unitName = "迪菲亚囚徒", boss = false),
+                        EnemySlot(2, true, false, false, true, 1, 301, level = 24, unitName = "巴基尔 斯瑞德", boss = true),
+                    ),
+                ),
+                now,
+            )
+            view.show(menu, center, center, grid)
+            val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            view.hide()
+
+            val cellLeft = center + grid.left(1)
+            val cellTop = center + grid.top(1)
+            val cellRight = cellLeft + grid.cellWidth
+            val cellBottom = cellTop + grid.cellHeight
+
+            // Top-right corner of Boss cell 2 must contain crimson BOSS pill pixels (red-dominant),
+            // whereas regular cell 1's top-right corner has dark slate background.
+            var bossCrimsonPixels = 0
+            val pillStartX = (cellLeft + grid.cellWidth * 0.58f).toInt()
+            val pillEndX = (cellRight - 2f).toInt()
+            val pillStartY = (cellTop + 4f).toInt()
+            val pillEndY = (cellTop + grid.cellHeight * 0.36f).toInt()
+            for (py in pillStartY..pillEndY) {
+                for (px in pillStartX..pillEndX) {
+                    val c = image.getPixel(px, py)
+                    if (Color.alpha(c) > 180 && Color.red(c) > 150 && Color.red(c) > Color.blue(c) + 80) {
+                        bossCrimsonPixels++
+                    }
+                }
+            }
+            assertTrue("Expected crimson BOSS pill pixels in Boss grid cell, got $bossCrimsonPixels", bossCrimsonPixels > 15)
+
+            // Zero pixels may leak outside Boss cell bottom border.
+            val belowY = (kotlin.math.ceil(cellBottom.toDouble()).toInt() + 2).coerceAtMost(size - 1)
+            for (px in cellLeft.toInt()..cellRight.toInt()) {
+                assertEquals(0, Color.alpha(image.getPixel(px, belowY)))
+            }
+        } finally {
+            EnemySync.reset()
+        }
+    }
 }

@@ -21,7 +21,7 @@ import java.nio.IntBuffer
 object EnemyNameAtlas {
     /** Must match `ENEMY_NAME_SNAP_KEY` in ActionBars.lua. */
     const val CHORD = "ALT-CTRL-SHIFT-HOME"
-    const val CELL_W = 112
+    const val CELL_W = 116
     const val CELL_H = 22
     const val HEADER_H = 2
     const val HEADER_CELLS = 21

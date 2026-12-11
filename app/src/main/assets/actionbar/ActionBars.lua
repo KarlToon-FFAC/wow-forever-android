@@ -37,7 +37,7 @@ local EL = {
     NAME_BYTES = 24,
     ENTRIES = 12,
     SNAP_KEY = "ALT-CTRL-SHIFT-HOME",
-    CELL_W = 112,
+    CELL_W = 116,
     CELL_H = 22,
     HEADER_H = 2,
     PALETTE = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}},
@@ -45,6 +45,8 @@ local EL = {
     headerCells = {},
     cells = {},
     slots = {},
+    distAt = {},
+    distVal = {},
     seq = 0,
 }
 local PARTY_MAGIC, PARTY_ENTRIES, PARTY_NAME_BYTES = 0xA47, 5, 48
@@ -509,6 +511,11 @@ local lastName, lastRealm, lastID, nextIdentity, inWorld = nil, nil, nil, 0, fal
 local function plain(v, limit)
     return public(v) and type(v)=="string" and #v<=limit and v or ""
 end
+local function readable(fn, ...)
+    if not fn then return nil end
+    local ok, v = pcall(fn, ...)
+    if ok and public(v) then return v end
+end
 -- Forever returns first name and surname separately from UnitName. GetUnitName
 -- supplies the complete display string, including the client's separator.
 local nameConstants = Constants and Constants.CharacterNameSeparatorConsts
@@ -521,9 +528,9 @@ local function unitDisplayName(unit)
     first = plain(first, maxNameBytes)
     if full ~= "" and full ~= first then return full end
     if first == "" then return full end
-    if foreverNames then
+    if foreverNames or readable(UnitIsPlayer, unit) == false then
         local surname = plain(second, maxNameBytes)
-        if surname ~= "" and not first:find("%s") then
+        if surname ~= "" and surname ~= first then
             local separator = nameConstants and nameConstants.CHARACTERNAME_SURNAME_SEPARATOR
             if type(separator) ~= "string" or separator == "" then separator = " " end
             return plain(first .. separator .. surname, maxNameBytes)
@@ -596,11 +603,6 @@ local REUSE_DELAY = .75
 local GUID_GRACE = 12
 local guidOf, numberByGuid, reservedAt = {}, {}, {}
 local enemyElapsed, enemyDirty = 0, true
-local function readable(fn, ...)
-    if not fn then return nil end
-    local ok, v = pcall(fn, ...)
-    if ok and public(v) then return v end
-end
 local function nameplateIndex(unit)
     if type(unit) ~= "string" or not public(unit) then return end
     local u = tonumber(unit:match("^nameplate(%d+)$"))
@@ -696,6 +698,7 @@ local function release(u, reserve)
     if not k then return end
     unmount(k)
     enemies[k], unitOf[k], numberOf[u], threatOf[k], labelCache[k] = nil, nil, nil, nil, nil
+    EL.distAt[k], EL.distVal[k] = nil, nil
     local now = GetTime()
     freedAt[k] = now
     if reserve ~= false and guidOf[k] then reservedAt[k] = now else forget(k) end
@@ -912,6 +915,72 @@ local function attackable(unit)
     local reaction = readable(UnitReaction, unit, "player")
     return type(reaction) == "number" and reaction <= 4 and readable(UnitIsFriend, "player", unit) == false
 end
+function EL.isBoss(unit, cls)
+    if cls == 4 then return true end
+    local lv = readable(UnitLevel, unit) or (UnitEffectiveLevel and readable(UnitEffectiveLevel, unit))
+    if type(lv) == "number" and lv < 0 then return true end
+    if UnitIsBossMob and readable(UnitIsBossMob, unit) == true then return true end
+    for b = 1, 8 do
+        local bu = "boss" .. b
+        if readable(UnitExists, bu) and readable(UnitIsUnit, unit, bu) == true then return true end
+    end
+    return false
+end
+function EL.probeDistance(unit)
+    local anyFalse = false
+    if CheckInteractDistance then
+        local d3 = readable(CheckInteractDistance, unit, 3)
+        if d3 == true then return 1 elseif d3 == false then anyFalse = true end
+        local d2 = readable(CheckInteractDistance, unit, 2)
+        if d2 == true then return 1 elseif d2 == false then anyFalse = true end
+    end
+    local itemRange = C_Item and C_Item.IsItemInRange
+    if itemRange then
+        local r10 = readable(itemRange, 32321, unit)
+        if r10 == true then return 1 elseif r10 == false then anyFalse = true end
+        local r15 = readable(itemRange, 1251, unit)
+        if r15 == true then return 2 elseif r15 == false then anyFalse = true end
+        local r20 = readable(itemRange, 21519, unit)
+        if r20 == true then return 2 elseif r20 == false then anyFalse = true end
+    end
+    if CheckInteractDistance then
+        local d4 = readable(CheckInteractDistance, unit, 4)
+        if d4 == true then return 3 elseif d4 == false then anyFalse = true end
+    end
+    if itemRange then
+        local r30 = readable(itemRange, 1180, unit)
+        if r30 == true then return 3 elseif r30 == false then anyFalse = true end
+        local r40 = readable(itemRange, 28767, unit)
+        if r40 == true then return 4 elseif r40 == false then return 5 end
+    end
+    if LibStub and not EL.rcChecked then
+        EL.rcChecked = true
+        local ok, lib = pcall(LibStub, "LibRangeCheck-3.0", true)
+        if ok and type(lib) == "table" and lib.GetHarmMaxChecker then EL.rc = lib end
+    end
+    if EL.rc then
+        for tier, yds in ipairs({10, 20, 30, 40}) do
+            local okC, fn = pcall(EL.rc.GetHarmMaxChecker, EL.rc, yds, true)
+            if okC and type(fn) == "function" then
+                local inR = readable(fn, unit)
+                if inR == true then return tier elseif inR == false then anyFalse = true end
+            end
+        end
+    end
+    if UnitInRange then
+        local uir = readable(UnitInRange, unit)
+        if uir == true then return 4 elseif uir == false then return 5 end
+    end
+    return anyFalse and 4 or 0
+end
+function EL.distanceTier(k, unit)
+    local now = GetTime()
+    local due = EL.distAt[k]
+    if due and now < due and EL.distVal[k] ~= nil then return EL.distVal[k] end
+    local tier = EL.probeDistance(unit)
+    EL.distAt[k], EL.distVal[k] = now + 0.25, tier
+    return tier
+end
 local function updateUnit(u)
     local unit = "nameplate"..u
     if not readable(UnitExists, unit) then release(u); return end
@@ -934,6 +1003,7 @@ local function updateUnit(u)
     local state = enemies[k] or {}
     state.target = readable(UnitIsUnit, unit, "target") == true
     state.class = classCodes[readable(UnitClassification, unit) or ""] or 0
+    state.boss = EL.isBoss(unit, state.class)
     state.tap = readable(UnitIsTapDenied, unit) == true
     state.combat = readable(UnitAffectingCombat, unit) == true
     enemies[k] = state
@@ -1059,15 +1129,25 @@ end
 -- Readable string from a FontString GetText or a plain string field (Plater stores either).
 -- CRITICAL: always check issecretvalue BEFORE string comparison/length/concatenation; in Midnight
 -- instances FontString:GetText() returns a secret string whose `== ""` throws a Lua error.
+local function utf8Clip(s, limit)
+    if #s <= limit then return s end
+    local cut = limit
+    while cut > 0 do
+        local b = s:byte(cut+1)
+        if b and b >= 0x80 and b < 0xC0 then cut = cut - 1 else break end
+    end
+    return s:sub(1, cut)
+end
 function EL.cleanPlainName(v)
     if v == nil then return nil end
     if issecretvalue and issecretvalue(v) then return nil end
     if type(v) ~= "string" then return nil end
     local ok, s = pcall(function()
         if v == "" then return "" end
-        -- Strip WoW color escape tags if a nameplate FontString embedded them.
-        local cleaned = v:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
-        if not cleaned or cleaned == "" or #cleaned > maxNameBytes then return "" end
+        -- Strip WoW color escape tags and collapse wrapped newlines/spaces into single ASCII spaces.
+        local cleaned = v:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("[%c%s]+", " "):match("^%s*(.-)%s*$")
+        if not cleaned or cleaned == "" then return "" end
+        if #cleaned > maxNameBytes then cleaned = utf8Clip(cleaned, maxNameBytes) end
         return cleaned
     end)
     if ok and type(s) == "string" and s ~= "" then return s end
@@ -1095,19 +1175,21 @@ local function enemyUnitName(unit, isTarget)
     local ok, n = pcall(unitDisplayName, unit)
     local cleaned = ok and EL.cleanPlainName(n)
     if cleaned then return cleaned end
+    if GetUnitName then
+        local g = EL.cleanPlainName(readable(GetUnitName, unit, false))
+        if g then return g end
+    end
     local direct = EL.cleanPlainName(readable(UnitName, unit))
     if direct then return direct end
     if UnitNameUnmodified then
         local unmod = EL.cleanPlainName(readable(UnitNameUnmodified, unit))
         if unmod then return unmod end
     end
-    if GetUnitName then
-        local g = EL.cleanPlainName(readable(GetUnitName, unit, false))
-        if g then return g end
-    end
     if isTarget then
         local tok, tn = pcall(unitDisplayName, "target")
-        local tc = (tok and EL.cleanPlainName(tn)) or EL.cleanPlainName(readable(UnitName, "target"))
+        local tc = (tok and EL.cleanPlainName(tn))
+            or (GetUnitName and EL.cleanPlainName(readable(GetUnitName, "target", false)))
+            or EL.cleanPlainName(readable(UnitName, "target"))
             or (UnitNameUnmodified and EL.cleanPlainName(readable(UnitNameUnmodified, "target")))
         if tc then return tc end
     end
@@ -1185,7 +1267,7 @@ function EL.ensureAtlas()
         if cell.SetClipsChildren then cell:SetClipsChildren(true) end
         cell:SetSize(EL.CELL_W, EL.CELL_H)
         local fs = cell:CreateFontString(nil, "OVERLAY")
-        fs:SetFont(fontPath, 15, "")
+        fs:SetFont(fontPath, 13, "")
         fs:SetTextColor(1, 1, 1, 1)
         if fs.SetShadowOffset then fs:SetShadowOffset(0, 0) end
         fs:SetJustifyH("LEFT")
@@ -1193,8 +1275,8 @@ function EL.ensureAtlas()
         if fs.SetWordWrap then fs:SetWordWrap(false) end
         if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
         if fs.SetMaxLines then fs:SetMaxLines(1) end
-        fs:SetPoint("TOPLEFT", cell, "TOPLEFT", 3, -1)
-        fs:SetSize(EL.CELL_W - 6, EL.CELL_H - 2)
+        -- Anchor without fixed FontString width so space-separated names never word-break onto a hidden 2nd line; cell:SetClipsChildren clips cleanly.
+        fs:SetPoint("LEFT", cell, "LEFT", 3, 0)
         EL.cells[k] = cell
         EL.slots[k] = fs
     end
@@ -1248,18 +1330,28 @@ function EL.showAtlas()
             cell:ClearAllPoints()
             cell:SetPoint("TOPLEFT", af, "TOPLEFT", col * EL.CELL_W, -(EL.HEADER_H + row * EL.CELL_H))
             local unit = "nameplate" .. u
-            -- Pass raw UnitName directly to FontString:SetText so Midnight secret strings render cleanly.
-            local ok, rawName = pcall(UnitName, unit)
-            local hasRaw = ok and ((issecretvalue and issecretvalue(rawName)) or rawName ~= nil)
-            if hasRaw and pcall(fs.SetText, fs, rawName) then
-                -- rendered directly (plain or Midnight secret string)
-            elseif GetUnitName then
+            -- Forever 1.60.1 splits space-separated names across UnitName's two return values (first, surname);
+            -- GetUnitName(unit, false) returns the complete joined display string (plain or Midnight secret string).
+            local drawn = false
+            if GetUnitName then
                 local gok, gName = pcall(GetUnitName, unit, false)
-                local hasG = gok and ((issecretvalue and issecretvalue(gName)) or gName ~= nil)
-                if not (hasG and pcall(fs.SetText, fs, gName)) then fs:SetText("") end
-            else
-                fs:SetText("")
+                local hasG = gok and ((issecretvalue and issecretvalue(gName)) or (type(gName) == "string" and gName ~= ""))
+                if hasG and pcall(fs.SetText, fs, gName) then drawn = true end
             end
+            if not drawn and UnitName then
+                local ok, n1, n2 = pcall(UnitName, unit)
+                if ok then
+                    if public(n1) and type(n1) == "string" and n1 ~= "" and public(n2) and type(n2) == "string" and n2 ~= "" and n2 ~= n1
+                        and (foreverNames or readable(UnitIsPlayer, unit) == false) then
+                        local sep = nameConstants and nameConstants.CHARACTERNAME_SURNAME_SEPARATOR
+                        if type(sep) ~= "string" or sep == "" then sep = " " end
+                        drawn = pcall(fs.SetText, fs, n1 .. sep .. n2)
+                    elseif (issecretvalue and issecretvalue(n1)) or (type(n1) == "string" and n1 ~= "") then
+                        drawn = pcall(fs.SetText, fs, n1)
+                    end
+                end
+            end
+            if not drawn then fs:SetText("") end
             cell:Show()
         else
             hc:SetColorTexture(0, 0, 0, 1)
@@ -1275,28 +1367,26 @@ function EL.showAtlas()
     EL.hideAt = GetTime() + 0.24
     af:Show()
 end
-local function utf8Clip(s, limit)
-    if #s <= limit then return s end
-    local cut = limit
-    while cut > 0 do
-        local b = s:byte(cut+1)
-        if b and b >= 0x80 and b < 0xC0 then cut = cut - 1 else break end
-    end
-    return s:sub(1, cut)
-end
--- Enemy level + name trailer for the nearby-enemies radial menu (below threat holder cells).
+-- Enemy level + name + boss/distance trailer for enemy menus and enemy monitor (below threat holder cells).
 function EL.publishLabels()
     local pos,sum=EL.start,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
     emit(0xE4C); emit(1); emit(EL.ENTRIES); emit(0)
     for k=1,EL.ENTRIES do
-        local level, name = 0, ""
+        local level, name, isBoss, dist = 0, "", false, 0
         local u = unitOf[k]
-        if enemies[k] and u then
+        local state = enemies[k]
+        if state and u then
             local unit = "nameplate"..u
-            local lv = readable(UnitLevel, unit)
-            if type(lv) == "number" and lv > 0 then level = math.min(255, math.floor(lv)) end
-            local ok, n = pcall(enemyUnitName, unit, enemies[k].target == true)
+            local lv = readable(UnitLevel, unit) or (UnitEffectiveLevel and readable(UnitEffectiveLevel, unit))
+            if type(lv) == "number" then
+                if lv < 0 then level = 255
+                elseif lv > 0 then level = math.min(254, math.floor(lv)) end
+            end
+            isBoss = state.boss == true or level == 255 or EL.isBoss(unit, state.class)
+            state.boss = isBoss
+            dist = EL.distanceTier(k, unit)
+            local ok, n = pcall(enemyUnitName, unit, state.target == true)
             if ok and type(n) == "string" and n ~= "" then name = utf8Clip(n, EL.NAME_BYTES) end
             local guid = guidOf[k]
             local cached = labelCache[k]
@@ -1316,7 +1406,8 @@ function EL.publishLabels()
             end
             if level > 0 and labelCache[k] then labelCache[k].level = level end
         end
-        emit(level); emit(#name)
+        local levelWord = level + (isBoss and 256 or 0) + dist * 512
+        emit(levelWord); emit(#name)
         for i=1,EL.NAME_BYTES do
             local b = name:byte(i) or 0
             emit(b)

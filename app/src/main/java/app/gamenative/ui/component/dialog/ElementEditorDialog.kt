@@ -106,6 +106,8 @@ fun ElementEditorDialog(
     val originalModeShiftTarget = remember(element) { element.modeShiftTarget }
     val originalPartyLayout = remember(element) { element.partyMonitorLayout }
     val originalPartyShowSelf = remember(element) { element.isPartyMonitorShowSelf }
+    val originalEnemyLayout = remember(element) { element.enemyMonitorLayout }
+    val originalEnemyMaxCount = remember(element) { element.enemyMonitorMaxCount }
     val originalActionSlot = remember(element) { element.actionBarSlot }
     val originalWowIconKey = remember(element) { element.wowIconKey }
     val originalShowIconLabel = remember(element) { element.showIconLabel }
@@ -137,6 +139,8 @@ fun ElementEditorDialog(
     var editingMenu by remember(element) { mutableStateOf<RadialMenu?>(null) }
     var partyLayout by remember(element) { mutableIntStateOf(element.partyMonitorLayout) }
     var partyShowSelf by remember(element) { mutableStateOf(element.isPartyMonitorShowSelf) }
+    var enemyLayout by remember(element) { mutableIntStateOf(element.enemyMonitorLayout) }
+    var enemyMaxCount by remember(element) { mutableIntStateOf(element.enemyMonitorMaxCount) }
 
     val defaultMenuId = view.profile?.defaultRadialMenu?.id ?: RadialMenu.DEFAULT_ID
     val selectedMenu = if (radialMenuId == RadialMenu.DEFAULT_ID) menus.find { it.id == defaultMenuId }
@@ -300,6 +304,8 @@ fun ElementEditorDialog(
         element.setStickSensitivity(stickX, stickY)
         element.partyMonitorLayout = partyLayout
         element.isPartyMonitorShowSelf = partyShowSelf
+        element.enemyMonitorLayout = enemyLayout
+        element.enemyMonitorMaxCount = enemyMaxCount
 
         if (element.type != selectedType) {
             element.setTypeWithoutReset(selectedType)
@@ -371,6 +377,11 @@ fun ElementEditorDialog(
         element.isPartyMonitorShowSelf = partyShowSelf
         view.invalidate()
     }
+    LaunchedEffect(enemyLayout, enemyMaxCount) {
+        element.enemyMonitorLayout = enemyLayout
+        element.enemyMonitorMaxCount = enemyMaxCount
+        view.invalidate()
+    }
     LaunchedEffect(showIconLabel, iconLabelScale, actionSlot, wowIconKey, selectedType) {
         element.actionBarSlot = if (selectedType == ControlElement.Type.BUTTON) actionSlot else 0
         element.wowIconKey = wowIconKey
@@ -392,6 +403,7 @@ fun ElementEditorDialog(
             ControlElement.Type.NOTEBOOK_TOUCHPAD -> "笔记本触摸板"
             ControlElement.Type.MOUSE_WHEEL -> "独立滚轮"
             ControlElement.Type.PARTY_MONITOR -> stringResource(R.string.party_monitor_control)
+            ControlElement.Type.ENEMY_MONITOR -> stringResource(R.string.enemy_monitor_control)
         }
     }
 
@@ -502,7 +514,8 @@ fun ElementEditorDialog(
                                         ControlElement.Type.NOTEBOOK_TOUCHPAD,
                                         ControlElement.Type.TRACKPAD,
                                         ControlElement.Type.RANGE_BUTTON,
-                                        ControlElement.Type.PARTY_MONITOR -> ControlElement.Shape.ROUND_RECT
+                                        ControlElement.Type.PARTY_MONITOR,
+                                        ControlElement.Type.ENEMY_MONITOR -> ControlElement.Shape.ROUND_RECT
                                         else -> currentShape
                                     }
                                     element.setTypeWithoutReset(newType)
@@ -559,39 +572,134 @@ fun ElementEditorDialog(
                     when (selectedTab) {
                         EditorTab.FUNCTION -> {
                             when {
-                                selectedType == ControlElement.Type.PARTY_MONITOR -> {
-                                    EditorSectionCard("队友网格配置") {
-                                        Text(
-                                            text = "网格排列样式",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                                        )
-                                        val layouts = listOf(
-                                            PartyMonitorFace.LAYOUT_GRID_2X3 to "双列网格",
-                                            PartyMonitorFace.LAYOUT_VERTICAL_1X5 to "单列纵向",
-                                            PartyMonitorFace.LAYOUT_HORIZONTAL_5X1 to "单行横向",
-                                        )
+                                selectedType == ControlElement.Type.PARTY_MONITOR ||
+                                    selectedType == ControlElement.Type.ENEMY_MONITOR -> {
+                                    EditorSectionCard("监控面板模式") {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            layouts.forEach { (id, title) ->
-                                                CompactChoiceChip(
-                                                    label = title,
-                                                    selected = partyLayout == id,
-                                                    onClick = { partyLayout = id; hasUnsavedChanges = true },
+                                            val partyIdx = types.indexOf(ControlElement.Type.PARTY_MONITOR)
+                                            val enemyIdx = types.indexOf(ControlElement.Type.ENEMY_MONITOR)
+                                            CompactChoiceChip(
+                                                label = "队友监控",
+                                                selected = selectedType == ControlElement.Type.PARTY_MONITOR,
+                                                onClick = {
+                                                    if (partyIdx >= 0 && currentTypeIndex != partyIdx) {
+                                                        currentTypeIndex = partyIdx
+                                                        currentShape = ControlElement.Shape.ROUND_RECT
+                                                        element.setTypeWithoutReset(ControlElement.Type.PARTY_MONITOR)
+                                                        hasUnsavedChanges = true
+                                                        view.invalidate()
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            CompactChoiceChip(
+                                                label = "敌人监控",
+                                                selected = selectedType == ControlElement.Type.ENEMY_MONITOR,
+                                                onClick = {
+                                                    if (enemyIdx >= 0 && currentTypeIndex != enemyIdx) {
+                                                        currentTypeIndex = enemyIdx
+                                                        currentShape = ControlElement.Shape.ROUND_RECT
+                                                        element.setTypeWithoutReset(ControlElement.Type.ENEMY_MONITOR)
+                                                        hasUnsavedChanges = true
+                                                        view.invalidate()
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                    if (selectedType == ControlElement.Type.PARTY_MONITOR) {
+                                        EditorSectionCard("队友网格配置") {
+                                            Text(
+                                                text = "网格排列样式",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                            )
+                                            val layouts = listOf(
+                                                PartyMonitorFace.LAYOUT_GRID_2X3 to "双列网格",
+                                                PartyMonitorFace.LAYOUT_VERTICAL_1X5 to "单列纵向",
+                                                PartyMonitorFace.LAYOUT_HORIZONTAL_5X1 to "单行横向",
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                layouts.forEach { (id, title) ->
+                                                    CompactChoiceChip(
+                                                        label = title,
+                                                        selected = partyLayout == id,
+                                                        onClick = { partyLayout = id; hasUnsavedChanges = true },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+                                            SettingsSwitch(
+                                                colors = settingsTileColors(),
+                                                title = { Text("包含自己") },
+                                                subtitle = { Text("常驻显示血量百分比、职业颜色与仇恨警戒，点击直接选中") },
+                                                state = partyShowSelf,
+                                                onCheckedChange = { partyShowSelf = it; hasUnsavedChanges = true },
+                                            )
+                                        }
+                                    } else {
+                                        EditorSectionCard("敌人网格配置") {
+                                            Text(
+                                                text = "网格排列样式",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                            )
+                                            val enemyLayouts = listOf(
+                                                app.gamenative.actionbar.EnemyMonitorFace.LAYOUT_GRID_2X4 to "双列网格",
+                                                app.gamenative.actionbar.EnemyMonitorFace.LAYOUT_GRID_4X2 to "四列网格",
+                                                app.gamenative.actionbar.EnemyMonitorFace.LAYOUT_VERTICAL_1X8 to "单列纵向",
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                enemyLayouts.forEach { (id, title) ->
+                                                    CompactChoiceChip(
+                                                        label = title,
+                                                        selected = enemyLayout == id,
+                                                        onClick = { enemyLayout = id; hasUnsavedChanges = true },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Text(
+                                                    text = "显示上限 $enemyMaxCount 个",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.width(104.dp),
+                                                )
+                                                Slider(
+                                                    value = enemyMaxCount.toFloat(),
+                                                    onValueChange = {
+                                                        enemyMaxCount = app.gamenative.actionbar.EnemyMonitorFace.clampMaxCount(it.roundToInt())
+                                                        hasUnsavedChanges = true
+                                                    },
+                                                    valueRange = 1f..app.gamenative.actionbar.EnemyMonitorFace.MAX_DISPLAY_COUNT.toFloat(),
+                                                    steps = app.gamenative.actionbar.EnemyMonitorFace.MAX_DISPLAY_COUNT - 2,
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }
+                                            Text(
+                                                text = "最多显示 8 个敌人；优先显示 Boss、距离最近与高等级敌人，带仇恨底色与当前目标高亮，点击格子直接选中",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                            )
                                         }
-                                        SettingsSwitch(
-                                            colors = settingsTileColors(),
-                                            title = { Text("包含自己") },
-                                            subtitle = { Text("常驻显示血量百分比、职业颜色与仇恨警戒，点击直接选中") },
-                                            state = partyShowSelf,
-                                            onCheckedChange = { partyShowSelf = it; hasUnsavedChanges = true },
-                                        )
                                     }
                                 }
                                 selectedType == ControlElement.Type.MODE_SHIFT -> {
@@ -959,7 +1067,9 @@ fun ElementEditorDialog(
                                         }
                                     }
                                 }
-                                if (selectedType != ControlElement.Type.PARTY_MONITOR) {
+                                if (selectedType != ControlElement.Type.PARTY_MONITOR &&
+                                    selectedType != ControlElement.Type.ENEMY_MONITOR
+                                ) {
                                     val strokeWidthItems = listOf(
                                         stringResource(R.string.control_stroke_width_thin),
                                         stringResource(R.string.control_stroke_width_default),
@@ -1390,6 +1500,8 @@ fun ElementEditorDialog(
                     element.modeShiftTarget = originalModeShiftTarget
                     element.partyMonitorLayout = originalPartyLayout
                     element.isPartyMonitorShowSelf = originalPartyShowSelf
+                    element.enemyMonitorLayout = originalEnemyLayout
+                    element.enemyMonitorMaxCount = originalEnemyMaxCount
                     element.shape = originalShape
                     if (originalType == ControlElement.Type.RANGE_BUTTON) {
                         element.setRange(originalRange)

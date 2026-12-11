@@ -525,6 +525,8 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 if (elementJSONObject.has("shooterJoystickSize")) element.setShooterJoystickSize((float)elementJSONObject.getDouble("shooterJoystickSize"));
                 if (elementJSONObject.has("partyLayout")) element.setPartyMonitorLayout(elementJSONObject.optInt("partyLayout", 0));
                 if (elementJSONObject.has("partyShowSelf")) element.setPartyMonitorShowSelf(elementJSONObject.optBoolean("partyShowSelf", true));
+                if (elementJSONObject.has("enemyLayout")) element.setEnemyMonitorLayout(elementJSONObject.optInt("enemyLayout", 0));
+                if (elementJSONObject.has("enemyMaxCount")) element.setEnemyMonitorMaxCount(elementJSONObject.optInt("enemyMaxCount", app.gamenative.actionbar.EnemyMonitorFace.DEFAULT_MAX_COUNT));
                 if (elementJSONObject.has("buttonColor")) {
                     element.setButtonColor(ControlElement.parseRgbColor(elementJSONObject.get("buttonColor"), ControlElement.DEFAULT_BUTTON_COLOR));
                 }

@@ -67,6 +67,42 @@ class EnemyLabelWireTest {
         assertEquals("", enemies.slot(1)!!.unitName)
     }
 
+    @Test fun decodesSpaceSeparatedNamesBossFlagSkullLevelAndDistanceTiers() {
+        val words = paddedEnemyWords()
+        // Entry 1: Lv.24 dungeon Boss "巴基尔 斯瑞德" at melee distance (tier 1) -> 24 + 256 + 1*512
+        // Entry 2: Skull-level Boss "卡姆 深怒" at mid distance (tier 3) -> 255 + 256 + 3*512
+        // Entry 3: Lv.23 trash "迪菲亚 巫师" at far distance (tier 5) -> 23 + 0 + 5*512
+        writeLabels(
+            words,
+            listOf(
+                (24 + 256 + EnemySlot.DIST_MELEE * 512) to "巴基尔 斯瑞德",
+                (EnemySlot.SKULL_LEVEL + 256 + EnemySlot.DIST_MID * 512) to "卡姆 深怒",
+                (23 + EnemySlot.DIST_FAR * 512) to "迪菲亚 巫师",
+            ),
+        )
+        val enemies = WirePixels(words, slots, extraRows = labelExtraRows(), threatRows = true).decode()!!.enemies!!
+        val boss1 = enemies.slot(1)!!
+        assertEquals(24, boss1.level)
+        assertEquals("巴基尔 斯瑞德", boss1.unitName)
+        assertTrue(boss1.isBoss)
+        org.junit.Assert.assertFalse(boss1.skullLevel)
+        assertEquals(EnemySlot.DIST_MELEE, boss1.distanceTier)
+
+        val boss2 = enemies.slot(2)!!
+        assertEquals(EnemySlot.SKULL_LEVEL, boss2.level)
+        assertTrue(boss2.skullLevel)
+        assertTrue(boss2.isBoss)
+        assertEquals(999, boss2.effectiveSortLevel)
+        assertEquals("卡姆 深怒", boss2.unitName)
+        assertEquals(EnemySlot.DIST_MID, boss2.distanceTier)
+
+        val mob3 = enemies.slot(3)!!
+        assertEquals(23, mob3.level)
+        org.junit.Assert.assertFalse(mob3.isBoss)
+        assertEquals("迪菲亚 巫师", mob3.unitName)
+        assertEquals(EnemySlot.DIST_FAR, mob3.distanceTier)
+    }
+
     /** Base enemy fixture padded far enough for the label trailer under threat rows. */
     private fun paddedEnemyWords(): MutableList<Int> {
         val base = WirePixels.csv("relay-enemy-frame.csv").single().toMutableList()

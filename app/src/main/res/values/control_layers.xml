@@ -12,6 +12,7 @@
     <string name="control_layer_c">Layer C</string>
     <string name="control_layer_d">Layer D</string>
     <string name="party_monitor_control">Party grid monitor</string>
+    <string name="enemy_monitor_control">Enemy grid monitor</string>
     <string name="mode_shift_button">Mode key</string>
     <string name="mode_shift_target">Target layer</string>
     <string name="mode_shift_target_hint">Configure the behavior for physical and virtual keys together in the quick menu.</string>

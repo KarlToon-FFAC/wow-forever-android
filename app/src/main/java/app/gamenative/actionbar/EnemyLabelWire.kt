@@ -16,7 +16,12 @@ internal object EnemyLabelWire {
     const val ENTRY_CELLS = 2 + NAME_BYTES
     const val CELLS = 4 + ENTRIES * ENTRY_CELLS + 1
 
-    data class Label(val level: Int, val name: String)
+    data class Label(
+        val level: Int,
+        val name: String,
+        val boss: Boolean = false,
+        val distanceTier: Int = 0,
+    )
 
     /** First cell: two pixel rows below the threat holder cells for an action frame of [count] slots. */
     fun start(count: Int): Int = (EnemyThreat.holderRow(count) + 2) * WireGrid.COLUMNS
@@ -30,10 +35,13 @@ internal object EnemyLabelWire {
         val out = HashMap<Int, Label>(count)
         for (e in 0 until ENTRIES) {
             val base = start + 4 + e * ENTRY_CELLS
-            val level = grid.word(base)
+            val rawLevel = grid.word(base)
             val size = grid.word(base + 1)
-            if (level > 255 || size > NAME_BYTES) return null
-            sum = wireSum(wireSum(sum, level), size)
+            val distanceTier = rawLevel ushr 9
+            if (distanceTier > EnemySlot.DIST_FAR || size > NAME_BYTES) return null
+            val level = rawLevel and 0xFF
+            val boss = (rawLevel and 256) != 0
+            sum = wireSum(wireSum(sum, rawLevel), size)
             val bytes = ByteArray(size)
             var nameOk = size == 0 || size <= NAME_BYTES
             for (i in 0 until NAME_BYTES) {
@@ -50,7 +58,7 @@ internal object EnemyLabelWire {
                 val name = if (!nameOk || size == 0) "" else try {
                     bytes.decodeToString(0, size, true)
                 } catch (_: java.nio.charset.CharacterCodingException) { "" }
-                out[e + 1] = Label(level, name)
+                out[e + 1] = Label(level, name, boss, distanceTier)
             }
         }
         if (sum != grid.word(start + CELLS - 1)) return null
@@ -61,7 +69,12 @@ internal object EnemyLabelWire {
         if (frame == null || labels.isNullOrEmpty()) return frame
         return frame.copy(slots = frame.slots.map { s ->
             val label = labels[s.index] ?: return@map s
-            s.copy(level = label.level, unitName = label.name)
+            s.copy(
+                level = label.level,
+                unitName = label.name,
+                boss = s.boss || label.boss,
+                distanceTier = label.distanceTier,
+            )
         })
     }
 }

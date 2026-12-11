@@ -104,6 +104,30 @@ class ActionBarAddonTest {
         assertTrue(ActionBarAddon.collectParty(withMonitor))
     }
 
+    @Test fun enemyMonitorElementTurnsOnEnemyAndThreatSyncAndFullNameAtlas() {
+        val withEnemyMonitor = JSONObject().put(
+            "elements",
+            JSONArray().put(JSONObject().put("type", "ENEMY_MONITOR")),
+        )
+        val enemies = ActionBarAddon.collectEnemies(withEnemyMonitor)
+        assertEquals((1..12).toList(), enemies.keys.toList())
+        assertTrue(ActionBarAddon.collectThreat(withEnemyMonitor))
+        assertEquals(
+            "local _, ns = ...\nns.slots = {}\nns.party = true\nns.enemy = {count=12, threat=true, dirs={}}\n",
+            ActionBarAddon.slotsLua(emptyList(), enemies, threat = true),
+        )
+
+        // Regression guard for Forever 1.60.1 space-separated enemy names: WFP_EnemyNameAtlas must
+        // query GetUnitName(unit, false) BEFORE UnitName(unit), because UnitName splits first/surname.
+        val assetsDir = listOf(java.io.File("src/main/assets"), java.io.File("app/src/main/assets"))
+            .first { it.isDirectory }
+        val lua = java.io.File(assetsDir, "actionbar/ActionBars.lua").readText(Charsets.UTF_8)
+        val showAtlasBody = lua.substringAfter("function EL.showAtlas()").substringBefore("\nend\n")
+        val getUnitNamePos = showAtlasBody.indexOf("pcall(GetUnitName, unit, false)")
+        val unitNamePos = showAtlasBody.indexOf("pcall(UnitName, unit)")
+        assertTrue("Expected GetUnitName before UnitName in EL.showAtlas()", getUnitNamePos in 0 until unitNamePos)
+    }
+
     @Test fun bundledLuaFilesStayStrictlyBelowLua51TwoHundredLocalLimit() {
         val assetsDir = listOf(java.io.File("src/main/assets"), java.io.File("app/src/main/assets"))
             .first { it.isDirectory }

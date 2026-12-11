@@ -679,7 +679,10 @@ public class InputControlsView extends View {
                     // Hide STICK elements replaced by container shooter mode
                     if (!isInCurrentLayer(element) || isStickHiddenByShooterMode(element)) continue;
                     element.draw(canvas);
-                    if (element.getType() == ControlElement.Type.PARTY_MONITOR) hasPartyMonitor = true;
+                    if (element.getType() == ControlElement.Type.PARTY_MONITOR
+                            || element.getType() == ControlElement.Type.ENEMY_MONITOR) {
+                        hasPartyMonitor = true;
+                    }
                 }
                 if (!editMode && hasPartyMonitor) {
                     postInvalidateDelayed(120);

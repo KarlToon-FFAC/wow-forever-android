@@ -17,6 +17,9 @@ object EnemyPalette {
         0xF8FAFC, 0xA78BFA, 0xA3E635, 0x2DD4BF, 0xF87171, 0xD97706,
     )
     const val TARGET = 0xFFFFD21A.toInt()
+    const val BOSS_FILL = 0xFFB91C1C.toInt()
+    const val BOSS_GOLD = 0xFFFBBF24.toInt()
+    const val BOSS_TEXT = 0xFFFEF08A.toInt()
     @JvmStatic fun color(index: Int): Int =
         if (index in 1..colors.size) 0xFF000000.toInt() or colors[index - 1] else Color.GRAY
 }
@@ -26,6 +29,7 @@ object EnemyBadge {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val dashes = DashPathEffect(floatArrayOf(6f, 5f), 0f)
     private val diamond = Path()
+    private val crown = Path()
 
     internal fun draw(canvas: Canvas, index: Int, x: Float, y: Float, side: Float, enemy: EnemySlot?, alpha: Int = 255) {
         if (side < 2f || alpha <= 0) return
@@ -54,12 +58,23 @@ object EnemyBadge {
             paint.alpha = a
             canvas.drawCircle(x, y, radius * 1.3f, paint)
         }
+        if (enemy.isBoss) {
+            paint.color = EnemyPalette.BOSS_FILL; paint.alpha = a
+            canvas.drawCircle(x, y, radius * 1.2f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = maxOf(1f, radius * .11f)
+            paint.color = EnemyPalette.BOSS_GOLD; paint.alpha = a
+            canvas.drawCircle(x, y, radius * 1.2f, paint)
+            paint.style = Paint.Style.FILL
+        }
         paint.color = Color.BLACK; paint.alpha = a
         canvas.drawCircle(x, y, radius * 1.1f, paint)
         paint.color = color; paint.alpha = a
         canvas.drawCircle(x, y, radius * .92f, paint)
         drawNumber(canvas, index, x, y, radius, Color.argb(a, 255, 255, 255), a)
-        if (enemy.elite) {
+        if (enemy.isBoss) {
+            drawBossCrown(canvas, x + radius * .80f, y - radius * .80f, radius * .46f, a)
+        } else if (enemy.elite) {
             val s = radius * .36f
             val cx = x + radius * .82f
             val cy = y - radius * .82f
@@ -71,6 +86,77 @@ object EnemyBadge {
             canvas.drawPath(diamond, paint)
             paint.style = Paint.Style.FILL
         }
+    }
+
+    private fun drawBossCrown(canvas: Canvas, cx: Float, cy: Float, s: Float, alpha: Int) {
+        val w = s * 1.05f
+        val h = s * 0.88f
+        crown.rewind()
+        crown.moveTo(cx - w * 0.85f, cy + h * 0.72f)
+        crown.lineTo(cx - w, cy - h * 0.45f)
+        crown.lineTo(cx - w * 0.42f, cy + h * 0.08f)
+        crown.lineTo(cx, cy - h * 0.90f)
+        crown.lineTo(cx + w * 0.42f, cy + h * 0.08f)
+        crown.lineTo(cx + w, cy - h * 0.45f)
+        crown.lineTo(cx + w * 0.85f, cy + h * 0.72f)
+        crown.close()
+        paint.style = Paint.Style.FILL
+        paint.color = EnemyPalette.BOSS_GOLD
+        paint.alpha = alpha
+        canvas.drawPath(crown, paint)
+        paint.color = EnemyPalette.BOSS_FILL
+        paint.alpha = alpha
+        canvas.drawRect(cx - w * 0.75f, cy + h * 0.30f, cx + w * 0.75f, cy + h * 0.68f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(1f, s * 0.26f)
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = Color.BLACK
+        paint.alpha = alpha
+        canvas.drawPath(crown, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    /**
+     * Draws a compact crimson-gold "BOSS" badge pill anchored by its top-right corner,
+     * returning the horizontal width consumed.
+     */
+    internal fun drawBossPill(
+        canvas: Canvas,
+        rightX: Float,
+        topY: Float,
+        textSize: Float,
+        density: Float,
+        alpha: Int = 255,
+    ): Float {
+        if (alpha <= 0 || textSize <= 1f) return 0f
+        val tag = "BOSS"
+        paint.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        paint.textSize = textSize
+        paint.textAlign = Paint.Align.CENTER
+        paint.style = Paint.Style.FILL
+        val tw = paint.measureText(tag)
+        val padX = 2.6f * density
+        val padY = 1.0f * density
+        val textH = (-paint.ascent() + paint.descent()).coerceAtLeast(1f)
+        val pillW = tw + padX * 2f
+        val pillH = textH + padY * 2f
+        val left = rightX - pillW
+        val bottom = topY + pillH
+        val corner = minOf(3f * density, pillH * 0.35f)
+        paint.color = EnemyPalette.BOSS_FILL
+        paint.alpha = (alpha * 235) / 255
+        canvas.drawRoundRect(left, topY, rightX, bottom, corner, corner, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(0.9f, 0.95f * density)
+        paint.color = EnemyPalette.BOSS_GOLD
+        paint.alpha = alpha
+        canvas.drawRoundRect(left, topY, rightX, bottom, corner, corner, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = EnemyPalette.BOSS_TEXT
+        paint.alpha = alpha
+        val baseline = topY + padY - paint.ascent()
+        canvas.drawText(tag, (left + rightX) * 0.5f, baseline, paint)
+        return pillW
     }
 
     private fun drawNumber(canvas: Canvas, index: Int, x: Float, y: Float, radius: Float, fill: Int, outlineAlpha: Int) {

@@ -12,6 +12,7 @@
     <string name="control_layer_c">C 层</string>
     <string name="control_layer_d">D 层</string>
     <string name="party_monitor_control">队友状态网格</string>
+    <string name="enemy_monitor_control">敌人状态网格</string>
     <string name="mode_shift_button">模式切换键</string>
     <string name="mode_shift_target">目标操作层</string>
     <string name="mode_shift_target_hint">实体键和虚拟键的行为可在游戏快捷菜单中统一设置。</string>

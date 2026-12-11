@@ -255,18 +255,28 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     private val enemyNameTintFilters = HashMap<Int, PorterDuffColorFilter>(12)
     private val enemyNameRect = RectF()
 
+    private fun enemyLevelHeader(slot: app.gamenative.actionbar.EnemySlot): String = when {
+        slot.isBoss && slot.skullLevel -> "BOSS·??"
+        slot.isBoss && slot.level > 0 -> "BOSS·Lv.${slot.level}"
+        slot.isBoss -> "BOSS"
+        slot.skullLevel -> "Lv.??"
+        slot.level > 0 -> "Lv.${slot.level}"
+        else -> ""
+    }
+
     private fun enemySubtitleLines(enemy: Int, maxWidth: Float): Int {
         val slot = EnemySync.slot(enemy) ?: return 0
-        val level = slot.level
+        val header = enemyLevelHeader(slot)
         val name = slot.unitName.trim()
         val rawBmp = if (name.isEmpty()) EnemySync.nameBitmap(enemy) else null
         val hasBmp = rawBmp != null && !rawBmp.isRecycled && rawBmp.width > 0 && rawBmp.height > 0
-        if (level <= 0 && name.isEmpty() && !hasBmp) return 0
-        if (hasBmp) return if (level > 0) 2 else 1
-        if (level > 0 && name.isNotEmpty()) {
+        if (header.isEmpty() && name.isEmpty() && !hasBmp) return 0
+        if (hasBmp) return if (header.isNotEmpty()) 2 else 1
+        if (slot.isBoss && name.isNotEmpty()) return 2
+        if (slot.level > 0 && name.isNotEmpty()) {
             val oldSize = textPaint.textSize
             textPaint.textSize = (textSizePx * 0.68f).coerceAtLeast(6.5f * density)
-            val wraps = textPaint.measureText("$level $name") > maxWidth.coerceAtLeast(1f)
+            val wraps = textPaint.measureText("${slot.level} $name") > maxWidth.coerceAtLeast(1f)
             textPaint.textSize = oldSize
             return if (wraps) 2 else 1
         }
@@ -277,11 +287,12 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     private fun drawEnemySubtitle(canvas: Canvas, enemy: Int, x: Float, top: Float, maxWidth: Float, maxHeight: Float) {
         if (maxHeight <= 1f) return
         val slot = EnemySync.slot(enemy) ?: return
-        val level = slot.level
+        val header = enemyLevelHeader(slot)
+        val isBoss = slot.isBoss
         val name = slot.unitName.trim()
         val rawBmp = if (name.isEmpty()) EnemySync.nameBitmap(enemy) else null
         val nameBmp = rawBmp?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
-        if (level <= 0 && name.isEmpty() && nameBmp == null) return
+        if (header.isEmpty() && name.isEmpty() && nameBmp == null) return
         val oldSize = textPaint.textSize
         val oldBold = textPaint.isFakeBoldText
         val oldColor = textPaint.color
@@ -289,22 +300,27 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.isFakeBoldText = false
         val color = enemyColor(enemy)
+        val headerColor = if (isBoss) EnemyPalette.BOSS_GOLD else color
         textPaint.color = color
         val width = maxWidth.coerceAtLeast(1f)
-        val twoLineCandidate = (nameBmp != null && level > 0) || (level > 0 && name.isNotEmpty())
+        val twoLineCandidate = (nameBmp != null && header.isNotEmpty()) || (header.isNotEmpty() && name.isNotEmpty())
         val desiredSize = if (twoLineCandidate) min(textSizePx * 0.68f, maxHeight * 0.40f) else min(textSizePx * 0.72f, maxHeight * 0.76f)
         textPaint.textSize = desiredSize.coerceAtLeast(min(6.5f * density, maxHeight * 0.36f))
         var lineH = (-textPaint.ascent() + textPaint.descent()).coerceAtLeast(1f)
         if (nameBmp != null) {
             val shadowPad = (0.8f * density).coerceAtMost(maxHeight * 0.06f)
             var bmpTop = top
-            if (level > 0) {
+            if (header.isNotEmpty()) {
                 val maxLvH = (maxHeight * 0.46f).coerceAtLeast(1f)
                 if (lineH > maxLvH) {
                     textPaint.textSize *= (maxLvH / lineH)
                     lineH = (-textPaint.ascent() + textPaint.descent()).coerceAtLeast(1f)
                 }
-                canvas.drawText("Lv.$level", x, top - textPaint.ascent(), textPaint)
+                textPaint.color = headerColor
+                textPaint.isFakeBoldText = isBoss
+                canvas.drawText(fitLabel(header, width), x, top - textPaint.ascent(), textPaint)
+                textPaint.color = color
+                textPaint.isFakeBoldText = false
                 bmpTop = top + lineH + 0.35f * density
             }
             val availH = ((top + maxHeight) - bmpTop - shadowPad).coerceAtLeast(1f)
@@ -321,21 +337,28 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             enemyNameRect.set(left, bmpTop, left + drawW, bmpTop + drawH)
             canvas.drawBitmap(nameBmp, null, enemyNameRect, enemyNameTintPaint)
         } else {
-            val line = buildString {
-                if (level > 0) append(level)
-                if (level > 0 && name.isNotEmpty()) append(' ')
-                append(name)
+            val singleLine = if (isBoss) {
+                if (name.isEmpty()) header else "$header $name"
+            } else {
+                buildString {
+                    if (slot.level > 0) append(if (slot.skullLevel) "??" else slot.level)
+                    if (slot.level > 0 && name.isNotEmpty()) append(' ')
+                    append(name)
+                }
             }
-            if (line.isNotEmpty()) {
-                if (level > 0 && name.isNotEmpty() && textPaint.measureText(line) > width) {
+            if (singleLine.isNotEmpty()) {
+                if (header.isNotEmpty() && name.isNotEmpty() && (isBoss || textPaint.measureText(singleLine) > width)) {
                     val maxLineH = ((maxHeight - 0.35f * density) * 0.5f).coerceAtLeast(1f)
                     if (lineH > maxLineH) {
                         textPaint.textSize *= (maxLineH / lineH)
                         lineH = (-textPaint.ascent() + textPaint.descent()).coerceAtLeast(1f)
                     }
-                    val lv = "Lv.$level"
+                    textPaint.color = headerColor
+                    textPaint.isFakeBoldText = isBoss
+                    canvas.drawText(fitLabel(header, width), x, top - textPaint.ascent(), textPaint)
+                    textPaint.color = color
+                    textPaint.isFakeBoldText = false
                     val nameFitted = fitLabel(name, width)
-                    canvas.drawText(lv, x, top - textPaint.ascent(), textPaint)
                     if (nameFitted.isNotEmpty()) {
                         val line2Top = top + lineH + 0.35f * density
                         val baseline2 = (line2Top - textPaint.ascent()).coerceAtMost(top + maxHeight - textPaint.descent())
@@ -345,7 +368,9 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                     if (lineH > maxHeight) {
                         textPaint.textSize *= (maxHeight / lineH)
                     }
-                    val fitted = fitLabel(line, width)
+                    textPaint.color = if (name.isEmpty()) headerColor else color
+                    textPaint.isFakeBoldText = isBoss && name.isEmpty()
+                    val fitted = fitLabel(singleLine, width)
                     if (fitted.isNotEmpty()) {
                         val baseline = (top - textPaint.ascent()).coerceAtMost(top + maxHeight - textPaint.descent())
                         canvas.drawText(fitted, x, baseline, textPaint)
@@ -625,16 +650,20 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 strokePaint.strokeWidth = 1.1f * look.strokeWidthScale * density * (if (active) 1.2f else 1f)
                 canvas.drawRoundRect(cellBounds, corner, corner, strokePaint)
             } else {
+                val isBossEnemy = slot.enemyIndex > 0 && EnemySync.slot(slot.enemyIndex)?.isBoss == true
                 if (isCurrentLayer && !active) {
                     fillPaint.color = Color.argb(232, 56, 46, 22)
+                } else if (isBossEnemy && !active) {
+                    fillPaint.color = Color.argb(228, 44, 22, 28)
                 }
                 canvas.drawRoundRect(cellBounds, corner, corner, fillPaint)
                 strokePaint.color = when {
                     active -> readableTextColor(secondaryColor)
                     isCurrentLayer -> 0xFFFACC15.toInt()
+                    isBossEnemy -> EnemyPalette.BOSS_GOLD
                     else -> scaledAlphaColor(primaryColor, if (slot.isEnabled) 1f else 0.4f)
                 }
-                strokePaint.strokeWidth = (if (active || isCurrentLayer) 2.4f else 1.1f) * density
+                strokePaint.strokeWidth = (if (active || isCurrentLayer) 2.4f else if (isBossEnemy) 1.9f else 1.1f) * density
                 canvas.drawRoundRect(cellBounds, corner, corner, strokePaint)
             }
             if (threat?.glow == true) {
@@ -642,6 +671,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 slicePath.addRoundRect(cellBounds, corner, corner, Path.Direction.CW)
                 drawThreatGlow(canvas, slicePath)
             }
+            val liveEnemy = if (slot.enemyIndex > 0) EnemySync.slot(slot.enemyIndex) else null
             var enemyBandBottom = cellBounds.top + 2f * density
             if (slot.enemyIndex > 0) {
                 fillPaint.color = enemyColor(slot.enemyIndex)
@@ -654,6 +684,16 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             slicePath.addRoundRect(cellBounds, corner, corner, Path.Direction.CW)
             canvas.save()
             canvas.clipPath(slicePath)
+            if (liveEnemy?.isBoss == true) {
+                val pillTextSize = min(8.2f * density, grid.cellHeight * 0.14f).coerceAtLeast(6.0f * density)
+                EnemyBadge.drawBossPill(
+                    canvas,
+                    cellBounds.right - 2.5f * density,
+                    enemyBandBottom + 1.5f * density,
+                    pillTextSize,
+                    density,
+                )
+            }
             textPaint.color = when {
                 isCurrentLayer && !active -> 0xFFFDE047.toInt()
                 slot.isEnabled -> Color.WHITE

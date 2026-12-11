@@ -11,13 +11,20 @@ internal data class EnemySlot(val index: Int, val exists: Boolean, val target: B
                               val holder: Int = EnemyThreat.HOLDER_UNKNOWN,
                               /** Name of a holder outside the group, when the addon could read it. */
                               val holderName: String = "",
-                              /** Unit level from [EnemyLabelWire]; 0 when unknown. */
+                              /** Unit level from [EnemyLabelWire]; 0 when unknown, [SKULL_LEVEL] (255) for skull/?? boss level. */
                               val level: Int = 0,
                               /** Unit display name from [EnemyLabelWire]; empty when unknown. */
-                              val unitName: String = "") {
+                              val unitName: String = "",
+                              /** True when WoW marks this enemy as an encounter/dungeon/world boss. */
+                              val boss: Boolean = false,
+                              /** Coarse range band 0..5 (0 = unknown, 1 = <=10yd, 2 = <=20yd, 3 = <=30yd, 4 = <=40yd, 5 = >40yd). */
+                              val distanceTier: Int = 0) {
     /** The player's threat status on this unit, 0..3 as UnitThreatSituation; null when not on its table or unknown. */
     val threatStatus: Int? get() = if (threatCode in EnemyThreat.STATUS_0..EnemyThreat.STATUS_3) threatCode - EnemyThreat.STATUS_0 else null
+    val skullLevel: Boolean get() = level == SKULL_LEVEL
+    val isBoss: Boolean get() = boss || classification == 4 || skullLevel
     val elite: Boolean get() = classification == 1 || classification == 3 || classification == 4
+    val effectiveSortLevel: Int get() = if (skullLevel) 999 else level
     /**
      * Whether the game itself has this unit under the cursor (its mouseover), from version 3; null
      * when unknown (older addon, or the answer was secret). The drawn cursor moves at once; the game
@@ -28,6 +35,13 @@ internal data class EnemySlot(val index: Int, val exists: Boolean, val target: B
     companion object {
         const val HOVER_NO = 1
         const val HOVER_YES = 2
+        const val SKULL_LEVEL = 255
+        const val DIST_UNKNOWN = 0
+        const val DIST_MELEE = 1
+        const val DIST_SHORT = 2
+        const val DIST_MID = 3
+        const val DIST_LONG = 4
+        const val DIST_FAR = 5
     }
 }
 

@@ -44,7 +44,7 @@ public class ControlElement {
     public static final float DEFAULT_BUTTON_STROKE_SCALE = 1.0f;
     public static final boolean DEFAULT_LOOK_THROUGH = false;
     public enum Type {
-        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT, NOTEBOOK_TOUCHPAD, MOUSE_WHEEL, PARTY_MONITOR;
+        BUTTON, D_PAD, RANGE_BUTTON, STICK, TRACKPAD, SHOOTER_MODE, MODE_SHIFT, NOTEBOOK_TOUCHPAD, MOUSE_WHEEL, PARTY_MONITOR, ENEMY_MONITOR;
 
         public static String[] names() {
             Type[] types = values();
@@ -570,6 +570,9 @@ public class ControlElement {
             shooterLookSensitivity = 1.0f;
             shooterJoystickSize = 1.0f;
         }
+        else if (type == Type.PARTY_MONITOR || type == Type.ENEMY_MONITOR) {
+            shape = Shape.ROUND_RECT;
+        }
 
         text = "";
         if (type != Type.SHOOTER_MODE) iconId = 0;
@@ -616,6 +619,9 @@ public class ControlElement {
     private boolean partyMonitorShowSelf = true;
     private int pressedPartyMemberIndex = 0;
     private BindingCombo pressedPartyBinding = BindingCombo.none();
+    private int enemyMonitorLayout = app.gamenative.actionbar.EnemyMonitorFace.LAYOUT_GRID_2X4;
+    private int enemyMonitorMaxCount = app.gamenative.actionbar.EnemyMonitorFace.DEFAULT_MAX_COUNT;
+    private int pressedEnemyMonitorIndex = 0;
 
     public int getPartyMonitorLayout() {
         return partyMonitorLayout;
@@ -633,6 +639,24 @@ public class ControlElement {
 
     public void setPartyMonitorShowSelf(boolean showSelf) {
         partyMonitorShowSelf = showSelf;
+        boundingBoxNeedsUpdate = true;
+    }
+
+    public int getEnemyMonitorLayout() {
+        return enemyMonitorLayout;
+    }
+
+    public void setEnemyMonitorLayout(int layout) {
+        enemyMonitorLayout = app.gamenative.actionbar.EnemyMonitorFace.clampLayout(layout);
+        boundingBoxNeedsUpdate = true;
+    }
+
+    public int getEnemyMonitorMaxCount() {
+        return enemyMonitorMaxCount;
+    }
+
+    public void setEnemyMonitorMaxCount(int maxCount) {
+        enemyMonitorMaxCount = app.gamenative.actionbar.EnemyMonitorFace.clampMaxCount(maxCount);
         boundingBoxNeedsUpdate = true;
     }
 
@@ -978,6 +1002,8 @@ public class ControlElement {
         copy.setShooterJoystickSize(shooterJoystickSize);
         copy.setPartyMonitorLayout(partyMonitorLayout);
         copy.setPartyMonitorShowSelf(partyMonitorShowSelf);
+        copy.setEnemyMonitorLayout(enemyMonitorLayout);
+        copy.setEnemyMonitorMaxCount(enemyMonitorMaxCount);
         return copy;
     }
 
@@ -1134,6 +1160,12 @@ public class ControlElement {
             }
             case PARTY_MONITOR: {
                 int[] half = app.gamenative.actionbar.PartyMonitorFace.halfSize(partyMonitorLayout, partyMonitorShowSelf, snappingSize);
+                halfWidth = half[0];
+                halfHeight = half[1];
+                break;
+            }
+            case ENEMY_MONITOR: {
+                int[] half = app.gamenative.actionbar.EnemyMonitorFace.halfSize(enemyMonitorLayout, enemyMonitorMaxCount, snappingSize);
                 halfWidth = half[0];
                 halfHeight = half[1];
                 break;
@@ -1796,6 +1828,20 @@ public class ControlElement {
                 );
                 break;
             }
+            case ENEMY_MONITOR: {
+                app.gamenative.actionbar.EnemyMonitorFace.draw(
+                        inputControlsView,
+                        canvas,
+                        boundingBox,
+                        enemyMonitorLayout,
+                        enemyMonitorMaxCount,
+                        pressedEnemyMonitorIndex,
+                        normalColor >>> 24,
+                        inputControlsView.isEditMode(),
+                        editSelected
+                );
+                break;
+            }
         }
     }
 
@@ -1878,6 +1924,10 @@ public class ControlElement {
             if (type == Type.PARTY_MONITOR) {
                 elementJSONObject.put("partyLayout", partyMonitorLayout);
                 elementJSONObject.put("partyShowSelf", partyMonitorShowSelf);
+            }
+            if (type == Type.ENEMY_MONITOR) {
+                elementJSONObject.put("enemyLayout", enemyMonitorLayout);
+                elementJSONObject.put("enemyMaxCount", enemyMonitorMaxCount);
             }
 
             if (buttonColor != DEFAULT_BUTTON_COLOR) elementJSONObject.put("buttonColor", formatRgbColor(buttonColor));
@@ -2047,6 +2097,17 @@ public class ControlElement {
                 if (!pressedPartyBinding.isEmpty()) {
                     inputControlsView.handleInputEvent(pressedPartyBinding, true, 0f, bindingSources[0]);
                 }
+                inputControlsView.invalidate();
+                return true;
+            }
+            else if (type == Type.ENEMY_MONITOR) {
+                int enemy = app.gamenative.actionbar.EnemyMonitorFace.hitEnemyIndex(
+                        getBoundingBox(), x, y, enemyMonitorLayout, enemyMonitorMaxCount);
+                if (enemy <= 0) {
+                    currentPointerId = -1;
+                    return false;
+                }
+                pressedEnemyMonitorIndex = enemy;
                 inputControlsView.invalidate();
                 return true;
             }
@@ -2265,6 +2326,15 @@ public class ControlElement {
         else if (pointerId == currentPointerId && type == Type.PARTY_MONITOR) {
             return true;
         }
+        else if (pointerId == currentPointerId && type == Type.ENEMY_MONITOR) {
+            int next = app.gamenative.actionbar.EnemyMonitorFace.hitEnemyIndex(
+                    getBoundingBox(), x, y, enemyMonitorLayout, enemyMonitorMaxCount);
+            if (next != pressedEnemyMonitorIndex) {
+                pressedEnemyMonitorIndex = next;
+                inputControlsView.invalidate();
+            }
+            return true;
+        }
         else return false;
     }
 
@@ -2385,6 +2455,12 @@ public class ControlElement {
                 pressedPartyBinding = BindingCombo.none();
                 pressedPartyMemberIndex = 0;
             }
+            else if (type == Type.ENEMY_MONITOR) {
+                if (pressedEnemyMonitorIndex > 0) {
+                    app.gamenative.actionbar.EnemyMonitorFace.selectEnemy(pressedEnemyMonitorIndex);
+                }
+                pressedEnemyMonitorIndex = 0;
+            }
             currentPointerId = -1;
             inputControlsView.invalidate();
             return true;
@@ -2444,6 +2520,9 @@ public class ControlElement {
             }
             pressedPartyBinding = BindingCombo.none();
             pressedPartyMemberIndex = 0;
+        }
+        else if (type == Type.ENEMY_MONITOR) {
+            pressedEnemyMonitorIndex = 0;
         }
 
         currentPointerId = -1;

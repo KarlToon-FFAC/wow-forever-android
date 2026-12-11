@@ -173,6 +173,10 @@ class RadialMenuCoordinator(
         if (Looper.myLooper() == Looper.getMainLooper()) clickCurrentTargetNameplate(button)
         else previewHandler.post { clickCurrentTargetNameplate(button) }
     }
+    private val enemyMonitorSelectHandler = app.gamenative.actionbar.EnemyMonitorFace.SelectHandler { index ->
+        if (Looper.myLooper() == Looper.getMainLooper()) startEnemySeek(index)
+        else previewHandler.post { startEnemySeek(index) }
+    }
 
     private fun startTabSeek(index: Int) {
         previewHandler.removeCallbacks(enemySeekStep)
@@ -189,6 +193,7 @@ class RadialMenuCoordinator(
 
     init {
         app.gamenative.actionbar.TargetNameplateClick.handler = targetPlateHandler
+        app.gamenative.actionbar.EnemyMonitorFace.selectHandler = enemyMonitorSelectHandler
         nameplateHits.onSelect = { startEnemySeek(it) }
         // Behind the menu and the highlight, and (when present) under the on-screen buttons.
         host.addView(
@@ -219,6 +224,9 @@ class RadialMenuCoordinator(
     fun detach() {
         if (app.gamenative.actionbar.TargetNameplateClick.handler === targetPlateHandler) {
             app.gamenative.actionbar.TargetNameplateClick.handler = null
+        }
+        if (app.gamenative.actionbar.EnemyMonitorFace.selectHandler === enemyMonitorSelectHandler) {
+            app.gamenative.actionbar.EnemyMonitorFace.selectHandler = null
         }
         cancelEnemySeek()
         stopNameplateHits()
