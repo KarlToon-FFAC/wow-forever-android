@@ -156,4 +156,34 @@ class ControlElementTest {
         assertFalse(plain.has("buttonFillColor"))
         assertEquals(ControlElement.DEFAULT_BUTTON_FILL_COLOR, ControlElement(view).buttonFillColor)
     }
+
+    @Test
+    fun `navigation auto-run button dispatches action down on every tap even when toggleSwitch is enabled`() {
+        val view = mock<InputControlsView>()
+        whenever(view.snappingSize).thenReturn(10)
+        val events = mutableListOf<Boolean>()
+        doAnswer { invocation ->
+            if (invocation.getArgument<Binding>(0) == Binding.NAVIGATION_AUTO_RUN) {
+                events += invocation.getArgument<Boolean>(1)
+            }
+            null
+        }.whenever(view).handleInputEvent(any<Binding>(), any())
+
+        val navButton = ControlElement(view).apply {
+            type = ControlElement.Type.BUTTON
+            setX(50)
+            setY(50)
+            isToggleSwitch = true
+            setBindingAt(0, Binding.NAVIGATION_AUTO_RUN)
+        }
+
+        // 1st tap starts navigation; 2nd tap must ALSO emit actionDown=true so navigation stops.
+        assertTrue(navButton.handleTouchDown(1, 50f, 50f))
+        assertTrue(navButton.handleTouchUp(1))
+        assertTrue(navButton.handleTouchDown(2, 50f, 50f))
+        assertTrue(navButton.handleTouchUp(2))
+
+        assertEquals(listOf(true, false, true, false), events)
+        assertFalse(navButton.isSelected)
+    }
 }

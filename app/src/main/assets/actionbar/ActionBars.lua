@@ -1275,6 +1275,15 @@ function EL.showAtlas()
     EL.hideAt = GetTime() + 0.24
     af:Show()
 end
+local function utf8Clip(s, limit)
+    if #s <= limit then return s end
+    local cut = limit
+    while cut > 0 do
+        local b = s:byte(cut+1)
+        if b and b >= 0x80 and b < 0xC0 then cut = cut - 1 else break end
+    end
+    return s:sub(1, cut)
+end
 -- Enemy level + name trailer for the nearby-enemies radial menu (below threat holder cells).
 function EL.publishLabels()
     local pos,sum=EL.start,0
@@ -1314,15 +1323,6 @@ function EL.publishLabels()
         end
     end
     put(pos,sum)
-end
-local function utf8Clip(s, limit)
-    if #s <= limit then return s end
-    local cut = limit
-    while cut > 0 do
-        local b = s:byte(cut+1)
-        if b and b >= 0x80 and b < 0xC0 then cut = cut - 1 else break end
-    end
-    return s:sub(1, cut)
 end
 -- Health percent 0..100 for a unit, or nil when it cannot be read right now. Plain numbers are
 -- divided here; when the client hides them (combat, instances) UnitHealthPercent is asked next

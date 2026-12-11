@@ -251,7 +251,7 @@ public class ControlElement {
     /** Ordinary press buttons only: toggles, radial menus, L3/R3 latches, gyro modifiers and menus keep their own gestures. */
     public boolean supportsAutoRepeat() {
         return type == Type.BUTTON && !isLayoutMenu() && !isRadialMenuButton() && !usesToggleSwitch()
-                && !isKeepButtonPressedAfterMinTime() && !isGyroModifierControl();
+                && !isKeepButtonPressedAfterMinTime() && !isGyroModifierControl() && !isAppActionControl();
     }
     private boolean autoRepeatGestureAvailable() {
         return autoRepeatEnabled && supportsAutoRepeat() && !inputControlsView.isEditMode();
@@ -1926,8 +1926,20 @@ public class ControlElement {
         return false;
     }
 
+    private boolean isAppActionControl() {
+        for (int i = 0; i < 2; i++) {
+            BindingCombo combo = getBindingComboAt(i);
+            if (combo.contains(Binding.NAVIGATION_AUTO_RUN)
+                    || combo.contains(Binding.CLICK_TARGET_NAMEPLATE_LEFT)
+                    || combo.contains(Binding.CLICK_TARGET_NAMEPLATE_RIGHT)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean usesToggleSwitch() {
-        return !usesActionBar() && toggleSwitch && !isGyroModifierControl();
+        return !usesActionBar() && toggleSwitch && !isGyroModifierControl() && !isAppActionControl();
     }
 
     public String getRadialMenuId() {

@@ -40,8 +40,11 @@ local NAV_CFG = {
     fastSpeedYd = 8.4,
     alignCooldownSec = 1.0,
     autorunHoldSec = 0.20,
+    combatSpeedLowSec = 0.90,
+    lastToggleAt = nil,
 }
 local cornerState = { lastRunSpeed = 7, lastAlignDoneAt = nil, resumeSilent = false }
+local motionEst = { x = nil, y = nil, at = nil, cont = nil, level = nil, speed = 0, ready = false }
 
 local state, userHid, autorunOn, holdStop = "OFF", true, false, false
 local stoppedReason = nil
@@ -303,26 +306,34 @@ local function readAutorun()
     return nil
 end
 
-local function playerSpeed()
-    if type(GetUnitSpeed) ~= "function" then return 0 end
-    local ok, sp = pcall(GetUnitSpeed, "player")
-    if ok and G.number(sp) then return sp end
-    return 0
+-- In WoW Forever 1.60.1 (Midnight 12.0), GetUnitSpeed("player") becomes a Secret Value during combat.
+-- Fall back to our fresh world-coordinate velocity estimator instead of treating secret speed as 0.
+local function readPlayerSpeed()
+    if type(GetUnitSpeed) == "function" then
+        local ok, sp = pcall(GetUnitSpeed, "player")
+        if ok and G.number(sp) then return sp, true end
+    end
+    if motionEst.ready and motionEst.at and type(GetTime) == "function"
+        and (GetTime() - motionEst.at) < 0.45 then
+        return motionEst.speed, true
+    end
+    return 0, false
 end
 
 -- Never call ToggleAutoRun() from Lua (it raises ADDON_ACTION_FORBIDDEN in WoW Forever).
 -- Always request KIND_AUTORUN so the launcher taps ALT-CTRL-SHIFT-F11 (bound to TOGGLEAUTORUN).
 local function setAutorun(wantOn)
     local known = readAutorun()
-    if known == nil and not (IsFalling and IsFalling()) then
+    local isFalling = IsFalling and IsFalling() and true or false
+    local sp, spReadable = readPlayerSpeed()
+    if known == nil and not isFalling and spReadable then
         local now = GetTime()
         local sinceToggle = autorunSentAt and (now - autorunSentAt) or math.huge
         if sinceToggle >= 0.30 then
-            local moving = playerSpeed() > 1.5
-            if wantOn and moving then
+            if wantOn and sp > 1.8 then
                 autorunOn = true
                 return true, false
-            elseif not wantOn and not moving then
+            elseif not wantOn and sp < 0.35 then
                 autorunOn = false
                 requestLauncher(KIND_IDLE)
                 return true, false
@@ -333,13 +344,11 @@ local function setAutorun(wantOn)
         autorunOn = wantOn
         return true, false
     end
-    -- When stopping without IsAutoRunActive, only send a toggle if we actually started auto-run
-    -- (and either it was just sent or the character is still moving), so we don't accidentally
-    -- start auto-run when the player already stopped manually.
+    -- When stopping without IsAutoRunActive, only skip toggling if we never started auto-run, OR
+    -- a readable (non-secret) speed explicitly proves the character already stopped on flat ground.
     if not wantOn and known == nil then
-        local moving = playerSpeed() > 0.5
         local justStarted = autorunSentAt and (GetTime() - autorunSentAt) < 1.5
-        if not autorunOn or (not moving and not justStarted) then
+        if not autorunOn or (spReadable and not isFalling and sp < 0.35 and not justStarted) then
             autorunOn = false
             requestLauncher(KIND_IDLE)
             return true, false
@@ -405,8 +414,38 @@ local function collect()
     end
     local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     if not G.number(map) then flags.mapUnreadable = true; return flags end
-    local speed = GetUnitSpeed and GetUnitSpeed("player")
-    if not G.number(speed) then flags.speedUnreadable = true; return flags end
+    -- GetUnitSpeed("player") is a Midnight 12.0 Secret Value during combat; estimate ground speed
+    -- directly from world (x, y) deltas so entering combat never interrupts navigation.
+    local now = type(GetTime) == "function" and GetTime() or 0
+    if motionEst.x and motionEst.cont == cont and motionEst.level == level and motionEst.at then
+        local dt = now - motionEst.at
+        if dt >= 0.025 then
+            if dt <= 1.0 then
+                local mdx, mdy = x - motionEst.x, y - motionEst.y
+                local inst = math.min(40, math.sqrt(mdx * mdx + mdy * mdy) / dt)
+                motionEst.speed = motionEst.ready and (motionEst.speed * 0.45 + inst * 0.55) or inst
+                motionEst.ready = true
+            else
+                motionEst.ready = false
+            end
+            motionEst.x, motionEst.y, motionEst.at = x, y, now
+        end
+    else
+        motionEst.x, motionEst.y, motionEst.at, motionEst.cont, motionEst.level = x, y, now, cont, level
+        motionEst.ready = false
+    end
+    local rawSpeed = GetUnitSpeed and GetUnitSpeed("player")
+    local speedKnown = G.number(rawSpeed)
+    local speed
+    if speedKnown then
+        speed = rawSpeed
+        motionEst.speed = rawSpeed
+    elseif motionEst.ready then
+        speed = motionEst.speed
+    else
+        speed = (state == "FOLLOW" or autorunOn) and (cornerState.lastRunSpeed or 7) or 0
+    end
+    local speedReady = speedKnown or motionEst.ready
     local goal = G.distance(x, y, leg.to, level)
     if goal and goal <= ARRIVE_YD then flags.nearGoal = true; return flags end
     if type(api.OffRoute) == "function" then
@@ -429,7 +468,8 @@ local function collect()
     if not err then flags.badHeading = true; return flags end
     flags.sample = {
         x = x, y = y, cont = cont, map = map, level = level,
-        facing = facing, speed = speed, error = math.deg(err), distance = distance,
+        facing = facing, speed = speed, speedKnown = speedKnown, speedReady = speedReady,
+        error = math.deg(err), distance = distance,
         goal = goal, ghost = isGhost, falling = isFalling, combat = inCombat,
         cte = meta and meta.cte or 0,
         cornerDeg = meta and meta.cornerDeg or 0,
@@ -654,7 +694,7 @@ local function update()
     local s = flags.sample
     if state == "ALIGN" then
         if autorunSentAt and (now - autorunSentAt) < NAV_CFG.autorunHoldSec then
-            local confirmedStopped = not autorunOn and s and s.speed < 0.5 and not s.falling and (now - autorunSentAt) >= 0.09
+            local confirmedStopped = not autorunOn and s and s.speedReady and s.speed < 0.5 and not s.falling and (now - autorunSentAt) >= 0.09
             if not confirmedStopped then
                 if s then previousFacing = s.facing end
                 return
@@ -727,9 +767,10 @@ local function update()
             local sinceStart = startedAt and (now - startedAt) or 0
             -- Do NOT abort on IsMouselooking(): Android portrait/shooter camera holds right-mouse mouselook.
             -- Ignore brief speed dips during jumps (s.falling) and debounce genuine ground stops.
-            if s.speed < 1 and not s.falling then
+            local lowDebounce = s.speedKnown and SPEED_LOW_DEBOUNCE_SEC or NAV_CFG.combatSpeedLowSec
+            if s.speedReady and s.speed < 1 and not s.falling then
                 speedLowSince = speedLowSince or now
-                abort.speedLow = (now - speedLowSince) >= SPEED_LOW_DEBOUNCE_SEC
+                abort.speedLow = (now - speedLowSince) >= lowDebounce
             else
                 speedLowSince = nil
                 abort.speedLow = false
@@ -780,8 +821,14 @@ button("停止", 154, function()
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
         stopFollow("手动停止")
     else
-        show("GPS 导航", "当前没有自动奔跑")
-        say("当前没有自动奔跑")
+        local sp, spReadable = readPlayerSpeed()
+        if spReadable and sp > 1.0 and not (IsFalling and IsFalling()) then
+            autorunOn = true
+            stopFollow("手动停止")
+        else
+            show("GPS 导航", "当前没有自动奔跑")
+            say("当前没有自动奔跑")
+        end
     end
 end)
 
@@ -892,8 +939,11 @@ end)
 local toggle = CreateFrame("Button", "WFP_NavAssistToggle", UIParent)
 toggle:SetSize(1, 1)
 toggle:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -8, 8)
-toggle:RegisterForClicks("AnyDown")
+toggle:RegisterForClicks("AnyDown", "AnyUp")
 toggle:SetScript("OnClick", function()
+    local now = type(GetTime) == "function" and GetTime() or nil
+    if now and NAV_CFG.lastToggleAt and (now - NAV_CFG.lastToggleAt) < 0.20 then return end
+    NAV_CFG.lastToggleAt = now
     local ok, err = pcall(onToggle)
     if not ok then error(err) end
 end)
@@ -901,11 +951,11 @@ end)
 local bindOwner = CreateFrame("Frame", "WFP_NavAssistBindings", UIParent)
 local function bindClick(key, click, name)
     if GetBindingAction and GetBindingAction(key, true) == click then return end
-    SetOverrideBindingClick(toggle, false, key, name, "LeftButton")
+    SetOverrideBindingClick(toggle, true, key, name, "LeftButton")
 end
-local function bindAction(key, action)
+local function bindAction(key, action, priority)
     if GetBindingAction and GetBindingAction(key, true) == action then return end
-    SetOverrideBinding(bindOwner, false, key, action)
+    SetOverrideBinding(bindOwner, priority == true, key, action)
 end
 bindKey = function()
     if (InCombatLockdown and InCombatLockdown()) or isTyping() then return end
@@ -913,9 +963,9 @@ bindKey = function()
         bindClick(KEY, CLICK, "WFP_NavAssistToggle")
     end
     if type(SetOverrideBinding) == "function" then
-        bindAction(AUTORUN_KEY, "TOGGLEAUTORUN")
-        bindAction(TURN_LEFT_KEY, "TURNLEFT")
-        bindAction(TURN_RIGHT_KEY, "TURNRIGHT")
+        bindAction(AUTORUN_KEY, "TOGGLEAUTORUN", true)
+        bindAction(TURN_LEFT_KEY, "TURNLEFT", false)
+        bindAction(TURN_RIGHT_KEY, "TURNRIGHT", false)
     end
 end
 
@@ -928,6 +978,10 @@ driver:SetScript("OnUpdate", function(_, dt)
     if elapsed < period then return end
     elapsed = 0
     bindKey()
+    if lastPaintedKind == KIND_AUTORUN and activeTurn == 0 and autorunSentAt
+        and (GetTime() - autorunSentAt) >= (NAV_CFG.autorunHoldSec + 0.04) then
+        requestLauncher(KIND_IDLE)
+    end
     if state == "OFF" then return end
     if not pcall(update) then stopFollow("更新异常") end
 end)

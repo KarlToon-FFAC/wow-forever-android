@@ -118,7 +118,15 @@ object NavigationAutoRun {
                 lastPressMs = now
                 recordDiag("BTN_TOGGLE", "custom=${handler != null} srv=${server != null} ${serverStateSummary(server)}")
                 val custom = handler
-                if (custom != null) custom.onPress() else server?.let { tapChord(it) }
+                if (custom != null) {
+                    custom.onPress()
+                } else {
+                    server?.let { srv ->
+                        desiredTurnKey = null
+                        if (heldTurnKey != null) releaseTurn(srv, "toggle")
+                        tapChord(srv)
+                    }
+                }
             }
         }
         return true

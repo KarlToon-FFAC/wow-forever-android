@@ -24,6 +24,9 @@ assert(bars:find("WFP_EnemyNameAtlas", 1, true), "secret-name bitmap atlas requi
 assert(bars:find("WFP_EnemyNameSnapBtn", 1, true), "on-demand enemy name snapshot trigger required")
 assert(bars:find("ALT-CTRL-SHIFT-HOME", 1, true), "enemy name snapshot override chord required")
 assert(bars:find("partyTargetCells", 1, true), "secret party target cell fallback required")
+local clipPos = assert(bars:find("local function utf8Clip", 1, true), "utf8Clip helper required")
+local pubLabelsPos = assert(bars:find("function EL.publishLabels", 1, true), "EL.publishLabels required")
+assert(clipPos < pubLabelsPos, "utf8Clip must be declared before EL.publishLabels calls it")
 
 local topLocals = 0
 for line in (bars .. "\n"):gmatch("([^\r\n]*)\r?\n") do

@@ -167,4 +167,24 @@ class NavigationAutoRunSteeringRegressionTest {
         verify(exactly = 2) { xServer.injectKeyPress(XKeycode.KEY_F11, 0, false) }
         verify(exactly = 2) { xServer.injectKeyRelease(XKeycode.KEY_F11) }
     }
+
+    @Test
+    fun pressingNavigationButtonWhileSteeringReleasesHeldTurnKeyAndInjectsToggleChord() {
+        var now = 5_000L
+        NavigationAutoRun.clock = { now }
+        val (xServer, _) = mockServer(x11Right = false, winHeld = 0)
+        NavigationAutoRun.attachServer(xServer)
+
+        // Active navigation holds KEY_LEFT while steering.
+        NavigationAutoRun.consumePixels(frameWith(1, NavRequestWire.KIND_TURN_LEFT), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_LEFT, 0, false) }
+
+        // User taps the "导航" button again to stop navigation.
+        now += 500L
+        assertTrue(NavigationAutoRun.handle(com.winlator.inputcontrols.Binding.NAVIGATION_AUTO_RUN, true))
+        verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_LEFT) }
+        verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_F12, 0, false) }
+        verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_F12) }
+    }
 }

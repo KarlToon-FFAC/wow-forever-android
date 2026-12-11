@@ -129,6 +129,42 @@ class ActionBarAddonTest {
                 "${file.name} has $topLevelLocals top-level locals (Lua 5.1 hard limit is 200)",
                 topLevelLocals <= 190,
             )
+            // Ensure no `local function foo` is ever called on an earlier line before its lexical declaration.
+            val lines = text.lines()
+            val localFnDeclLine = LinkedHashMap<String, Int>()
+            val localVarDeclLine = LinkedHashMap<String, Int>()
+            val fnDeclRegex = Regex("^local\\s+function\\s+([A-Za-z_]\\w*)\\b")
+            val varDeclRegex = Regex("^local\\s+([A-Za-z_][\\w\\s,]*)")
+            lines.forEachIndexed { index, raw ->
+                val clean = raw.substringBefore("--")
+                val fnMatch = fnDeclRegex.find(clean)
+                if (fnMatch != null) {
+                    localFnDeclLine.putIfAbsent(fnMatch.groupValues[1], index + 1)
+                } else {
+                    val varMatch = varDeclRegex.find(clean)
+                    if (varMatch != null) {
+                        varMatch.groupValues[1].substringBefore('=').split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() && it != "_" }
+                            .forEach { localVarDeclLine.putIfAbsent(it, index + 1) }
+                    }
+                }
+            }
+            for ((fnName, declLine) in localFnDeclLine) {
+                val forwardDeclaredAt = localVarDeclLine[fnName]
+                if (forwardDeclaredAt != null && forwardDeclaredAt < declLine) continue
+                val callRegex = Regex("(?<![.\\w:])$fnName\\s*\\(")
+                for (lineIdx in 0 until (declLine - 1)) {
+                    val clean = lines[lineIdx]
+                        .replace(Regex("\"(?:\\\\.|[^\"\\\\])*\""), "\"\"")
+                        .replace(Regex("'(?:\\\\.|[^'\\\\])*'"), "''")
+                        .substringBefore("--")
+                    assertFalse(
+                        "${file.name}:${lineIdx + 1} calls local function `$fnName` before its declaration at line $declLine",
+                        callRegex.containsMatchIn(clean),
+                    )
+                }
+            }
         }
     }
 
