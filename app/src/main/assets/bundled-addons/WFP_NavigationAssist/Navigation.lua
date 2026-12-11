@@ -18,19 +18,30 @@
 --   Kind 6 = LOOK_RIGHT (relative pointer delta right while IsMouselooking() is true)
 local G = WFP_NavGeometry
 local ADVISORY_PERIOD = 0.25
-local ACTIVE_PERIOD = 0.05
+local ACTIVE_PERIOD = 0.03
 local LOOKAHEAD_YD = 8
-local ALIGN_START_DEG = 35
-local ALIGN_DONE_DEG = 18
+local ALIGN_START_DEG = 30
+local ALIGN_DONE_DEG = 8
 local ALIGN_TIMEOUT_SEC = 4.5
-local STEER_ON_DEG = 10
-local STEER_OFF_DEG = 7
+local STEER_ON_DEG = 4.5
+local STEER_OFF_DEG = 1.8
 local SPIN_GUARD_DEG = 270
 local SPIN_GUARD_SEC = 3.2
 local LOOK_CHECK_SEC = 0.30
 local SPEED_LOW_DEBOUNCE_SEC = 0.45
 local OFF_ROUTE_YD = 25
 local ARRIVE_YD = 7
+local NAV_CFG = {
+    turnRateDeg = 180,
+    turnLatencySec = 0.085,
+    settleSec = 0.11,
+    followAlignBaseDeg = 42,
+    followAlignFastDeg = 36,
+    fastSpeedYd = 8.4,
+    alignCooldownSec = 1.0,
+    autorunHoldSec = 0.20,
+}
+local cornerState = { lastRunSpeed = 7, lastAlignDoneAt = nil, resumeSilent = false }
 
 local state, userHid, autorunOn, holdStop = "OFF", true, false, false
 local stoppedReason = nil
@@ -303,9 +314,24 @@ end
 -- Always request KIND_AUTORUN so the launcher taps ALT-CTRL-SHIFT-F11 (bound to TOGGLEAUTORUN).
 local function setAutorun(wantOn)
     local known = readAutorun()
+    if known == nil and not (IsFalling and IsFalling()) then
+        local now = GetTime()
+        local sinceToggle = autorunSentAt and (now - autorunSentAt) or math.huge
+        if sinceToggle >= 0.30 then
+            local moving = playerSpeed() > 1.5
+            if wantOn and moving then
+                autorunOn = true
+                return true, false
+            elseif not wantOn and not moving then
+                autorunOn = false
+                requestLauncher(KIND_IDLE)
+                return true, false
+            end
+        end
+    end
     if not G.shouldToggleAutorun(known, wantOn) then
         autorunOn = wantOn
-        return true
+        return true, false
     end
     -- When stopping without IsAutoRunActive, only send a toggle if we actually started auto-run
     -- (and either it was just sent or the character is still moving), so we don't accidentally
@@ -316,17 +342,17 @@ local function setAutorun(wantOn)
         if not autorunOn or (not moving and not justStarted) then
             autorunOn = false
             requestLauncher(KIND_IDLE)
-            return true
+            return true, false
         end
     end
     activeTurn = 0
     resetTurnTracking()
     if requestLauncher(KIND_AUTORUN) then
         autorunOn = wantOn
-        autorunSentAt = wantOn and GetTime() or nil
-        return true
+        autorunSentAt = GetTime()
+        return true, true
     end
-    return false
+    return false, false
 end
 
 local function apiTable()
@@ -390,7 +416,14 @@ local function collect()
             return flags
         end
     end
-    local point = G.nextPoint(api.Guidance(), x, y, level, LOOKAHEAD_YD)
+    local inAlign = (state == "ALIGN")
+    local refSpeed = inAlign and math.max(speed, cornerState.lastRunSpeed or 7) or speed
+    local point, meta
+    if type(G.steerTarget) == "function" then
+        point, meta = G.steerTarget(api.Guidance(), x, y, level, refSpeed, inAlign)
+    else
+        point = G.nextPoint(api.Guidance(), x, y, level, LOOKAHEAD_YD)
+    end
     if not point then flags.noWaypoint = true; return flags end
     local err, distance = G.heading(x, y, facing, point, level)
     if not err then flags.badHeading = true; return flags end
@@ -398,6 +431,9 @@ local function collect()
         x = x, y = y, cont = cont, map = map, level = level,
         facing = facing, speed = speed, error = math.deg(err), distance = distance,
         goal = goal, ghost = isGhost, falling = isFalling, combat = inCombat,
+        cte = meta and meta.cte or 0,
+        cornerDeg = meta and meta.cornerDeg or 0,
+        cornerLocked = meta and meta.locked or false,
     }
     return flags
 end
@@ -410,6 +446,7 @@ end
 
 local function clearMotion()
     activeTurn, lastTurnAt, alignStartedAt, rerouteWaitAt, speedLowSince = 0, nil, nil, nil, nil
+    cornerState.lastRunSpeed, cornerState.lastAlignDoneAt, cornerState.resumeSilent = 7, nil, false
     resetTurnTracking()
     previousFacing, lastProgress, lastX, lastY, startedAt = nil, nil, nil, nil, nil
 end
@@ -438,10 +475,14 @@ local function hint(s)
     return string.format("%s %.0f° | %s", direction, math.abs(s.error), dist)
 end
 
-local function beginRun(s, now)
-    if not setAutorun(true) then
+local function beginRun(s, now, silent)
+    local ok, sentPulse = setAutorun(true)
+    if not ok then
         stopFollow("无法开启自动奔跑")
         return
+    end
+    if not sentPulse then
+        setTurn(0, now, s.facing)
     end
     state = "FOLLOW"
     startedAt = now
@@ -449,10 +490,27 @@ local function beginRun(s, now)
     speedLowSince = nil
     lastX, lastY, lastProgress = s.x, s.y, now
     previousFacing = s.facing
-    logNav("FOLLOW", string.format("err=%.1f dist=%.1f fac=%.1f seq=%d %s",
-        s.error, s.distance, math.deg(s.facing), navSeq, inputDiagSummary()))
+    logNav("FOLLOW", string.format("err=%.1f dist=%.1f cte=%.2f fac=%.1f seq=%d %s",
+        s.error, s.distance, s.cte or 0, math.deg(s.facing), navSeq, inputDiagSummary()))
     show("跟随中", "再按导航按钮或点停止\n" .. hint(s))
-    say("已开始沿当前步行路线自动奔跑")
+    if not silent then
+        say("已开始沿当前步行路线自动奔跑")
+    end
+end
+
+local function pauseForAlign(s, now)
+    cornerState.lastRunSpeed = math.max(7, s.speed or 7)
+    local ok = setAutorun(false)
+    if not ok then return false end
+    state = "ALIGN"
+    alignStartedAt = now
+    startedAt = nil
+    speedLowSince = nil
+    cornerState.resumeSilent = true
+    logNav("CORNER_ALIGN", string.format("err=%.1f dist=%.1f spd=%.1f cte=%.2f %s",
+        s.error, s.distance, s.speed or 0, s.cte or 0, inputDiagSummary()))
+    show("急弯转向中", hint(s))
+    return true
 end
 
 local function startFollow()
@@ -466,6 +524,9 @@ local function startFollow()
     local s = flags.sample
     local now = GetTime()
     holdStop, stoppedReason = false, nil
+    cornerState.lastRunSpeed = math.max(7, s.speed or 7)
+    cornerState.lastAlignDoneAt = nil
+    cornerState.resumeSilent = false
     lastLevel, lastContinent, lastMap = s.level, s.cont, s.map
     previousFacing, lastX, lastY, lastProgress = s.facing, s.x, s.y, now
     if math.abs(s.error) > ALIGN_START_DEG then
@@ -479,7 +540,7 @@ local function startFollow()
         setTurn(s.error > 0 and 1 or -1, now, s.facing)
         return
     end
-    beginRun(s, now)
+    beginRun(s, now, false)
 end
 
 local function onToggle()
@@ -524,11 +585,27 @@ local function checkTurnProgress(s, now, allowSpinAbort)
     return true
 end
 
+local function predictedStopError(s, now)
+    local signed = s.error * activeTurn
+    if signed <= 0 then return signed end
+    local absErr = math.abs(s.error)
+    local holdSec = turnStartedAt and (now - turnStartedAt) or 0
+    if turnMode == "key" and type(G.predictedTurnRemaining) == "function" then
+        if absErr <= 20 or turnSweepDeg >= 2.0 then
+            return (G.predictedTurnRemaining(s.error, activeTurn, holdSec, NAV_CFG.turnRateDeg, NAV_CFG.turnLatencySec))
+        end
+    elseif turnSweepDeg >= 2.0 then
+        return signed - 4.0
+    end
+    return signed
+end
+
 local function steerFollow(s, now)
+    if s.speed and s.speed > 1 then cornerState.lastRunSpeed = s.speed end
     local dx, dy = s.x - (lastX or s.x), s.y - (lastY or s.y)
     if dx * dx + dy * dy >= 4 then lastX, lastY, lastProgress = s.x, s.y, now end
-    -- Keep KIND_AUTORUN visible on the pixel strip for 220ms so the launcher never misses it.
-    if autorunSentAt and (now - autorunSentAt) < 0.22 then
+    -- Keep KIND_AUTORUN visible on the pixel strip for 200ms so the launcher never misses it.
+    if autorunSentAt and (now - autorunSentAt) < NAV_CFG.autorunHoldSec then
         previousFacing = s.facing
         return
     end
@@ -540,21 +617,32 @@ local function steerFollow(s, now)
         return
     end
     local absErr = math.abs(s.error)
+    local alignTrig = (s.speed or 0) >= NAV_CFG.fastSpeedYd and NAV_CFG.followAlignFastDeg or NAV_CFG.followAlignBaseDeg
+    local cooldownOk = not cornerState.lastAlignDoneAt or (now - cornerState.lastAlignDoneAt) >= NAV_CFG.alignCooldownSec
+    if not s.falling and absErr >= alignTrig and (cooldownOk or absErr >= 90) then
+        if pauseForAlign(s, now) then
+            previousFacing = s.facing
+            return
+        end
+    end
     if activeTurn ~= 0 then
-        -- Release slightly early (STEER_OFF_DEG) to absorb ~60-100ms frame/key release latency without overshoot.
-        if (s.error * activeTurn) <= STEER_OFF_DEG then
+        -- Smith-predictor lead release absorbs ~85ms pixel-to-keyup latency without overshoot/weaving.
+        if predictedStopError(s, now) <= STEER_OFF_DEG then
             setTurn(0, now, s.facing)
         else
             if not checkTurnProgress(s, now, true) then return end
             setTurn(activeTurn, now, s.facing)
         end
-    elseif absErr >= STEER_ON_DEG then
-        setTurn(s.error > 0 and 1 or -1, now, s.facing)
+    else
+        local settling = lastTurnAt and (now - lastTurnAt) < NAV_CFG.settleSec and absErr < 22
+        if not settling and absErr >= STEER_ON_DEG then
+            setTurn(s.error > 0 and 1 or -1, now, s.facing)
+        end
     end
     if (now - lastHeartbeatLogAt) >= 0.5 then
         lastHeartbeatLogAt = now
-        logNav("TICK", string.format("st=%s err=%.1f dist=%.1f fac=%.1f spd=%.1f turn=%d kind=%d ml=%d gpfl=%d",
-            tostring(state), s.error, s.distance, math.deg(s.facing), s.speed, activeTurn, lastPaintedKind,
+        logNav("TICK", string.format("st=%s err=%.1f dist=%.1f cte=%.2f fac=%.1f spd=%.1f turn=%d kind=%d ml=%d gpfl=%d",
+            tostring(state), s.error, s.distance, s.cte or 0, math.deg(s.facing), s.speed, activeTurn, lastPaintedKind,
             inMouselook() and 1 or 0, inGamePadFreelook() and 1 or 0))
     end
     previousFacing = s.facing
@@ -565,6 +653,13 @@ local function update()
     local flags = safeCollect()
     local s = flags.sample
     if state == "ALIGN" then
+        if autorunSentAt and (now - autorunSentAt) < NAV_CFG.autorunHoldSec then
+            local confirmedStopped = not autorunOn and s and s.speed < 0.5 and not s.falling and (now - autorunSentAt) >= 0.09
+            if not confirmedStopped then
+                if s then previousFacing = s.facing end
+                return
+            end
+        end
         if flags.transientReroute and not flags.combat and not flags.dead and not flags.nonground then
             rerouteWaitAt = rerouteWaitAt or now
             if (now - rerouteWaitAt) < 1.5 then
@@ -584,9 +679,15 @@ local function update()
         if alignStartedAt and (now - alignStartedAt) > ALIGN_TIMEOUT_SEC then
             stopFollow("转向对准超时，请确认启动器已连接"); return
         end
-        if math.abs(s.error) <= ALIGN_DONE_DEG then
-            setTurn(0, now)
-            beginRun(s, now)
+        local predRem = math.abs(s.error)
+        if activeTurn ~= 0 and (s.error * activeTurn) > 0 and turnSweepDeg >= 3 then
+            predRem = predictedStopError(s, now)
+        end
+        if math.abs(s.error) <= ALIGN_DONE_DEG or predRem <= ALIGN_DONE_DEG then
+            cornerState.lastAlignDoneAt = now
+            local silent = cornerState.resumeSilent
+            cornerState.resumeSilent = false
+            beginRun(s, now, silent)
             return
         end
         if isTyping() then
@@ -596,7 +697,7 @@ local function update()
             return
         end
         checkTurnProgress(s, now, false)
-        show("转向对准中", hint(s))
+        show(cornerState.resumeSilent and "急弯转向中" or "转向对准中", hint(s))
         setTurn(s.error > 0 and 1 or -1, now, s.facing)
         previousFacing = s.facing
         return

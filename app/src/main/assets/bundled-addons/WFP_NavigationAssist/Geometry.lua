@@ -30,64 +30,169 @@ function G.heading(x, y, facing, p, level)
     if not d or d < 0.01 then return nil end
     return G.wrap(atan2(p.worldY - y, p.worldX - x) - facing), d
 end
+function G.turnAngleDeg(a, b, c)
+    if type(a) ~= "table" or type(b) ~= "table" or type(c) ~= "table"
+        or not G.number(a.worldX) or not G.number(a.worldY)
+        or not G.number(b.worldX) or not G.number(b.worldY)
+        or not G.number(c.worldX) or not G.number(c.worldY) then return 0 end
+    local ux, uy = b.worldX - a.worldX, b.worldY - a.worldY
+    local vx, vy = c.worldX - b.worldX, c.worldY - b.worldY
+    if (ux * ux + uy * uy) < 2.5e-3 or (vx * vx + vy * vy) < 2.5e-3 then return 0 end
+    return math.abs(math.deg(G.wrap(atan2(vy, vx) - atan2(uy, ux))))
+end
+function G.predictedTurnRemaining(errDeg, turnDir, holdSec, nomRateDeg, latencySec)
+    if not G.number(errDeg) or not G.number(turnDir) or turnDir == 0 then return 0, 0 end
+    local rate = (G.number(nomRateDeg) and nomRateDeg > 0) and nomRateDeg or 180
+    local lat = (G.number(latencySec) and latencySec >= 0) and latencySec or 0.085
+    local dur = (G.number(holdSec) and holdSec > 0) and holdSec or 0
+    local inflight = rate * math.min(dur, lat)
+    return (errDeg * turnDir) - inflight, inflight
+end
+local function sameLevelSpan(wps, x, y, level, indexHint)
+    if type(wps) ~= "table" or #wps < 2 then return nil, nil end
+    local startIdx = nil
+    if G.distance(x, y, wps[1], level) then
+        startIdx = 1
+    elseif G.number(indexHint) and indexHint >= 1 and indexHint % 1 == 0
+        and G.distance(x, y, wps[indexHint], level) then
+        startIdx = indexHint
+        if startIdx > 1 and G.distance(x, y, wps[startIdx - 1], level) then
+            startIdx = startIdx - 1
+        end
+    end
+    if not startIdx then return nil, nil end
+    local limit = math.min(#wps, startIdx + 199)
+    local lastIdx = startIdx
+    for i = startIdx + 1, limit do
+        if not G.distance(x, y, wps[i], level) then break end -- Never look past another layer.
+        lastIdx = i
+    end
+    if lastIdx <= startIdx then return nil, nil end
+    return startIdx, lastIdx
+end
+local function projectPolyline(wps, startIdx, lastIdx, x, y, indexHint)
+    local hintIdx = (G.number(indexHint) and indexHint >= startIdx and indexHint % 1 == 0) and indexHint or startIdx
+    local projLast = math.min(lastIdx - 1, hintIdx + 40)
+    local bestSeg, bestDistSq, bestRawT, bestX, bestY = startIdx, math.huge, 0, wps[startIdx].worldX, wps[startIdx].worldY
+    for i = startIdx, projLast do
+        local a, b = wps[i], wps[i + 1]
+        local abx, aby = b.worldX - a.worldX, b.worldY - a.worldY
+        local ab2 = abx * abx + aby * aby
+        local rawT, t = 0, 0
+        if ab2 > 1e-9 then
+            rawT = ((x - a.worldX) * abx + (y - a.worldY) * aby) / ab2
+            t = rawT < 0 and 0 or (rawT > 1 and 1 or rawT)
+        end
+        local px = a.worldX + abx * t
+        local py = a.worldY + aby * t
+        local dx, dy = x - px, y - py
+        local d2 = dx * dx + dy * dy
+        if d2 <= bestDistSq + 1e-6 then
+            bestSeg, bestDistSq, bestRawT, bestX, bestY = i, d2, rawT, px, py
+        end
+    end
+    return bestSeg, bestDistSq, bestRawT, bestX, bestY
+end
+-- Curvature-aware & cross-track-correcting target point along the active polyline.
+-- Prevents corner-cutting across inside walls by holding sharp turn vertices until within
+-- speed-scaled stopping lead distance, and interpolates along long string-pulled segments
+-- so lateral drift pulls back onto the centerline instead of hugging walls.
+function G.steerTarget(g, x, y, level, speed, inAlign)
+    if type(g) ~= "table" then return nil end
+    local effSpeed = (G.number(speed) and speed > 1) and speed or 7
+    local startIdx, lastIdx = sameLevelSpan(g.waypoints, x, y, level, g.index)
+    if startIdx and lastIdx then
+        local wps = g.waypoints
+        local bestSeg, bestDistSq, bestRawT, projX, projY = projectPolyline(wps, startIdx, lastIdx, x, y, g.index)
+        if bestSeg == lastIdx - 1 and bestRawT > 1 then return nil end
+        local cte = math.sqrt(bestDistSq)
+        local baseLook = math.max(5.0, math.min(9.5, effSpeed * 0.72))
+        local lookYd = math.max(2.6, baseLook / (1 + 0.55 * cte))
+        local rawPass = math.max(1.15, math.min(2.6, effSpeed * 0.15))
+        local passYd = inAlign and (rawPass + 0.45) or rawPass
+        local sx, sy = projX, projY
+        local rem, walked = lookYd, 0
+        local firstCornerDeg, firstCornerDist = 0, nil
+        for k = bestSeg, lastIdx - 1 do
+            local b = wps[k + 1]
+            local dx, dy = b.worldX - sx, b.worldY - sy
+            local segLen = math.sqrt(dx * dx + dy * dy)
+            if k + 1 < lastIdx then
+                local prevPt, nextPt = nil, nil
+                for pIdx = k, startIdx, -1 do
+                    local cand = wps[pIdx]
+                    local pdx, pdy = b.worldX - cand.worldX, b.worldY - cand.worldY
+                    if (pdx * pdx + pdy * pdy) >= 2.5e-3 then prevPt = cand; break end
+                end
+                for nIdx = k + 2, lastIdx do
+                    local cand = wps[nIdx]
+                    local ndx, ndy = cand.worldX - b.worldX, cand.worldY - b.worldY
+                    if (ndx * ndx + ndy * ndy) >= 2.5e-3 then nextPt = cand; break end
+                end
+                local ang = (prevPt and nextPt) and G.turnAngleDeg(prevPt, b, nextPt) or 0
+                local distToCorner = walked + segLen
+                if firstCornerDeg == 0 and ang >= 20 then
+                    firstCornerDeg, firstCornerDist = ang, distToCorner
+                end
+                if rem > segLen and not (k == bestSeg and bestRawT >= 1) then
+                    local holdDist = ang >= 38 and passYd or (ang >= 20 and math.max(passYd, 1.75) or 0)
+                    if holdDist > 0 and distToCorner > holdDist then
+                        local cd = G.distance(x, y, b, level)
+                        if cd and cd >= 0.5 then
+                            return { worldX = b.worldX, worldY = b.worldY, level = level }, {
+                                cte = cte, cornerDeg = ang, cornerDist = distToCorner, locked = true,
+                            }
+                        end
+                    end
+                end
+            end
+            if segLen > 1e-5 and rem <= segLen then
+                local u = rem / segLen
+                local target = { worldX = sx + dx * u, worldY = sy + dy * u, level = level }
+                local td = G.distance(x, y, target, level)
+                if td and td >= 0.6 then
+                    return target, {
+                        cte = cte, cornerDeg = firstCornerDeg, cornerDist = firstCornerDist, locked = false,
+                    }
+                end
+            end
+            rem = math.max(0, rem - segLen)
+            walked = walked + segLen
+            sx, sy = b.worldX, b.worldY
+        end
+        local lastPt = wps[lastIdx]
+        local ld = G.distance(x, y, lastPt, level)
+        if ld and ld >= 1.2 then
+            return { worldX = lastPt.worldX, worldY = lastPt.worldY, level = level }, {
+                cte = cte, cornerDeg = firstCornerDeg, cornerDist = firstCornerDist, locked = false,
+            }
+        end
+        return nil
+    end
+    local fallback = G.nextPoint(g, x, y, level, math.max(5.0, math.min(9.5, effSpeed * 0.72)))
+    if not fallback then return nil end
+    return fallback, { cte = 0, cornerDeg = 0, cornerDist = nil, locked = false }
+end
 function G.nextPoint(g, x, y, level, minDist)
     if type(g) ~= "table" then return nil end
     local need = G.number(minDist) and minDist or 2
-    if type(g.waypoints) == "table" and #g.waypoints >= 2 then
-        local startIdx = nil
-        if G.distance(x, y, g.waypoints[1], level) then
-            startIdx = 1
-        elseif G.number(g.index) and g.index >= 1 and g.index % 1 == 0
-            and G.distance(x, y, g.waypoints[g.index], level) then
-            startIdx = g.index
-            if startIdx > 1 and G.distance(x, y, g.waypoints[startIdx - 1], level) then
-                startIdx = startIdx - 1
-            end
+    local startIdx, lastIdx = sameLevelSpan(g.waypoints, x, y, level, g.index)
+    if startIdx and lastIdx then
+        -- Project player onto the nearby same-level polyline so untrimmed waypoints behind
+        -- the player never pull steering backwards into a circle.
+        local bestSeg, _, bestRawT = projectPolyline(g.waypoints, startIdx, lastIdx, x, y, g.index)
+        if bestSeg == lastIdx - 1 and bestRawT > 1 then
+            return nil
         end
-        if startIdx then
-            local limit = math.min(#g.waypoints, startIdx + 199)
-            local lastIdx = startIdx
-            for i = startIdx + 1, limit do
-                if not G.distance(x, y, g.waypoints[i], level) then break end -- Never look past another layer.
-                lastIdx = i
-            end
-            if lastIdx > startIdx then
-                -- Project player onto the nearby same-level polyline so untrimmed waypoints behind
-                -- the player never pull steering backwards into a circle.
-                local hintIdx = (G.number(g.index) and g.index >= startIdx and g.index % 1 == 0) and g.index or startIdx
-                local projLast = math.min(lastIdx - 1, hintIdx + 40)
-                local bestSeg, bestDistSq, bestRawT = startIdx, math.huge, 0
-                for i = startIdx, projLast do
-                    local a, b = g.waypoints[i], g.waypoints[i + 1]
-                    local abx, aby = b.worldX - a.worldX, b.worldY - a.worldY
-                    local ab2 = abx * abx + aby * aby
-                    local rawT, t = 0, 0
-                    if ab2 > 1e-9 then
-                        rawT = ((x - a.worldX) * abx + (y - a.worldY) * aby) / ab2
-                        t = rawT < 0 and 0 or (rawT > 1 and 1 or rawT)
-                    end
-                    local px = a.worldX + abx * t
-                    local py = a.worldY + aby * t
-                    local dx, dy = x - px, y - py
-                    local d2 = dx * dx + dy * dy
-                    if d2 <= bestDistSq + 1e-6 then
-                        bestSeg, bestDistSq, bestRawT = i, d2, rawT
-                    end
-                end
-                if bestSeg == lastIdx - 1 and bestRawT > 1 then
-                    return nil
-                end
-                local fallback = nil
-                for i = bestSeg + 1, lastIdx do
-                    local p = g.waypoints[i]
-                    local pd = G.distance(x, y, p, level)
-                    if not pd then return fallback end
-                    if pd >= need then return p end
-                    if pd >= 2 then fallback = p end
-                end
-                return fallback
-            end
+        local fallback = nil
+        for i = bestSeg + 1, lastIdx do
+            local p = g.waypoints[i]
+            local pd = G.distance(x, y, p, level)
+            if not pd then return fallback end
+            if pd >= need then return p end
+            if pd >= 2 then fallback = p end
         end
+        return fallback
     end
     local d = G.distance(x, y, g.point, level)
     if not d then return nil end

@@ -255,12 +255,32 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
     private val enemyNameTintFilters = HashMap<Int, PorterDuffColorFilter>(12)
     private val enemyNameRect = RectF()
 
-    /** Level + name under an enemy badge; colour matches the number. Allows wrap/truncation, and falls back to the rendered WoW FontString bitmap for Midnight secret names inside dungeons. */
+    private fun enemySubtitleLines(enemy: Int, maxWidth: Float): Int {
+        val slot = EnemySync.slot(enemy) ?: return 0
+        val level = slot.level
+        val name = slot.unitName.trim()
+        val rawBmp = if (name.isEmpty()) EnemySync.nameBitmap(enemy) else null
+        val hasBmp = rawBmp != null && !rawBmp.isRecycled && rawBmp.width > 0 && rawBmp.height > 0
+        if (level <= 0 && name.isEmpty() && !hasBmp) return 0
+        if (hasBmp) return if (level > 0) 2 else 1
+        if (level > 0 && name.isNotEmpty()) {
+            val oldSize = textPaint.textSize
+            textPaint.textSize = (textSizePx * 0.68f).coerceAtLeast(6.5f * density)
+            val wraps = textPaint.measureText("$level $name") > maxWidth.coerceAtLeast(1f)
+            textPaint.textSize = oldSize
+            return if (wraps) 2 else 1
+        }
+        return 1
+    }
+
+    /** Level + name under an enemy badge; colour matches the number. Fits strictly inside [maxWidth] x [maxHeight], falling back to the rendered WoW FontString bitmap for Midnight secret names inside dungeons. */
     private fun drawEnemySubtitle(canvas: Canvas, enemy: Int, x: Float, top: Float, maxWidth: Float, maxHeight: Float) {
+        if (maxHeight <= 1f) return
         val slot = EnemySync.slot(enemy) ?: return
         val level = slot.level
         val name = slot.unitName.trim()
-        val nameBmp = if (name.isEmpty()) EnemySync.nameBitmap(enemy) else null
+        val rawBmp = if (name.isEmpty()) EnemySync.nameBitmap(enemy) else null
+        val nameBmp = rawBmp?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         if (level <= 0 && name.isEmpty() && nameBmp == null) return
         val oldSize = textPaint.textSize
         val oldBold = textPaint.isFakeBoldText
@@ -268,25 +288,32 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         val oldAlign = textPaint.textAlign
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.isFakeBoldText = false
-        textPaint.textSize = min(textSizePx * 0.72f, maxHeight * 0.45f).coerceAtLeast(8f * density)
         val color = enemyColor(enemy)
         textPaint.color = color
         val width = maxWidth.coerceAtLeast(1f)
-        if (name.isEmpty() && nameBmp != null && !nameBmp.isRecycled && nameBmp.width > 0 && nameBmp.height > 0) {
-            val lineH = -textPaint.ascent() + textPaint.descent()
+        val twoLineCandidate = (nameBmp != null && level > 0) || (level > 0 && name.isNotEmpty())
+        val desiredSize = if (twoLineCandidate) min(textSizePx * 0.68f, maxHeight * 0.40f) else min(textSizePx * 0.72f, maxHeight * 0.76f)
+        textPaint.textSize = desiredSize.coerceAtLeast(min(6.5f * density, maxHeight * 0.36f))
+        var lineH = (-textPaint.ascent() + textPaint.descent()).coerceAtLeast(1f)
+        if (nameBmp != null) {
+            val shadowPad = (0.8f * density).coerceAtMost(maxHeight * 0.06f)
             var bmpTop = top
             if (level > 0) {
+                val maxLvH = (maxHeight * 0.46f).coerceAtLeast(1f)
+                if (lineH > maxLvH) {
+                    textPaint.textSize *= (maxLvH / lineH)
+                    lineH = (-textPaint.ascent() + textPaint.descent()).coerceAtLeast(1f)
+                }
                 canvas.drawText("Lv.$level", x, top - textPaint.ascent(), textPaint)
-                bmpTop = top + lineH * 1.02f
+                bmpTop = top + lineH + 0.35f * density
             }
-            val availH = ((top + maxHeight * 1.18f) - bmpTop).coerceAtLeast(lineH * 0.85f)
-            val targetH = min(availH, lineH * 1.15f).coerceAtLeast(8f * density)
+            val availH = ((top + maxHeight) - bmpTop - shadowPad).coerceAtLeast(1f)
+            val targetH = min(availH, lineH * 1.08f)
             val scale = min(width / nameBmp.width.toFloat(), targetH / nameBmp.height.toFloat())
             val drawW = nameBmp.width * scale
             val drawH = nameBmp.height * scale
             val left = x - drawW * 0.5f
-            val offset = 0.9f * density
-            enemyNameRect.set(left + offset, bmpTop + offset, left + drawW + offset, bmpTop + drawH + offset)
+            enemyNameRect.set(left + shadowPad, bmpTop + shadowPad, left + drawW + shadowPad, bmpTop + drawH + shadowPad)
             canvas.drawBitmap(nameBmp, null, enemyNameRect, enemyNameShadowPaint)
             enemyNameTintPaint.colorFilter = enemyNameTintFilters.getOrPut(color) {
                 PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
@@ -300,18 +327,29 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 append(name)
             }
             if (line.isNotEmpty()) {
-                // Prefer two lines: first "Lv.N", second truncated name when both present and wide.
                 if (level > 0 && name.isNotEmpty() && textPaint.measureText(line) > width) {
+                    val maxLineH = ((maxHeight - 0.35f * density) * 0.5f).coerceAtLeast(1f)
+                    if (lineH > maxLineH) {
+                        textPaint.textSize *= (maxLineH / lineH)
+                        lineH = (-textPaint.ascent() + textPaint.descent()).coerceAtLeast(1f)
+                    }
                     val lv = "Lv.$level"
                     val nameFitted = fitLabel(name, width)
-                    val lineH = -textPaint.ascent() + textPaint.descent()
                     canvas.drawText(lv, x, top - textPaint.ascent(), textPaint)
-                    if (nameFitted.isNotEmpty() && lineH * 2 <= maxHeight * 1.15f) {
-                        canvas.drawText(nameFitted, x, top - textPaint.ascent() + lineH * 1.05f, textPaint)
+                    if (nameFitted.isNotEmpty()) {
+                        val line2Top = top + lineH + 0.35f * density
+                        val baseline2 = (line2Top - textPaint.ascent()).coerceAtMost(top + maxHeight - textPaint.descent())
+                        canvas.drawText(nameFitted, x, baseline2, textPaint)
                     }
                 } else {
+                    if (lineH > maxHeight) {
+                        textPaint.textSize *= (maxHeight / lineH)
+                    }
                     val fitted = fitLabel(line, width)
-                    if (fitted.isNotEmpty()) canvas.drawText(fitted, x, top - textPaint.ascent(), textPaint)
+                    if (fitted.isNotEmpty()) {
+                        val baseline = (top - textPaint.ascent()).coerceAtMost(top + maxHeight - textPaint.descent())
+                        canvas.drawText(fitted, x, baseline, textPaint)
+                    }
                 }
             }
         }
@@ -475,12 +513,20 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             }
         }
         if (slot.enemyIndex > 0) {
-            val side = min(iconSize, 30f * density)
-            val subH = textSizePx * 1.5f
-            val iconY = textY - subH * 0.35f
+            val subLines = enemySubtitleLines(slot.enemyIndex, maxLabelWidth)
+            val subH = when {
+                subLines >= 2 -> textSizePx * 1.70f
+                subLines == 1 -> textSizePx * 0.95f
+                else -> 0f
+            }
+            val side = min(iconSize, (if (subLines >= 2) 25f else 30f) * density)
+            val gap = if (subLines > 0) 1.5f * density else 0f
+            val iconY = textY - (subH + gap) * 0.42f
             if (drawIcon(canvas, index, textX, iconY, side)) {
-                drawEnemySubtitle(canvas, slot.enemyIndex, textX, iconY + side / 2f + 2f * density,
-                    maxLabelWidth, subH)
+                if (subLines > 0) {
+                    drawEnemySubtitle(canvas, slot.enemyIndex, textX, iconY + side / 2f + gap,
+                        maxLabelWidth, subH)
+                }
                 return
             }
         }
@@ -596,12 +642,18 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 slicePath.addRoundRect(cellBounds, corner, corner, Path.Direction.CW)
                 drawThreatGlow(canvas, slicePath)
             }
+            var enemyBandBottom = cellBounds.top + 2f * density
             if (slot.enemyIndex > 0) {
                 fillPaint.color = enemyColor(slot.enemyIndex)
                 val band = min(4f * density, grid.cellHeight * .1f)
                 canvas.drawRect(cellBounds.left + corner, cellBounds.top + 1.5f * density,
                     cellBounds.right - corner, cellBounds.top + 1.5f * density + band, fillPaint)
+                enemyBandBottom = cellBounds.top + 1.5f * density + band
             }
+            slicePath.rewind()
+            slicePath.addRoundRect(cellBounds, corner, corner, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(slicePath)
             textPaint.color = when {
                 isCurrentLayer && !active -> 0xFFFDE047.toInt()
                 slot.isEnabled -> Color.WHITE
@@ -618,26 +670,53 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 if (drawIconAndLabel(canvas, index, cellBounds.centerX(), iconY, side, grid.cellWidth * .9f)) {
                     drawCaption(canvas, caption, cellBounds.centerX(), iconY + side / 2f + captionSize * 1.05f,
                         grid.cellWidth - 6f * density, captionSize)
+                    canvas.restore()
                     continue
                 }
             }
             if (slot.enemyIndex > 0) {
-                val subH = min(textSizePx * 1.45f, grid.cellHeight * .32f)
-                val side = min(iconSize, (grid.cellHeight - subH * 1.2f).coerceAtLeast(grid.cellHeight * .35f))
-                val iconY = cellBounds.centerY() - subH * 0.35f
-                if (drawIcon(canvas, index, cellBounds.centerX(), iconY, side)) {
-                    drawEnemySubtitle(canvas, slot.enemyIndex, cellBounds.centerX(),
-                        iconY + side / 2f + 1.5f * density, grid.cellWidth - 6f * density, subH)
-                    continue
+                val subMaxW = (grid.cellWidth - 6f * density).coerceAtLeast(1f)
+                val subLines = enemySubtitleLines(slot.enemyIndex, subMaxW)
+                val contentTop = enemyBandBottom + 1.0f * density
+                val contentBottom = cellBounds.bottom - 2.0f * density
+                val contentH = (contentBottom - contentTop).coerceAtLeast(1f)
+                if (subLines == 0) {
+                    val side = min(iconSize, contentH * 0.80f)
+                    val iconY = (contentTop + contentBottom) * 0.5f
+                    if (drawIcon(canvas, index, cellBounds.centerX(), iconY, side)) {
+                        canvas.restore()
+                        continue
+                    }
+                } else {
+                    val subH = if (subLines >= 2) min(textSizePx * 1.62f, contentH * 0.45f)
+                               else min(textSizePx * 0.90f, contentH * 0.26f)
+                    val gap = 1.2f * density
+                    val maxBadge = (contentH - gap - subH).coerceAtLeast(grid.cellHeight * 0.30f)
+                    val side = min(iconSize, maxBadge)
+                    val stackH = side + gap + subH
+                    val stackTop = contentTop + ((contentH - stackH) * 0.5f).coerceAtLeast(0f)
+                    val iconY = stackTop + side * 0.5f
+                    if (drawIcon(canvas, index, cellBounds.centerX(), iconY, side)) {
+                        val subTop = iconY + side * 0.5f + gap
+                        val availSubH = (contentBottom - subTop).coerceAtLeast(1f)
+                        drawEnemySubtitle(canvas, slot.enemyIndex, cellBounds.centerX(),
+                            subTop, subMaxW, min(subH, availSubH))
+                        canvas.restore()
+                        continue
+                    }
                 }
             }
-            if (drawIconAndLabel(canvas, index, cellBounds.centerX(), cellBounds.centerY(), iconSize, grid.cellWidth * .9f)) continue
+            if (drawIconAndLabel(canvas, index, cellBounds.centerX(), cellBounds.centerY(), iconSize, grid.cellWidth * .9f)) {
+                canvas.restore()
+                continue
+            }
             val baseLabel = if (slot.isEnabled || slot.label.isNotEmpty()) labelOf(slot) else "—"
             val label = if (isCurrentLayer) "● $baseLabel" else baseLabel
             drawLabelText(
                 canvas, fitLabel(label, (grid.cellWidth - 8f * density).coerceAtLeast(1f)),
                 cellBounds.centerX(), centeredTextBaseline(cellBounds.centerY(), textPaint), look,
             )
+            canvas.restore()
         }
     }
 

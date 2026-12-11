@@ -158,5 +158,13 @@ class NavigationAutoRunSteeringRegressionTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_F11, 0, false) }
         verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_F11) }
+
+        // Intervening TURN frames clear lastSeq so a corner ALIGN pause -> turn -> resume
+        // never drops KIND_AUTORUN even if navSeq (1..35) wraps back to the same sequence number.
+        NavigationAutoRun.consumePixels(frameWith(5, NavRequestWire.KIND_TURN_LEFT), 128, 16, 128)
+        NavigationAutoRun.consumePixels(frameWith(4, NavRequestWire.KIND_AUTORUN), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        verify(exactly = 2) { xServer.injectKeyPress(XKeycode.KEY_F11, 0, false) }
+        verify(exactly = 2) { xServer.injectKeyRelease(XKeycode.KEY_F11) }
     }
 }

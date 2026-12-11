@@ -214,16 +214,19 @@ object NavigationAutoRun {
                 return
             }
             NavRequestWire.KIND_TURN_LEFT -> {
+                lastSeq = 0
                 desiredTurnKey = XKeycode.KEY_LEFT
                 main.post { holdTurn(xServer, XKeycode.KEY_LEFT) }
                 return
             }
             NavRequestWire.KIND_TURN_RIGHT -> {
+                lastSeq = 0
                 desiredTurnKey = XKeycode.KEY_RIGHT
                 main.post { holdTurn(xServer, XKeycode.KEY_RIGHT) }
                 return
             }
             NavRequestWire.KIND_LOOK_LEFT, NavRequestWire.KIND_LOOK_RIGHT -> {
+                lastSeq = 0
                 val left = decoded.kind == NavRequestWire.KIND_LOOK_LEFT
                 val fallbackKey = if (left) XKeycode.KEY_LEFT else XKeycode.KEY_RIGHT
                 // Safety guard: bare mouse moves without right-mouse held rotate 0 degrees in WoW

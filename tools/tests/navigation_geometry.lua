@@ -26,6 +26,43 @@ local c1,c2,c3=p(0,0),p(10,0),p(10,10)
 assert(G.nextPoint({point=c2,index=2,waypoints={c1,c2,c3}},12,0,1,2)==c3)
 -- Running past the final waypoint stops instead of looping 180 degrees backwards.
 assert(not G.nextPoint({point=w2,index=2,waypoints={w1,w2}},15,0,1,2))
+-- Curvature-aware steerTarget: turnAngleDeg + predictedTurnRemaining + corner lock + centerline pull.
+near(G.turnAngleDeg(p(0,0), p(10,0), p(20,0)), 0)
+near(G.turnAngleDeg(p(0,0), p(10,0), p(10,10)), 90)
+near(G.turnAngleDeg(p(0,0), p(10,0), p(0,0)), 180)
+near(G.turnAngleDeg(p(10,0), p(10,0), p(10,10)), 0)
+local remShort, infShort = G.predictedTurnRemaining(7, 1, 0.03, 180, 0.085)
+near(infShort, 5.4)
+near(remShort, 1.6)
+local remLong, infLong = G.predictedTurnRemaining(25, 1, 0.20, 180, 0.085)
+near(infLong, 15.3)
+near(remLong, 9.7)
+-- 130% move speed (9.1 yd/s) approaching a 90-degree doorway 5 yd ahead must NOT cut across the inside wall.
+local d1, d2, d3 = p(0,0), p(10,0), p(10,20)
+local doorGui = {point=d2, index=2, waypoints={d1, d2, d3}}
+local lockedPt, lockedMeta = G.steerTarget(doorGui, 5, 0, 1, 9.1, false)
+assert(lockedPt and lockedMeta and lockedMeta.locked, "must hold 90-deg corner vertex before capture zone")
+near(lockedPt.worldX, 10)
+near(lockedPt.worldY, 0)
+near(lockedMeta.cornerDeg, 90)
+-- Within speed-scaled stopping lead (~1.37 yd at 9.1 yd/s), unlocks onto the outgoing corridor leg.
+local turnPt, turnMeta = G.steerTarget(doorGui, 8.75, 0, 1, 9.1, false)
+assert(turnPt and turnMeta and not turnMeta.locked, "must unlock onto outgoing leg inside capture lead")
+near(turnPt.worldX, 10)
+assert(turnPt.worldY > 4.0, "must aim down outgoing corridor centerline")
+-- Hysteresis in ALIGN prevents re-locking onto the vertex after stopping slightly early.
+local alignPt, alignMeta = G.steerTarget(doorGui, 8.5, 0, 1, 9.1, true)
+assert(alignPt and alignMeta and not alignMeta.locked and alignPt.worldY > 3.5)
+-- Long string-pulled straight corridor (50 yd): lateral wall-drift (1.8 yd) pulls strongly back to centerline.
+local s1, s2 = p(0,0), p(50,0)
+local pullPt, pullMeta = G.steerTarget({point=s2, index=2, waypoints={s1, s2}}, 5, 1.8, 1, 9.1, false)
+assert(pullPt and pullMeta)
+near(pullPt.worldY, 0)
+assert(pullPt.worldX > 7.5 and pullPt.worldX < 10.0, "carrot must interpolate locally on segment, not jump 45 yd ahead")
+local pullHeading = math.deg(G.heading(5, 1.8, 0, pullPt, 1))
+assert(pullHeading < -20, "1.8 yd lateral wall drift must command >20 deg corrective pull back to centerline")
+-- Past end of walk leg returns nil in steerTarget too.
+assert(not G.steerTarget({point=w2, index=2, waypoints={w1, w2}}, 15, 0, 1, 9.1, false))
 assert(G.validJourney(true,{}, {legs={{mode="walk"}}}))
 -- A walk leg already present is usable while AzerothGPS is still settling or busy.
 local ok, leg = G.validJourney(true,{busy=true,settling=true},{settling=true,legs={{mode="walk",yards=40}}})

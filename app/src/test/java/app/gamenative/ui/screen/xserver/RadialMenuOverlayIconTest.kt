@@ -152,6 +152,104 @@ class RadialMenuOverlayIconTest {
         val withCaption = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(withCaption))
         view.hide()
+        EnemySync.reset()
         assertFalse(withThreat.sameAs(withCaption))
+    }
+
+    @Test
+    fun dungeonSecretEnemyNameBitmapAndLevelStayStrictlyInsideGridCellBounds() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val view = RadialMenuOverlayView(context)
+        val size = 360
+        val center = size / 2f
+        view.layout(0, 0, size, size)
+        val grid = GridMenuLayout.create(2, context.resources.displayMetrics.density, size.toFloat(), size.toFloat())
+        val menu = RadialMenu().apply {
+            style = RadialMenu.Style.GRID
+            isNearbyEnemies = true
+            isThreatDisplay = true
+            isEnemyNameOnly = true
+            addSlot(RadialMenu.Slot().apply { enemyIndex = 1 })
+            addSlot(RadialMenu.Slot().apply { enemyIndex = 2 })
+        }
+
+        // Opaque white glyph block representing a cropped secret dungeon name ("迪菲亚囚徒").
+        val secretGlyph = Bitmap.createBitmap(84, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.WHITE)
+        }
+
+        fun assertCell2ContainedAndVisible(useSecretBitmap: Boolean) {
+            val now = android.os.SystemClock.uptimeMillis()
+            EnemySync.reset()
+            EnemySync.update(
+                EnemyFrame(true, false, listOf(
+                    EnemySlot(1, false, false, false, false, 0, 300),
+                    EnemySlot(
+                        2,
+                        true,
+                        false,
+                        false,
+                        true,
+                        1,
+                        301,
+                        level = 24,
+                        unitName = if (useSecretBitmap) "" else "Defias Prisoner Guard",
+                    ),
+                )),
+                now,
+            )
+            if (useSecretBitmap) {
+                EnemySync.updateNameBitmaps(mapOf(2 to secretGlyph), now)
+            }
+            view.show(menu, center, center, grid)
+            val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            view.hide()
+
+            val cellLeft = center + grid.left(1)
+            val cellTop = center + grid.top(1)
+            val cellRight = cellLeft + grid.cellWidth
+            val cellBottom = cellTop + grid.cellHeight
+
+            // Zero pixels may spill below cellBottom (where dungeon names previously overflowed).
+            val checkStartX = (cellLeft - 4f).toInt().coerceAtLeast(0)
+            val checkEndX = (cellRight + 4f).toInt().coerceAtMost(size - 1)
+            val belowStartY = (kotlin.math.ceil(cellBottom.toDouble()).toInt() + 2).coerceAtMost(size - 1)
+            val belowEndY = (belowStartY + 30).coerceAtMost(size - 1)
+            for (py in belowStartY..belowEndY) {
+                for (px in checkStartX..checkEndX) {
+                    assertEquals(
+                        "Pixel leaked below grid cell at ($px,$py) secret=$useSecretBitmap",
+                        0,
+                        Color.alpha(image.getPixel(px, py)),
+                    )
+                }
+            }
+
+            // And the lower subtitle zone inside Cell 2 must actually render the enemy-coloured name/level.
+            val enemyCol = EnemyPalette.color(2)
+            var subtitlePixels = 0
+            val subStartY = (cellTop + grid.cellHeight * 0.72f).toInt()
+            val subEndY = (cellBottom - 1f).toInt()
+            for (py in subStartY..subEndY) {
+                for (px in (cellLeft.toInt() + 2)..(cellRight.toInt() - 2)) {
+                    val c = image.getPixel(px, py)
+                    if (Color.alpha(c) > 180) {
+                        val dist = abs(Color.red(c) - Color.red(enemyCol)) +
+                            abs(Color.green(c) - Color.green(enemyCol)) +
+                            abs(Color.blue(c) - Color.blue(enemyCol))
+                        if (dist < 60) subtitlePixels++
+                    }
+                }
+            }
+            assertTrue("Expected rendered name pixels inside bottom of cell (secret=$useSecretBitmap), got $subtitlePixels", subtitlePixels > 12)
+        }
+
+        try {
+            assertCell2ContainedAndVisible(useSecretBitmap = true)
+            assertCell2ContainedAndVisible(useSecretBitmap = false)
+        } finally {
+            EnemySync.reset()
+        }
     }
 }
