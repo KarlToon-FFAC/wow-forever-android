@@ -23,8 +23,30 @@ local partyEnabled = ns.party == true
 -- target via ALT-CTRL-SHIFT-F1..F9 (F1 = clear, F2..F9 = star..skull). Addon OnClick must not
 -- call SetRaidTarget directly: Forever treats that as ADDON_ACTION_FORBIDDEN and disables us.
 local raidMarksEnabled = ns.raidMarks == true
-local partyCommands = {[0]="TARGETSELF", "TARGETPARTYMEMBER1", "TARGETPARTYMEMBER2", "TARGETPARTYMEMBER3", "TARGETPARTYMEMBER4"}
-local partyTokens = {}
+local PT = {
+    commands = {[0]="TARGETSELF", "TARGETPARTYMEMBER1", "TARGETPARTYMEMBER2", "TARGETPARTYMEMBER3", "TARGETPARTYMEMBER4"},
+    tokens = {},
+    classIds = {WARRIOR=1, PALADIN=2, HUNTER=3, ROGUE=4, PRIEST=5, DEATHKNIGHT=6, SHAMAN=7, MAGE=8,
+        WARLOCK=9, MONK=10, DRUID=11, DEMONHUNTER=12, EVOKER=13},
+    state = {},
+    due = 0,
+    bars = {},
+    partyTargetCells = {},
+}
+local EL = {
+    NAME_BYTES = 24,
+    ENTRIES = 12,
+    SNAP_KEY = "ALT-CTRL-SHIFT-HOME",
+    CELL_W = 112,
+    CELL_H = 22,
+    HEADER_H = 2,
+    PALETTE = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}},
+    SIG = {{1,0,1},{1,1,0},{0,1,1},{0,1,0}}, -- magenta, yellow, cyan, green
+    headerCells = {},
+    cells = {},
+    slots = {},
+    seq = 0,
+}
 local PARTY_MAGIC, PARTY_ENTRIES, PARTY_NAME_BYTES = 0xA47, 5, 48
 -- Four header words, then per member bits, key token, name length, health percent and a fixed name
 -- field, checksum.
@@ -143,23 +165,22 @@ end
 -- On-demand secret-name bitmap atlas trigger (ALT-CTRL-SHIFT-HOME -> CLICK WFP_EnemyNameSnapBtn).
 -- Pre-bound out of combat so opening the enemy menu inside a dungeon/combat legally renders
 -- Midnight secret UnitName strings through native FontStrings for ~0.24s, then auto-hides.
-local ENEMY_NAME_SNAP_KEY = "ALT-CTRL-SHIFT-HOME"
-local enemyNameSnapBtn, showEnemyNameAtlas
-local function bindEnemyNameSnap()
+function EL.bindSnap()
     if enemyCount == 0 then return end
     if InCombatLockdown() then return end
-    if not enemyNameSnapBtn then
-        enemyNameSnapBtn = CreateFrame("Button", "WFP_EnemyNameSnapBtn", UIParent)
-        enemyNameSnapBtn:SetSize(1, 1)
-        enemyNameSnapBtn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -8, 8)
-        enemyNameSnapBtn:RegisterForClicks("AnyDown")
-        enemyNameSnapBtn:SetScript("OnClick", function()
-            if showEnemyNameAtlas then pcall(showEnemyNameAtlas) end
+    if not EL.snapBtn then
+        local btn = CreateFrame("Button", "WFP_EnemyNameSnapBtn", UIParent)
+        btn:SetSize(1, 1)
+        btn:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -8, 8)
+        btn:RegisterForClicks("AnyDown")
+        btn:SetScript("OnClick", function()
+            if EL.showAtlas then pcall(EL.showAtlas) end
         end)
+        EL.snapBtn = btn
     end
     local clickCmd = "CLICK WFP_EnemyNameSnapBtn:LeftButton"
-    if GetBindingAction(ENEMY_NAME_SNAP_KEY, true) ~= clickCmd then
-        SetOverrideBindingClick(owner, false, ENEMY_NAME_SNAP_KEY, "WFP_EnemyNameSnapBtn", "LeftButton")
+    if GetBindingAction(EL.SNAP_KEY, true) ~= clickCmd then
+        SetOverrideBindingClick(owner, false, EL.SNAP_KEY, "WFP_EnemyNameSnapBtn", "LeftButton")
     end
 end
 local function bind()
@@ -187,7 +208,7 @@ local function bind()
     end
     -- Enemy selection depends on the cycle key, so it is bound before any action.
     cycleToken = enemyCount > 0 and commandToken(CYCLE_COMMAND) or nil
-    if partyEnabled then for e=0,PARTY_ENTRIES-1 do partyTokens[e] = commandToken(partyCommands[e]) end end
+    if partyEnabled then for e=0,PARTY_ENTRIES-1 do PT.tokens[e] = commandToken(PT.commands[e]) end end
     for _, id in ipairs(slots) do tokens[id] = commandToken(command(id)) end
     -- Walk unused two-modifier chords after reserving every normal action.
     -- Exclude navigation/system keys such as Alt+Ctrl+Delete.
@@ -225,7 +246,7 @@ local function bind()
         for _,id in ipairs(slots) do previewTokens[id] = bindClick(previewButton(id)) end
     end
     bindRaidMarks()
-    bindEnemyNameSnap()
+    EL.bindSnap()
     applying, bindingDirty = false, false
 end
 -- 1x1 perimeter micro-frame v2 (v1-compatible logical offsets). Each RGB channel carries four bits.
@@ -246,7 +267,7 @@ if partyEnabled then rows = partyBarRow + math.ceil(PARTY_ENTRIES/4) end
 local TH = {row = partyBarRow + math.ceil(PARTY_ENTRIES/4)}
 TH.start, TH.stripRow, TH.holderRow = TH.row * cols, TH.row + 3, TH.row + 6
 if threatEnabled then rows = math.max(rows, TH.row + 8) end
-local EL = {row = TH.row + 8, NAME_BYTES = 24, ENTRIES = 12}
+EL.row = TH.row + 8
 EL.start = EL.row * cols
 EL.CELLS = 4 + EL.ENTRIES * (2 + EL.NAME_BYTES) + 1
 rows = math.max(rows, EL.row + math.ceil(EL.CELLS / cols))
@@ -1033,27 +1054,12 @@ end
 -- chord bound in bind()). The phone presses that key, so targeting never depends on the name and
 -- works with any characters or realm. Only readable answers count: a secret name or class keeps the
 -- last readable one for that unit, and a member who left clears the entry.
-local partyClassIds = {WARRIOR=1, PALADIN=2, HUNTER=3, ROGUE=4, PRIEST=5, DEATHKNIGHT=6, SHAMAN=7, MAGE=8,
-    WARLOCK=9, MONK=10, DRUID=11, DEMONHUNTER=12, EVOKER=13}
-local partyState, partyDue = {}, 0
-local function utf8Clip(s, limit)
-    if #s <= limit then return s end
-    local cut = limit
-    while cut > 0 do
-        local b = s:byte(cut+1)
-        if b and b >= 0x80 and b < 0xC0 then cut = cut - 1 else break end
-    end
-    return s:sub(1, cut)
-end
--- Health percent 0..100 for a unit, or nil when it cannot be read right now. Plain numbers are
--- divided here; when the client hides them (combat, instances) UnitHealthPercent is asked next
--- (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
 -- A secret answer is never compared, formatted or used as a key: such a member is relayed as
 -- "unknown" in the trailer and its health is read from the pixel strip below instead.
 -- Readable string from a FontString GetText or a plain string field (Plater stores either).
 -- CRITICAL: always check issecretvalue BEFORE string comparison/length/concatenation; in Midnight
 -- instances FontString:GetText() returns a secret string whose `== ""` throws a Lua error.
-local function cleanPlainName(v)
+function EL.cleanPlainName(v)
     if v == nil then return nil end
     if issecretvalue and issecretvalue(v) then return nil end
     if type(v) ~= "string" then return nil end
@@ -1071,11 +1077,11 @@ local function regionText(parent, key)
     local ok, region = pcall(function() return parent[key] end)
     if not ok or region == nil then return end
     if issecretvalue and issecretvalue(region) then return end
-    if type(region) == "string" then return cleanPlainName(region) end
+    if type(region) == "string" then return EL.cleanPlainName(region) end
     if type(region) ~= "table" then return end
     local okText, text = pcall(function() return region.GetText and region:GetText() end)
     if not okText then return end
-    return cleanPlainName(text)
+    return EL.cleanPlainName(text)
 end
 local function plateUnitFrame(plate)
     if type(plate) ~= "table" then return end
@@ -1087,22 +1093,22 @@ end
 -- and Blizzard nameplate FontStrings, and C_TooltipInfo. Never invent a name when secret.
 local function enemyUnitName(unit, isTarget)
     local ok, n = pcall(unitDisplayName, unit)
-    local cleaned = ok and cleanPlainName(n)
+    local cleaned = ok and EL.cleanPlainName(n)
     if cleaned then return cleaned end
-    local direct = cleanPlainName(readable(UnitName, unit))
+    local direct = EL.cleanPlainName(readable(UnitName, unit))
     if direct then return direct end
     if UnitNameUnmodified then
-        local unmod = cleanPlainName(readable(UnitNameUnmodified, unit))
+        local unmod = EL.cleanPlainName(readable(UnitNameUnmodified, unit))
         if unmod then return unmod end
     end
     if GetUnitName then
-        local g = cleanPlainName(readable(GetUnitName, unit, false))
+        local g = EL.cleanPlainName(readable(GetUnitName, unit, false))
         if g then return g end
     end
     if isTarget then
         local tok, tn = pcall(unitDisplayName, "target")
-        local tc = (tok and cleanPlainName(tn)) or cleanPlainName(readable(UnitName, "target"))
-            or (UnitNameUnmodified and cleanPlainName(readable(UnitNameUnmodified, "target")))
+        local tc = (tok and EL.cleanPlainName(tn)) or EL.cleanPlainName(readable(UnitName, "target"))
+            or (UnitNameUnmodified and EL.cleanPlainName(readable(UnitNameUnmodified, "target")))
         if tc then return tc end
     end
     if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
@@ -1139,7 +1145,7 @@ local function enemyUnitName(unit, isTarget)
         if tok and public(tip) and type(tip) == "table" and public(tip.lines) and type(tip.lines) == "table" then
             local line1 = tip.lines[1]
             if public(line1) and type(line1) == "table" then
-                local lt = cleanPlainName(line1.leftText)
+                local lt = EL.cleanPlainName(line1.leftText)
                 if lt then return lt end
             end
         end
@@ -1150,12 +1156,8 @@ end
 -- UnitName("nameplateN") returns a Midnight secret string, Lua cannot inspect its bytes, but
 -- WoW's FontString:SetText(secretName) renders it natively. Flashes at TOPLEFT(8,-12) for 0.24s
 -- only when Android requests a capture upon opening the enemy menu, then hides automatically.
-local ATLAS_CELL_W, ATLAS_CELL_H, ATLAS_HEADER_H = 112, 22, 2
-local ATLAS_PALETTE = {{1,0,0},{0,1,0},{0,0,1},{1,1,0},{0,1,1},{1,0,1}}
-local ATLAS_SIG = {{1,0,1},{1,1,0},{0,1,1},{0,1,0}} -- magenta, yellow, cyan, green
-local atlasFrame, atlasHeaderCells, atlasCells, atlasSlots, atlasSeq, atlasHideAt = nil, {}, {}, {}, 0, nil
-local function ensureEnemyNameAtlas()
-    if atlasFrame then return atlasFrame end
+function EL.ensureAtlas()
+    if EL.atlas then return EL.atlas end
     local af = CreateFrame("Frame", "WFP_EnemyNameAtlas", UIParent)
     af:SetFrameStrata("TOOLTIP")
     af:SetFrameLevel(250)
@@ -1168,8 +1170,8 @@ local function ensureEnemyNameAtlas()
     for i = 1, 21 do
         local t = snapTex(af:CreateTexture(nil, "OVERLAY"))
         t:SetPoint("TOPLEFT", af, "TOPLEFT", i - 1, 0)
-        t:SetSize(1, ATLAS_HEADER_H)
-        atlasHeaderCells[i] = t
+        t:SetSize(1, EL.HEADER_H)
+        EL.headerCells[i] = t
     end
     local fontPath = STANDARD_TEXT_FONT
     if (not fontPath or fontPath == "") and GameFontNormal and GameFontNormal.GetFont then
@@ -1181,7 +1183,7 @@ local function ensureEnemyNameAtlas()
         local cell = CreateFrame("Frame", nil, af)
         cell:EnableMouse(false)
         if cell.SetClipsChildren then cell:SetClipsChildren(true) end
-        cell:SetSize(ATLAS_CELL_W, ATLAS_CELL_H)
+        cell:SetSize(EL.CELL_W, EL.CELL_H)
         local fs = cell:CreateFontString(nil, "OVERLAY")
         fs:SetFont(fontPath, 15, "")
         fs:SetTextColor(1, 1, 1, 1)
@@ -1192,59 +1194,59 @@ local function ensureEnemyNameAtlas()
         if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
         if fs.SetMaxLines then fs:SetMaxLines(1) end
         fs:SetPoint("TOPLEFT", cell, "TOPLEFT", 3, -1)
-        fs:SetSize(ATLAS_CELL_W - 6, ATLAS_CELL_H - 2)
-        atlasCells[k] = cell
-        atlasSlots[k] = fs
+        fs:SetSize(EL.CELL_W - 6, EL.CELL_H - 2)
+        EL.cells[k] = cell
+        EL.slots[k] = fs
     end
     af:Hide()
-    atlasFrame = af
+    EL.atlas = af
     return af
 end
-showEnemyNameAtlas = function()
+function EL.showAtlas()
     if enemyCount == 0 then return end
     local maxK = 0
     for k = 1, enemyCount do
         if enemies[k] and unitOf[k] then maxK = k end
     end
     if maxK == 0 then
-        if atlasFrame then atlasFrame:Hide() end
-        atlasHideAt = nil
+        if EL.atlas then EL.atlas:Hide() end
+        EL.hideAt = nil
         return
     end
-    local af = ensureEnemyNameAtlas()
+    local af = EL.ensureAtlas()
     local pw, ph = GetPhysicalScreenSize()
     local parentScale = not af.SetIgnoreParentScale and UIParent:GetEffectiveScale() or 1
     if ph and ph > 0 and parentScale > 0 then af:SetScale(768 / ph / parentScale) end
     local availW = math.max(240, math.floor((pw and pw > 0) and pw or 720) - 16)
-    local cols = math.min(6, math.max(2, math.floor(availW / ATLAS_CELL_W)))
+    local cols = math.min(6, math.max(2, math.floor(availW / EL.CELL_W)))
     local rows = math.ceil(maxK / cols)
     af:ClearAllPoints()
     af:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 8, -12)
-    af:SetSize(cols * ATLAS_CELL_W, ATLAS_HEADER_H + rows * ATLAS_CELL_H)
-    atlasSeq = (atlasSeq + 1) % 6
+    af:SetSize(cols * EL.CELL_W, EL.HEADER_H + rows * EL.CELL_H)
+    EL.seq = (EL.seq + 1) % 6
     local maskLo, maskHi = 0, 0
-    for i, rgb in ipairs(ATLAS_SIG) do
-        atlasHeaderCells[i]:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
+    for i, rgb in ipairs(EL.SIG) do
+        EL.headerCells[i]:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
     end
-    local pSeq = ATLAS_PALETTE[atlasSeq + 1]
-    local pCols = ATLAS_PALETTE[cols]
-    local pRows = ATLAS_PALETTE[rows]
-    atlasHeaderCells[5]:SetColorTexture(pSeq[1], pSeq[2], pSeq[3], 1)
-    atlasHeaderCells[6]:SetColorTexture(pCols[1], pCols[2], pCols[3], 1)
-    atlasHeaderCells[7]:SetColorTexture(pRows[1], pRows[2], pRows[3], 1)
+    local pSeq = EL.PALETTE[EL.seq + 1]
+    local pCols = EL.PALETTE[cols]
+    local pRows = EL.PALETTE[rows]
+    EL.headerCells[5]:SetColorTexture(pSeq[1], pSeq[2], pSeq[3], 1)
+    EL.headerCells[6]:SetColorTexture(pCols[1], pCols[2], pCols[3], 1)
+    EL.headerCells[7]:SetColorTexture(pRows[1], pRows[2], pRows[3], 1)
     for k = 1, 12 do
-        local cell = atlasCells[k]
-        local fs = atlasSlots[k]
+        local cell = EL.cells[k]
+        local fs = EL.slots[k]
         local u = unitOf[k]
         local active = k <= maxK and enemies[k] ~= nil and u ~= nil
-        local hc = atlasHeaderCells[7 + k]
+        local hc = EL.headerCells[7 + k]
         if active then
             hc:SetColorTexture(1, 1, 1, 1)
             if k <= 6 then maskLo = maskLo + (2 ^ (k - 1)) else maskHi = maskHi + (2 ^ (k - 7)) end
             local col = (k - 1) % cols
             local row = math.floor((k - 1) / cols)
             cell:ClearAllPoints()
-            cell:SetPoint("TOPLEFT", af, "TOPLEFT", col * ATLAS_CELL_W, -(ATLAS_HEADER_H + row * ATLAS_CELL_H))
+            cell:SetPoint("TOPLEFT", af, "TOPLEFT", col * EL.CELL_W, -(EL.HEADER_H + row * EL.CELL_H))
             local unit = "nameplate" .. u
             -- Pass raw UnitName directly to FontString:SetText so Midnight secret strings render cleanly.
             local ok, rawName = pcall(UnitName, unit)
@@ -1265,16 +1267,16 @@ showEnemyNameAtlas = function()
             cell:Hide()
         end
     end
-    local chk = (atlasSeq + cols * 3 + rows * 7 + maskLo * 5 + maskHi * 11) % 36
+    local chk = (EL.seq + cols * 3 + rows * 7 + maskLo * 5 + maskHi * 11) % 36
     local d1, d2 = math.floor(chk / 6), chk % 6
-    local p1, p2 = ATLAS_PALETTE[d1 + 1], ATLAS_PALETTE[d2 + 1]
-    atlasHeaderCells[20]:SetColorTexture(p1[1], p1[2], p1[3], 1)
-    atlasHeaderCells[21]:SetColorTexture(p2[1], p2[2], p2[3], 1)
-    atlasHideAt = GetTime() + 0.24
+    local p1, p2 = EL.PALETTE[d1 + 1], EL.PALETTE[d2 + 1]
+    EL.headerCells[20]:SetColorTexture(p1[1], p1[2], p1[3], 1)
+    EL.headerCells[21]:SetColorTexture(p2[1], p2[2], p2[3], 1)
+    EL.hideAt = GetTime() + 0.24
     af:Show()
 end
 -- Enemy level + name trailer for the nearby-enemies radial menu (below threat holder cells).
-local function publishEnemyLabels()
+function EL.publishLabels()
     local pos,sum=EL.start,0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
     emit(0xE4C); emit(1); emit(EL.ENTRIES); emit(0)
@@ -1313,7 +1315,21 @@ local function publishEnemyLabels()
     end
     put(pos,sum)
 end
-local function healthPercent(unit)
+local function utf8Clip(s, limit)
+    if #s <= limit then return s end
+    local cut = limit
+    while cut > 0 do
+        local b = s:byte(cut+1)
+        if b and b >= 0x80 and b < 0xC0 then cut = cut - 1 else break end
+    end
+    return s:sub(1, cut)
+end
+-- Health percent 0..100 for a unit, or nil when it cannot be read right now. Plain numbers are
+-- divided here; when the client hides them (combat, instances) UnitHealthPercent is asked next
+-- (scaled to 0..100 by the client's own curve when there is one, otherwise a 0..1 fraction).
+-- A secret answer is never compared, formatted or used as a key: such a member is relayed as
+-- "unknown" in the trailer and its health is read from the pixel strip below instead.
+function PT.healthPercent(unit)
     local cur, max = readable(UnitHealth, unit), readable(UnitHealthMax, unit)
     if type(cur) == "number" and type(max) == "number" and max > 0 then
         return math.max(0, math.min(100, math.floor(cur / max * 100 + .5)))
@@ -1327,9 +1343,8 @@ local function healthPercent(unit)
         end
     end
 end
-local partyBars, partyTargetCells = {}, {}
-local function partyTargetCell(e)
-    if partyTargetCells[e] then return partyTargetCells[e] end
+function PT.targetCell(e)
+    if PT.partyTargetCells[e] then return PT.partyTargetCells[e] end
     local i = partyStart + PARTY_CELLS + e
     local x, y = G2.cellPos(i)
     local back = snapTex(f:CreateTexture(nil, "OVERLAY"))
@@ -1339,23 +1354,23 @@ local function partyTargetCell(e)
     lit:SetAlpha(0)
     lit._cellIdx = i
     lit._back = back
-    partyTargetCells[e] = lit
+    PT.partyTargetCells[e] = lit
     return lit
 end
-local function clearPartyTargetCell(e)
-    local c = partyTargetCells[e]
+function PT.clearTargetCell(e)
+    local c = PT.partyTargetCells[e]
     if c then c:SetAlpha(0) end
 end
-local function drivePartyTargetCell(e, secretBool)
-    local c = partyTargetCell(e)
+function PT.driveTargetCell(e, secretBool)
+    local c = PT.targetCell(e)
     if c.SetAlphaFromBoolean and pcall(c.SetAlphaFromBoolean, c, secretBool, 1, 0) then
         return true
     end
     c:SetAlpha(0)
     return false
 end
-local function partyBar(e)
-    if partyBars[e] then return partyBars[e] end
+function PT.bar(e)
+    if PT.bars[e] then return PT.bars[e] end
     local x, y = G2.stripPos(e)
     local back = snapTex(f:CreateTexture(nil, "OVERLAY"))
     back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y); back:SetSize(18, 1); back:SetColorTexture(0, 0, 0, 1)
@@ -1364,13 +1379,13 @@ local function partyBar(e)
     bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
     bar:SetMinMaxValues(0, 1); bar:SetValue(0); bar:EnableMouse(false)
     bar._back = back
-    partyBars[e] = bar
+    PT.bars[e] = bar
     return bar
 end
 -- StatusBar:SetMinMaxValues/SetValue take secret numbers, so the raw UnitHealth/UnitHealthMax pair
 -- (the idiom every unit frame uses) keeps the strip correct while Lua itself can read nothing.
-local function driveHealthBar(e, unit, exists)
-    local bar = partyBar(e)
+function PT.driveHealthBar(e, unit, exists)
+    local bar = PT.bar(e)
     if exists then
         if UnitHealth and UnitHealthMax and pcall(function()
             bar:SetMinMaxValues(0, UnitHealthMax(unit)); bar:SetValue(UnitHealth(unit))
@@ -1382,11 +1397,11 @@ local function driveHealthBar(e, unit, exists)
     end
     bar:SetMinMaxValues(0, 1); bar:SetValue(0)
 end
-local function updateParty()
+function PT.update()
     for e=0,PARTY_ENTRIES-1 do
         local unit = e == 0 and "player" or "party"..e
-        local st = partyState[e] or {}
-        partyState[e] = st
+        local st = PT.state[e] or {}
+        PT.state[e] = st
         local exists = readable(UnitExists, unit)
         if exists ~= nil then st.exists = exists and true or false
         elseif e == 0 and st.exists == nil then st.exists = true end
@@ -1394,12 +1409,12 @@ local function updateParty()
             local ok, name = pcall(unitDisplayName, unit)
             if ok and type(name) == "string" and name ~= "" then st.name = utf8Clip(name, PARTY_NAME_BYTES) end
             local classOk, _, token = pcall(UnitClass, unit)
-            if classOk and public(token) and type(token) == "string" then st.class = partyClassIds[token] or 0 end
+            if classOk and public(token) and type(token) == "string" then st.class = PT.classIds[token] or 0 end
             st.dead = readable(UnitIsDeadOrGhost, unit) == true
             st.offline = readable(UnitIsConnected, unit) == false
             -- A reading that is unreadable now is never replaced by an old one: the trailer says
             -- "unknown" and the strip (driven below) carries the live value.
-            local hp = healthPercent(unit)
+            local hp = PT.healthPercent(unit)
             if st.dead then hp = 0 end
             st.hp = hp
             local thOk, th = pcall(UnitThreatSituation or function() end, unit)
@@ -1408,33 +1423,33 @@ local function updateParty()
             if tOk and public(isTarget) then
                 st.target = isTarget == true
                 st.targetSecret = false
-                clearPartyTargetCell(e)
-            elseif tOk and isTarget ~= nil and drivePartyTargetCell(e, isTarget) then
+                PT.clearTargetCell(e)
+            elseif tOk and isTarget ~= nil and PT.driveTargetCell(e, isTarget) then
                 st.target = false
                 st.targetSecret = true
             else
                 st.target = false
                 st.targetSecret = false
-                clearPartyTargetCell(e)
+                PT.clearTargetCell(e)
             end
         elseif exists ~= nil then
             st.name, st.class, st.dead, st.offline, st.hp, st.threat = nil, nil, false, false, nil, 0
             st.target, st.targetSecret = false, false
-            clearPartyTargetCell(e)
+            PT.clearTargetCell(e)
         end
-        if st.exists ~= nil then driveHealthBar(e, unit, st.exists and not st.dead) end
+        if st.exists ~= nil then PT.driveHealthBar(e, unit, st.exists and not st.dead) end
     end
 end
 -- Party trailer: magic, version, entry count, reserved flags, then per entry state bits (1 exists,
 -- 2*classID (bits 1-4), 32 dead or ghost, 64 offline), key token, name length, health percent
 -- (0..100, 101 unknown) and the fixed 48-byte name field (zero padded), then a checksum over the
 -- header, the four words and the used name bytes of every entry.
-local function publishParty()
+function PT.publish()
     local pos, sum = partyStart, 0
     local function emit(v) put(pos,v); pos=pos+1; sum=(sum*31+v)%4093 end
     emit(PARTY_MAGIC); emit(1); emit(PARTY_ENTRIES); emit(0)
     for e=0,PARTY_ENTRIES-1 do
-        local st = partyState[e]
+        local st = PT.state[e]
         local exists = st and st.exists
         local name = exists and st.name or ""
         local bits = 0
@@ -1442,7 +1457,7 @@ local function publishParty()
             bits = 1 + (st.class or 0)*2 + (st.dead and 32 or 0) + (st.offline and 64 or 0)
                 + (st.threat or 0)*128 + (st.target and 1024 or 0) + (st.targetSecret and 2048 or 0)
         end
-        emit(bits); emit(partyTokens[e] or 0); emit(#name)
+        emit(bits); emit(PT.tokens[e] or 0); emit(#name)
         emit(exists and st.hp or PARTY_UNKNOWN_HP)
         for i=1,PARTY_NAME_BYTES do
             local b = name:byte(i) or 0
@@ -1652,10 +1667,10 @@ local function publish()
     barsDirty=false
     if #slots>0 then publishBars(beat) end
     if threatEnabled then TH.publishThreat() end
-    if enemyCount>0 then publishEnemies(); publishEnemyLabels() end
+    if enemyCount>0 then publishEnemies(); EL.publishLabels() end
     if partyEnabled then
-        if now >= partyDue then partyDue = now + .25; pcall(updateParty) end
-        publishParty()
+        if now >= PT.due then PT.due = now + .25; pcall(PT.update) end
+        PT.publish()
     end
 end
 TH.events = {UNIT_THREAT_LIST_UPDATE=true, UNIT_THREAT_SITUATION_UPDATE=true, UNIT_TARGET=true,
@@ -1675,7 +1690,7 @@ f:SetScript("OnEvent", function(_, event, unit)
             end
         end
         TH.dirty=true
-        if partyEnabled and (event=="UNIT_THREAT_LIST_UPDATE" or (event=="UNIT_THREAT_SITUATION_UPDATE" and public(unit) and type(unit)=="string" and (unit=="player" or unit:match("^party%d$")))) then partyDue,dirty=0,true end
+        if partyEnabled and (event=="UNIT_THREAT_LIST_UPDATE" or (event=="UNIT_THREAT_SITUATION_UPDATE" and public(unit) and type(unit)=="string" and (unit=="player" or unit:match("^party%d$")))) then PT.due,dirty=0,true end
         return
     end
     if event=="NAME_PLATE_UNIT_REMOVED" or event=="NAME_PLATE_UNIT_ADDED" then
@@ -1690,14 +1705,14 @@ f:SetScript("OnEvent", function(_, event, unit)
     -- A changed target is published on the very next frame (no 33 ms throttle): Tab seeking and party target highlight wait on it.
     if event=="PLAYER_TARGET_CHANGED" then
         targetSeq, targetUrgent = (targetSeq+1)%256, true
-        if partyEnabled then partyDue = 0 end
+        if partyEnabled then PT.due = 0 end
     end
     if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty,TH.dirty=true,true,true; return end
-    if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then partyDue,dirty=0,true; return end
+    if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then PT.due,dirty=0,true; return end
     -- Health changes refresh the roster at once. Unit events are registered for the party only; a
     -- client without RegisterUnitEvent delivers every unit, so the token is filtered here.
     if event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_CONNECTION" or event=="UNIT_THREAT_SITUATION_UPDATE" then
-        if public(unit) and type(unit)=="string" and (unit=="player" or unit:match("^party%d$")) then partyDue,dirty=0,true end
+        if public(unit) and type(unit)=="string" and (unit=="player" or unit:match("^party%d$")) then PT.due,dirty=0,true end
         return
     end
     if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then flushReserved() end
@@ -1733,9 +1748,9 @@ if threatEnabled then
     end
 end
 f:SetScript("OnUpdate",function(_,dt)
-    if atlasFrame and atlasHideAt and GetTime() >= atlasHideAt then
-        atlasHideAt = nil
-        atlasFrame:Hide()
+    if EL.atlas and EL.hideAt and GetTime() >= EL.hideAt then
+        EL.hideAt = nil
+        EL.atlas:Hide()
     end
     elapsed=elapsed+dt
     -- Low-frequency fallback for recycled plates and deaths without events.
@@ -1803,7 +1818,7 @@ function G2.scale()
         lit._back:ClearAllPoints(); lit._back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
         lit:ClearAllPoints(); lit:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
     end
-    for _, lit in pairs(partyTargetCells) do
+    for _, lit in pairs(PT.partyTargetCells) do
         local x, y = G2.cellPos(lit._cellIdx)
         lit._back:ClearAllPoints(); lit._back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
         lit:ClearAllPoints(); lit:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
@@ -1813,7 +1828,7 @@ function G2.scale()
         bar._back:ClearAllPoints(); bar._back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
         bar:ClearAllPoints(); bar:SetPoint("TOPLEFT", f, "TOPLEFT", x + 1, -y)
     end
-    for e, bar in pairs(partyBars) do moveStrip(e, bar) end
+    for e, bar in pairs(PT.bars) do moveStrip(e, bar) end
     for k, bar in pairs(TH.bars) do moveStrip(5 + (k - 1), bar) end
     for i, bar in pairs(strips) do moveStrip(17 + i, bar) end
     for i, cd in pairs(dials) do

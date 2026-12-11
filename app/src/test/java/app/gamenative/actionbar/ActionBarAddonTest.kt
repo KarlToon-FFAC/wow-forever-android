@@ -104,4 +104,32 @@ class ActionBarAddonTest {
         assertTrue(ActionBarAddon.collectParty(withMonitor))
     }
 
+    @Test fun bundledLuaFilesStayStrictlyBelowLua51TwoHundredLocalLimit() {
+        val assetsDir = listOf(java.io.File("src/main/assets"), java.io.File("app/src/main/assets"))
+            .first { it.isDirectory }
+        val luaFiles = assetsDir.walkTopDown()
+            .filter { it.isFile && it.extension == "lua" }
+            .toList()
+        assertTrue("Expected ActionBars.lua under ${assetsDir.path}", luaFiles.any { it.name == "ActionBars.lua" })
+        assertTrue("Expected Navigation.lua under ${assetsDir.path}", luaFiles.any { it.name == "Navigation.lua" })
+        for (file in luaFiles) {
+            val text = file.readText(Charsets.UTF_8)
+            assertFalse("${file.name} must not start with UTF-8 BOM", text.startsWith("\uFEFF"))
+            var topLevelLocals = 0
+            for (line in text.lineSequence()) {
+                when {
+                    line.startsWith("local function ") -> topLevelLocals += 1
+                    line.startsWith("local ") -> {
+                        val lhs = line.substring(6).substringBefore('=')
+                        topLevelLocals += lhs.split(',').count { it.trim().isNotEmpty() }
+                    }
+                }
+            }
+            assertTrue(
+                "${file.name} has $topLevelLocals top-level locals (Lua 5.1 hard limit is 200)",
+                topLevelLocals <= 190,
+            )
+        }
+    }
+
 }

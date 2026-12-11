@@ -19,9 +19,20 @@ assert(bars:find("labelCache[k] = nil", 1, true) or bars:find("threatOf[k], labe
 assert(bars:find("Keep the last readable name", 1, true)
     or bars:find("Sticky number cache", 1, true)
     or bars:find("last readable name", 1, true))
-assert(bars:find("local function cleanPlainName", 1, true), "secret-safe cleanPlainName helper required")
+assert(bars:find("cleanPlainName", 1, true), "secret-safe cleanPlainName helper required")
 assert(bars:find("WFP_EnemyNameAtlas", 1, true), "secret-name bitmap atlas required for dungeon enemies")
 assert(bars:find("WFP_EnemyNameSnapBtn", 1, true), "on-demand enemy name snapshot trigger required")
 assert(bars:find("ALT-CTRL-SHIFT-HOME", 1, true), "enemy name snapshot override chord required")
 assert(bars:find("partyTargetCells", 1, true), "secret party target cell fallback required")
-print("enemy_label_names ok")
+
+local topLocals = 0
+for line in (bars .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+    if line:match("^local function ") then
+        topLocals = topLocals + 1
+    elseif line:match("^local ") then
+        local lhs = line:sub(7):match("^([^=]+)") or ""
+        for _ in lhs:gmatch("[^,%s]+") do topLocals = topLocals + 1 end
+    end
+end
+assert(topLocals < 190, "ActionBars.lua top-level locals must stay well below Lua 5.1 200 limit, got " .. topLocals)
+print("enemy_label_names ok (topLocals=" .. topLocals .. ")")
