@@ -98,6 +98,8 @@ class NavigationAssistAddonTest {
         assertTrue(navigation.contains("requestLauncher(KIND_AUTORUN)"))
         assertTrue(navigation.contains("KIND_JUMP"))
         assertTrue(navigation.contains("updateUnstuck"))
+        assertTrue(navigation.contains("routeCache"))
+        assertTrue(navigation.contains("OnRouteChanged"))
         assertFalse(navigation.contains("if (IsSwimming and IsSwimming())"))
         assertTrue(navigation.contains("KIND_TURN_LEFT"))
         assertTrue(navigation.contains("KIND_TURN_RIGHT"))

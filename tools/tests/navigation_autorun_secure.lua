@@ -22,6 +22,7 @@ assert(nav:find("KIND_TURN_LEFT", 1, true) and nav:find("KIND_TURN_RIGHT", 1, tr
 assert(nav:find("KIND_LOOK_LEFT", 1, true) and nav:find("KIND_LOOK_RIGHT", 1, true))
 assert(not nav:find("if (IsSwimming and IsSwimming())", 1, true), "swimming must continue navigating instead of triggering nonground abort")
 assert(nav:find("updateUnstuck", 1, true), "3-stage obstacle bypass controller required")
+assert(nav:find("routeCache", 1, true) and nav:find("OnRouteChanged", 1, true), "mobile CPU RouteApi cache required")
 assert(nav:find("ALT-CTRL-SHIFT-F10", 1, true) and nav:find('"JUMP"', 1, true), "legal JUMP override chord required for obstacles and riverbanks")
 assert(nav:find("IsMouselooking", 1, true), "addon must check mouselook state before turning")
 assert(nav:find("SetGamePadFreeLook", 1, true), "addon must clear GamePad Freelook via SetGamePadFreeLook(false), not MouselookStop alone")

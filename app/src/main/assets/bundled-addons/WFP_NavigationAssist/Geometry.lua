@@ -72,7 +72,7 @@ local function sameLevelSpan(wps, x, y, level, indexHint)
 end
 local function projectPolyline(wps, startIdx, lastIdx, x, y, indexHint)
     local hintIdx = (G.number(indexHint) and indexHint >= startIdx and indexHint % 1 == 0) and indexHint or startIdx
-    local projLast = math.min(lastIdx - 1, hintIdx + 40)
+    local projLast = math.min(lastIdx - 1, hintIdx + 90)
     local bestSeg, bestDistSq, bestRawT, bestX, bestY = startIdx, math.huge, 0, wps[startIdx].worldX, wps[startIdx].worldY
     for i = startIdx, projLast do
         local a, b = wps[i], wps[i + 1]

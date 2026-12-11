@@ -19,8 +19,8 @@
 --   Kind 6 = LOOK_RIGHT (relative pointer delta right while IsMouselooking() is true)
 --   Kind 7 = JUMP (release turn, tap ALT-CTRL-SHIFT-F10 -> JUMP for obstacle/shoreline/breath)
 local G = WFP_NavGeometry
-local ADVISORY_PERIOD = 0.25
-local ACTIVE_PERIOD = 0.03
+local ADVISORY_PERIOD = 0.30
+local ACTIVE_PERIOD = 0.035
 local LOOKAHEAD_YD = 8
 local ALIGN_START_DEG = 30
 local ALIGN_DONE_DEG = 8
@@ -31,7 +31,7 @@ local SPIN_GUARD_DEG = 270
 local SPIN_GUARD_SEC = 3.2
 local LOOK_CHECK_SEC = 0.30
 local SPEED_LOW_DEBOUNCE_SEC = 0.45
-local OFF_ROUTE_YD = 25
+local OFF_ROUTE_YD = 65
 local ARRIVE_YD = 7
 local NAV_CFG = {
     turnRateDeg = 180,
@@ -46,6 +46,12 @@ local NAV_CFG = {
     jumpHoldSec = 0.16,
     combatSpeedLowSec = 0.90,
     noProgressSec = 6.5,
+    routePollSec = 0.35,
+    routeSettlingPollSec = 0.25,
+    routeMoveRefreshSq = 4.84,
+    rerouteWaitSec = 12.0,
+    rerouteOffRouteYd = 34,
+    settlingOffRouteMaxYd = 110,
     stuckProbeSec = 0.65,
     stuckMoveYd = 1.10,
     stage1Sec = 0.75,
@@ -64,6 +70,12 @@ local unstuck = {
     anchorX = nil, anchorY = nil, anchorAt = nil,
     stage = 0, stageAt = nil, side = 1, biasDeg = 0,
     jumpSentAt = nil, lastClearSide = 1, breathJumpAt = nil,
+}
+local routeCache = {
+    at = nil, x = nil, y = nil, cont = nil, level = nil, isGhost = nil,
+    dirty = true, subscribed = false, reroutePaused = false,
+    journeyState = nil, journey = nil, settling = false,
+    journeyOk = false, leg = nil, guidance = nil, offYards = nil,
 }
 
 local state, userHid, autorunOn, holdStop = "OFF", true, false, false
@@ -452,14 +464,17 @@ local function collect()
     if flags.dead or flags.nonground then return flags end
     local api, why = apiTable()
     if not api then flags.noApi = true; flags.apiWhy = why; return flags end
-    local journeyState = api.JourneyState()
-    local journey = api.Journey()
-    local journeyOk, leg = G.validJourney(api.Active(), journeyState, journey, isGhost, true)
-    if not journeyOk then
-        flags.journeyWhy = leg
-        if not G.blockedJourney(journeyState, isGhost, true) and api.Active() == true and leg == "路线尚未就绪或已阻塞" then
-            flags.transientReroute = true
-        end
+    if not routeCache.subscribed and type(api.OnRouteChanged) == "function" then
+        local subOk = pcall(api.OnRouteChanged, "WFP_NavigationAssist", function()
+            routeCache.dirty = true
+        end)
+        if subOk then routeCache.subscribed = true end
+    end
+    local active = api.Active()
+    if active ~= true then
+        routeCache.guidance, routeCache.journey, routeCache.leg = nil, nil, nil
+        routeCache.dirty = true
+        flags.journeyWhy = "无活动路线"
         return flags
     end
     local x, y, cont = api.PlayerWorld()
@@ -471,9 +486,50 @@ local function collect()
     end
     local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     if not G.number(map) then flags.mapUnreadable = true; return flags end
+    local now = type(GetTime) == "function" and GetTime() or 0
+    -- Throttle heavy RouteApi table allocations (Journey / Guidance / OffRoute rebuild hundreds of
+    -- Lua tables per call) to ~3-4 Hz or >=2.2 yd moved so low-end phone CPUs keep full budget for
+    -- AzerothGPS background A* slices while steering projects live C++ UnitPosition at ~28 Hz.
+    local pollSec = (routeCache.guidance == nil or routeCache.settling) and NAV_CFG.routeSettlingPollSec
+        or ((state == "FOLLOW" or state == "ALIGN") and NAV_CFG.routePollSec or 0.45)
+    local movedSq = (routeCache.x and routeCache.y)
+        and ((x - routeCache.x) * (x - routeCache.x) + (y - routeCache.y) * (y - routeCache.y))
+        or math.huge
+    if routeCache.dirty or not routeCache.at or (now - routeCache.at) >= pollSec
+        or routeCache.cont ~= cont or routeCache.level ~= level or routeCache.isGhost ~= isGhost
+        or movedSq >= NAV_CFG.routeMoveRefreshSq then
+        routeCache.dirty = false
+        routeCache.at, routeCache.x, routeCache.y = now, x, y
+        routeCache.cont, routeCache.level, routeCache.isGhost = cont, level, isGhost
+        local js = api.JourneyState()
+        local jr = api.Journey()
+        local settling = G.journeyInProgress(js, jr)
+        local jOk, jLeg = G.validJourney(true, js, jr, isGhost, true)
+        routeCache.journeyState, routeCache.journey, routeCache.settling = js, jr, settling
+        routeCache.journeyOk, routeCache.leg = jOk, jLeg
+        if jOk then
+            local freshGui = api.Guidance()
+            if freshGui ~= nil or not settling then
+                routeCache.guidance = freshGui
+            end
+            local off = type(api.OffRoute) == "function" and api.OffRoute() or nil
+            routeCache.offYards = (type(off) == "table" and G.number(off.yards)) and off.yards or nil
+        else
+            if not settling then routeCache.guidance = nil end
+            routeCache.offYards = nil
+        end
+    end
+    local journeyState, journey = routeCache.journeyState, routeCache.journey
+    local journeyOk, leg = routeCache.journeyOk, routeCache.leg
+    if not journeyOk then
+        flags.journeyWhy = leg
+        if not G.blockedJourney(journeyState, isGhost, true) and leg == "路线尚未就绪或已阻塞" then
+            flags.transientReroute = true
+        end
+        return flags
+    end
     -- GetUnitSpeed("player") is a Midnight 12.0 Secret Value during combat; estimate ground speed
     -- directly from world (x, y) deltas so entering combat never interrupts navigation.
-    local now = type(GetTime) == "function" and GetTime() or 0
     if motionEst.x and motionEst.cont == cont and motionEst.level == level and motionEst.at then
         local dt = now - motionEst.at
         if dt >= 0.025 then
@@ -505,9 +561,17 @@ local function collect()
     local speedReady = speedKnown or motionEst.ready
     local goal = G.distance(x, y, leg.to, level)
     if goal and goal <= ARRIVE_YD then flags.nearGoal = true; return flags end
-    if type(api.OffRoute) == "function" then
-        local off = api.OffRoute()
-        if type(off) == "table" and G.number(off.yards) and off.yards > OFF_ROUTE_YD then
+    local offYd = routeCache.offYards
+    if offYd then
+        if routeCache.settling and offYd > NAV_CFG.rerouteOffRouteYd and offYd <= NAV_CFG.settlingOffRouteMaxYd then
+            -- AzerothGPS triggers off-route recalculation at 30 yd; on slower mobile CPUs wait for
+            -- the fresh route from our current position instead of aborting or running backwards.
+            flags.journeyWhy = "路线重新计算中"
+            flags.transientReroute = true
+            return flags
+        end
+        local maxOff = routeCache.settling and NAV_CFG.settlingOffRouteMaxYd or OFF_ROUTE_YD
+        if offYd > maxOff then
             flags.offRoute = true
             return flags
         end
@@ -516,11 +580,20 @@ local function collect()
     local refSpeed = inAlign and math.max(speed, cornerState.lastRunSpeed or 7) or speed
     local point, meta
     if type(G.steerTarget) == "function" then
-        point, meta = G.steerTarget(api.Guidance(), x, y, level, refSpeed, inAlign)
+        point, meta = G.steerTarget(routeCache.guidance, x, y, level, refSpeed, inAlign)
     else
-        point = G.nextPoint(api.Guidance(), x, y, level, LOOKAHEAD_YD)
+        point = G.nextPoint(routeCache.guidance, x, y, level, LOOKAHEAD_YD)
     end
-    if not point then flags.noWaypoint = true; return flags end
+    if not point then
+        if routeCache.settling then
+            routeCache.dirty = true
+            flags.journeyWhy = "等待新路点计算"
+            flags.transientReroute = true
+            return flags
+        end
+        flags.noWaypoint = true
+        return flags
+    end
     local err, distance = G.heading(x, y, facing, point, level)
     if not err then flags.badHeading = true; return flags end
     flags.sample = {
@@ -544,6 +617,7 @@ end
 local function clearMotion()
     activeTurn, lastTurnAt, alignStartedAt, rerouteWaitAt, speedLowSince = 0, nil, nil, nil, nil
     cornerState.lastRunSpeed, cornerState.lastAlignDoneAt, cornerState.resumeSilent = 7, nil, false
+    routeCache.reroutePaused, routeCache.dirty = false, true
     resetTurnTracking()
     resetUnstuck()
     previousFacing, lastProgress, lastX, lastY, startedAt = nil, nil, nil, nil, nil
@@ -842,11 +916,12 @@ local function update()
                 return
             end
         end
-        if flags.transientReroute and not flags.combat and not flags.dead and not flags.nonground then
+        if flags.transientReroute and not flags.dead and not flags.nonground then
             rerouteWaitAt = rerouteWaitAt or now
-            if (now - rerouteWaitAt) < 1.5 then
+            if (now - rerouteWaitAt) < NAV_CFG.rerouteWaitSec then
+                alignStartedAt = now
                 setTurn(0, now)
-                show("转向对准中（路线刷新）", "等待 AzerothGPS 更新路线…")
+                show("转向对准中（路线计算）", "等待 AzerothGPS 计算路线…")
                 return
             end
         else
@@ -885,15 +960,41 @@ local function update()
         return
     end
     if state == "FOLLOW" then
-        if flags.transientReroute and not flags.combat and not flags.dead and not flags.nonground then
+        if flags.transientReroute and not flags.dead and not flags.nonground then
             rerouteWaitAt = rerouteWaitAt or now
-            if (now - rerouteWaitAt) < 1.5 then
-                if not autorunSentAt or (now - autorunSentAt) >= 0.22 then setTurn(0, now) end
-                show("跟随中（路线刷新）", "等待 AzerothGPS 更新路线…")
+            local waited = now - rerouteWaitAt
+            if waited < NAV_CFG.rerouteWaitSec then
+                lastProgress = now
+                speedLowSince = nil
+                resetUnstuck()
+                if waited >= 0.35 and autorunOn and (not autorunSentAt or (now - autorunSentAt) >= 0.30) then
+                    setAutorun(false)
+                    routeCache.reroutePaused = true
+                elseif not autorunSentAt or (now - autorunSentAt) >= (NAV_CFG.autorunHoldSec + 0.02) then
+                    setTurn(0, now)
+                end
+                show("跟随中（路线计算中）", "等待 AzerothGPS 计算新路线，就绪后自动继续…")
                 return
             end
-        else
+        elseif rerouteWaitAt then
             rerouteWaitAt = nil
+            if routeCache.reroutePaused and s then
+                routeCache.reroutePaused = false
+                if math.abs(s.error) > ALIGN_START_DEG then
+                    state = "ALIGN"
+                    alignStartedAt = now
+                    startedAt = nil
+                    cornerState.resumeSilent = true
+                    show("转向对准新路线", hint(s))
+                    setTurn(s.error > 0 and 1 or -1, now, s.facing)
+                    previousFacing = s.facing
+                    return
+                else
+                    beginRun(s, now, true)
+                    return
+                end
+            end
+            routeCache.reroutePaused = false
         end
         local abort = {
             combat = flags.combat, dead = flags.dead, nonground = flags.nonground,
