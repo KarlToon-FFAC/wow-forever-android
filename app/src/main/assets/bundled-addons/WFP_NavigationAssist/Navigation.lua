@@ -6,6 +6,7 @@
 -- Instead, this addon sets legal out-of-combat SetOverrideBinding bindings:
 --   ALT-CTRL-SHIFT-F12 -> CLICK WFP_NavAssistToggle:LeftButton
 --   ALT-CTRL-SHIFT-F11 -> TOGGLEAUTORUN
+--   ALT-CTRL-SHIFT-F10 -> JUMP
 --   LEFT               -> TURNLEFT  (unmodified key so Wine/X11 key-up never sticks)
 --   RIGHT              -> TURNRIGHT (unmodified key so Wine/X11 key-up never sticks)
 -- and signals the launcher via the 8-cell pixel strip at the top-right border (WFP_NavAssistRequest):
@@ -16,6 +17,7 @@
 --   Kind 4 = TURN_RIGHT (hold RIGHT -> TURNRIGHT)
 --   Kind 5 = LOOK_LEFT (relative pointer delta left while IsMouselooking() is true)
 --   Kind 6 = LOOK_RIGHT (relative pointer delta right while IsMouselooking() is true)
+--   Kind 7 = JUMP (release turn, tap ALT-CTRL-SHIFT-F10 -> JUMP for obstacle/shoreline/breath)
 local G = WFP_NavGeometry
 local ADVISORY_PERIOD = 0.25
 local ACTIVE_PERIOD = 0.03
@@ -37,14 +39,32 @@ local NAV_CFG = {
     settleSec = 0.11,
     followAlignBaseDeg = 42,
     followAlignFastDeg = 36,
+    swimAlignDeg = 68,
     fastSpeedYd = 8.4,
     alignCooldownSec = 1.0,
     autorunHoldSec = 0.20,
+    jumpHoldSec = 0.16,
     combatSpeedLowSec = 0.90,
+    noProgressSec = 6.5,
+    stuckProbeSec = 0.65,
+    stuckMoveYd = 1.10,
+    stage1Sec = 0.75,
+    stage1ClearYd = 1.75,
+    stage2Sec = 1.15,
+    stage2ClearYd = 2.60,
+    stage2BiasDeg = 55,
+    stage3Sec = 1.55,
+    stage3ClearYd = 3.00,
+    stage3BiasDeg = 85,
     lastToggleAt = nil,
 }
 local cornerState = { lastRunSpeed = 7, lastAlignDoneAt = nil, resumeSilent = false }
 local motionEst = { x = nil, y = nil, at = nil, cont = nil, level = nil, speed = 0, ready = false }
+local unstuck = {
+    anchorX = nil, anchorY = nil, anchorAt = nil,
+    stage = 0, stageAt = nil, side = 1, biasDeg = 0,
+    jumpSentAt = nil, lastClearSide = 1, breathJumpAt = nil,
+}
 
 local state, userHid, autorunOn, holdStop = "OFF", true, false, false
 local stoppedReason = nil
@@ -58,10 +78,11 @@ local turnStartedAt, turnSweepDeg, turnCheckAt, turnCheckFacing, turnMode = nil,
 local KEY = "ALT-CTRL-SHIFT-F12"
 local CLICK = "CLICK WFP_NavAssistToggle:LeftButton"
 local AUTORUN_KEY = "ALT-CTRL-SHIFT-F11"
+local JUMP_KEY = "ALT-CTRL-SHIFT-F10"
 local TURN_LEFT_KEY = "LEFT"
 local TURN_RIGHT_KEY = "RIGHT"
 
-local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT, KIND_LOOK_LEFT, KIND_LOOK_RIGHT = 0, 1, 2, 3, 4, 5, 6
+local KIND_IDLE, KIND_CLICK, KIND_AUTORUN, KIND_TURN_LEFT, KIND_TURN_RIGHT, KIND_LOOK_LEFT, KIND_LOOK_RIGHT, KIND_JUMP = 0, 1, 2, 3, 4, 5, 6, 7
 local navSeq = 0
 local lastPaintedKind = KIND_IDLE
 
@@ -79,6 +100,7 @@ local navKindRgb = {
     {1,0,0}, -- 4: turn right (sig 4)
     {0,1,1}, -- 5: mouselook left (sig 3)
     {1,0,1}, -- 6: mouselook right (sig 5)
+    {1,1,1}, -- 7: jump / surface (sig 7)
 }
 
 local navStrip = CreateFrame("Frame", "WFP_NavAssistRequest", UIParent)
@@ -202,6 +224,41 @@ end
 
 local function resetTurnTracking()
     turnStartedAt, turnSweepDeg, turnCheckAt, turnCheckFacing, turnMode = nil, 0, nil, nil, nil
+end
+
+local function resetUnstuck()
+    unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = nil, nil, nil
+    unstuck.stage, unstuck.stageAt, unstuck.biasDeg = 0, nil, 0
+    unstuck.jumpSentAt, unstuck.breathJumpAt = nil, nil
+end
+
+local function isTryingToMove()
+    if type(IsPlayerMoving) ~= "function" then return nil end
+    local ok, v = pcall(IsPlayerMoving)
+    if ok and (not issecretvalue or not issecretvalue(v)) and type(v) == "boolean" then return v end
+    return nil
+end
+
+local function isLosingBreath()
+    if type(GetMirrorTimerInfo) ~= "function" then return false end
+    for i = 1, 3 do
+        local ok, timer, _, _, scale, paused = pcall(GetMirrorTimerInfo, i)
+        if ok and (not issecretvalue or not issecretvalue(timer)) and timer == "BREATH"
+            and G.number(scale) and scale < 0 and (not G.number(paused) or paused == 0) then
+            return true
+        end
+    end
+    return false
+end
+
+local function sendJump(now)
+    activeTurn = 0
+    resetTurnTracking()
+    if requestLauncher(KIND_JUMP) then
+        unstuck.jumpSentAt = now
+        return true
+    end
+    return false
 end
 
 local function setTurn(dir, now, facing)
@@ -385,11 +442,11 @@ local function collect()
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") and not isGhost then
         flags.dead = true
     end
-    -- Jumping (IsFalling) must NEVER interrupt ground navigation (including downhill jumps,
-    -- mounted jumps, obstacle hops, and consecutive bunny-hopping). Swimming/flying/taxi still stop.
+    -- Jumping (IsFalling) and water crossings (IsSwimming) must NOT interrupt navigation.
+    -- Only flying mounts and flight-master taxis count as non-ground / non-walkable states.
     local isFalling = IsFalling and IsFalling() and true or false
-    if (IsSwimming and IsSwimming()) or (IsFlying and IsFlying())
-        or (UnitOnTaxi and UnitOnTaxi("player")) then
+    local isSwimming = IsSwimming and IsSwimming() and true or false
+    if (IsFlying and IsFlying()) or (UnitOnTaxi and UnitOnTaxi("player")) then
         flags.nonground = true
     end
     if flags.dead or flags.nonground then return flags end
@@ -470,7 +527,7 @@ local function collect()
         x = x, y = y, cont = cont, map = map, level = level,
         facing = facing, speed = speed, speedKnown = speedKnown, speedReady = speedReady,
         error = math.deg(err), distance = distance,
-        goal = goal, ghost = isGhost, falling = isFalling, combat = inCombat,
+        goal = goal, ghost = isGhost, falling = isFalling, swimming = isSwimming, combat = inCombat,
         cte = meta and meta.cte or 0,
         cornerDeg = meta and meta.cornerDeg or 0,
         cornerLocked = meta and meta.locked or false,
@@ -488,6 +545,7 @@ local function clearMotion()
     activeTurn, lastTurnAt, alignStartedAt, rerouteWaitAt, speedLowSince = 0, nil, nil, nil, nil
     cornerState.lastRunSpeed, cornerState.lastAlignDoneAt, cornerState.resumeSilent = 7, nil, false
     resetTurnTracking()
+    resetUnstuck()
     previousFacing, lastProgress, lastX, lastY, startedAt = nil, nil, nil, nil, nil
 end
 
@@ -540,6 +598,7 @@ end
 
 local function pauseForAlign(s, now)
     cornerState.lastRunSpeed = math.max(7, s.speed or 7)
+    resetUnstuck()
     local ok = setAutorun(false)
     if not ok then return false end
     state = "ALIGN"
@@ -625,19 +684,96 @@ local function checkTurnProgress(s, now, allowSpinAbort)
     return true
 end
 
-local function predictedStopError(s, now)
-    local signed = s.error * activeTurn
+local function predictedStopError(steerErr, now)
+    local signed = steerErr * activeTurn
     if signed <= 0 then return signed end
-    local absErr = math.abs(s.error)
+    local absErr = math.abs(steerErr)
     local holdSec = turnStartedAt and (now - turnStartedAt) or 0
     if turnMode == "key" and type(G.predictedTurnRemaining) == "function" then
         if absErr <= 20 or turnSweepDeg >= 2.0 then
-            return (G.predictedTurnRemaining(s.error, activeTurn, holdSec, NAV_CFG.turnRateDeg, NAV_CFG.turnLatencySec))
+            return (G.predictedTurnRemaining(steerErr, activeTurn, holdSec, NAV_CFG.turnRateDeg, NAV_CFG.turnLatencySec))
         end
     elseif turnSweepDeg >= 2.0 then
         return signed - 4.0
     end
     return signed
+end
+
+-- Three-stage closed-loop obstacle bypass + shoreline/underwater jump assist.
+-- Stage 1 (0.65s blocked): jump over low logs, roots, rocks, steps, or riverbank ledges.
+-- Stage 2 (+0.75s still blocked): steer 55 deg sideways around tree trunks, boulders, or posts.
+-- Stage 3 (+1.15s still blocked): flip -85 deg to the opposite side + jump to clear wide fences/walls.
+local function updateUnstuck(s, now)
+    if s.swimming and isLosingBreath()
+        and (not unstuck.breathJumpAt or (now - unstuck.breathJumpAt) >= 0.45) then
+        unstuck.breathJumpAt = now
+        sendJump(now)
+        logNav("SWIM_SURFACE", string.format("spd=%.1f", s.speed or 0))
+        return true
+    end
+    if unstuck.jumpSentAt and (now - unstuck.jumpSentAt) < NAV_CFG.jumpHoldSec then
+        return true
+    end
+    if not startedAt or (now - startedAt) < 0.55 then
+        unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        return false
+    end
+    if not unstuck.anchorX or not unstuck.anchorAt then
+        unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        return false
+    end
+    local adx, ady = s.x - unstuck.anchorX, s.y - unstuck.anchorY
+    local movedYd = math.sqrt(adx * adx + ady * ady)
+    if unstuck.stage == 0 then
+        if movedYd >= NAV_CFG.stuckMoveYd then
+            unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        elseif (now - unstuck.anchorAt) >= NAV_CFG.stuckProbeSec then
+            unstuck.stage = 1
+            unstuck.stageAt = now
+            unstuck.side = math.abs(s.error) >= 3 and (s.error >= 0 and 1 or -1) or -unstuck.lastClearSide
+            unstuck.biasDeg = 0
+            sendJump(now)
+            logNav("UNSTUCK_1_JUMP", string.format("moved=%.2f spd=%.1f swim=%d", movedYd, s.speed or 0, s.swimming and 1 or 0))
+            return true
+        end
+    elseif unstuck.stage == 1 then
+        if movedYd >= NAV_CFG.stage1ClearYd then
+            logNav("UNSTUCK_OK", string.format("stage=1 moved=%.2f", movedYd))
+            resetUnstuck()
+            unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        elseif (now - unstuck.stageAt) >= NAV_CFG.stage1Sec then
+            unstuck.stage = 2
+            unstuck.stageAt = now
+            unstuck.biasDeg = unstuck.side * NAV_CFG.stage2BiasDeg
+            logNav("UNSTUCK_2_SIDE", string.format("side=%d bias=%d moved=%.2f", unstuck.side, unstuck.biasDeg, movedYd))
+        end
+    elseif unstuck.stage == 2 then
+        if movedYd >= NAV_CFG.stage2ClearYd and (now - unstuck.stageAt) >= 0.50 then
+            unstuck.lastClearSide = unstuck.side
+            logNav("UNSTUCK_OK", string.format("stage=2 side=%d moved=%.2f", unstuck.side, movedYd))
+            resetUnstuck()
+            unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        elseif (now - unstuck.stageAt) >= NAV_CFG.stage2Sec then
+            unstuck.stage = 3
+            unstuck.stageAt = now
+            unstuck.side = -unstuck.side
+            unstuck.biasDeg = unstuck.side * NAV_CFG.stage3BiasDeg
+            sendJump(now)
+            logNav("UNSTUCK_3_FLIP", string.format("side=%d bias=%d moved=%.2f", unstuck.side, unstuck.biasDeg, movedYd))
+            return true
+        end
+    elseif unstuck.stage == 3 then
+        if movedYd >= NAV_CFG.stage3ClearYd and (now - unstuck.stageAt) >= 0.60 then
+            unstuck.lastClearSide = unstuck.side
+            logNav("UNSTUCK_OK", string.format("stage=3 side=%d moved=%.2f", unstuck.side, movedYd))
+            resetUnstuck()
+            unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        elseif (now - unstuck.stageAt) >= NAV_CFG.stage3Sec then
+            resetUnstuck()
+            unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        end
+    end
+    return false
 end
 
 local function steerFollow(s, now)
@@ -656,10 +792,16 @@ local function steerFollow(s, now)
         previousFacing = s.facing
         return
     end
-    local absErr = math.abs(s.error)
-    local alignTrig = (s.speed or 0) >= NAV_CFG.fastSpeedYd and NAV_CFG.followAlignFastDeg or NAV_CFG.followAlignBaseDeg
+    if updateUnstuck(s, now) then
+        previousFacing = s.facing
+        return
+    end
+    local steerErr = unstuck.biasDeg ~= 0 and math.deg(G.wrap(math.rad(s.error + unstuck.biasDeg))) or s.error
+    local absErr = math.abs(steerErr)
+    local alignTrig = s.swimming and NAV_CFG.swimAlignDeg
+        or ((s.speed or 0) >= NAV_CFG.fastSpeedYd and NAV_CFG.followAlignFastDeg or NAV_CFG.followAlignBaseDeg)
     local cooldownOk = not cornerState.lastAlignDoneAt or (now - cornerState.lastAlignDoneAt) >= NAV_CFG.alignCooldownSec
-    if not s.falling and absErr >= alignTrig and (cooldownOk or absErr >= 90) then
+    if unstuck.stage == 0 and not s.swimming and not s.falling and absErr >= alignTrig and (cooldownOk or absErr >= 90) then
         if pauseForAlign(s, now) then
             previousFacing = s.facing
             return
@@ -667,7 +809,7 @@ local function steerFollow(s, now)
     end
     if activeTurn ~= 0 then
         -- Smith-predictor lead release absorbs ~85ms pixel-to-keyup latency without overshoot/weaving.
-        if predictedStopError(s, now) <= STEER_OFF_DEG then
+        if predictedStopError(steerErr, now) <= STEER_OFF_DEG then
             setTurn(0, now, s.facing)
         else
             if not checkTurnProgress(s, now, true) then return end
@@ -676,14 +818,14 @@ local function steerFollow(s, now)
     else
         local settling = lastTurnAt and (now - lastTurnAt) < NAV_CFG.settleSec and absErr < 22
         if not settling and absErr >= STEER_ON_DEG then
-            setTurn(s.error > 0 and 1 or -1, now, s.facing)
+            setTurn(steerErr > 0 and 1 or -1, now, s.facing)
         end
     end
     if (now - lastHeartbeatLogAt) >= 0.5 then
         lastHeartbeatLogAt = now
-        logNav("TICK", string.format("st=%s err=%.1f dist=%.1f cte=%.2f fac=%.1f spd=%.1f turn=%d kind=%d ml=%d gpfl=%d",
-            tostring(state), s.error, s.distance, s.cte or 0, math.deg(s.facing), s.speed, activeTurn, lastPaintedKind,
-            inMouselook() and 1 or 0, inGamePadFreelook() and 1 or 0))
+        logNav("TICK", string.format("st=%s err=%.1f bias=%d dist=%.1f cte=%.2f fac=%.1f spd=%.1f swim=%d un=%d turn=%d kind=%d",
+            tostring(state), s.error, unstuck.biasDeg, s.distance, s.cte or 0, math.deg(s.facing), s.speed,
+            s.swimming and 1 or 0, unstuck.stage, activeTurn, lastPaintedKind))
     end
     previousFacing = s.facing
 end
@@ -721,7 +863,7 @@ local function update()
         end
         local predRem = math.abs(s.error)
         if activeTurn ~= 0 and (s.error * activeTurn) > 0 and turnSweepDeg >= 3 then
-            predRem = predictedStopError(s, now)
+            predRem = predictedStopError(s.error, now)
         end
         if math.abs(s.error) <= ALIGN_DONE_DEG or predRem <= ALIGN_DONE_DEG then
             cornerState.lastAlignDoneAt = now
@@ -766,9 +908,12 @@ local function update()
             lastMap = s.map
             local sinceStart = startedAt and (now - startedAt) or 0
             -- Do NOT abort on IsMouselooking(): Android portrait/shooter camera holds right-mouse mouselook.
-            -- Ignore brief speed dips during jumps (s.falling) and debounce genuine ground stops.
+            -- When AutoRun is still pushing against an obstacle (IsPlayerMoving() == true), let the
+            -- 3-stage unstuck controller jump/detour around it instead of aborting on speedLow.
+            local trying = isTryingToMove()
+            local pushingObstacle = (trying == true) or (trying == nil and unstuck.stage > 0)
             local lowDebounce = s.speedKnown and SPEED_LOW_DEBOUNCE_SEC or NAV_CFG.combatSpeedLowSec
-            if s.speedReady and s.speed < 1 and not s.falling then
+            if s.speedReady and s.speed < 1 and not s.falling and not pushingObstacle then
                 speedLowSince = speedLowSince or now
                 abort.speedLow = (now - speedLowSince) >= lowDebounce
             else
@@ -779,14 +924,17 @@ local function update()
             if previousFacing and not recentlyTurned and sinceStart >= 1 then
                 abort.externalTurn = math.abs(math.deg(G.wrap(s.facing - previousFacing))) > 35
             end
-            if lastProgress and (now - lastProgress) > 3 then
+            if lastProgress and (now - lastProgress) > NAV_CFG.noProgressSec then
                 local dx, dy = s.x - lastX, s.y - lastY
                 if dx * dx + dy * dy < 4 then abort.noProgress = true end
             end
         end
         local why = G.followAbort(abort, startedAt and (now - startedAt) or nil)
         if why or not s then stopFollow(why or "位置/方向不可读"); return end
-        local title = s.ghost and "跑尸跟随中（再按停止）"
+        local title = (unstuck.stage == 1 and "越障跳跃中（再按停止）")
+            or (unstuck.stage >= 2 and "自动绕障中（再按停止）")
+            or (s.swimming and "游泳跟随中（再按停止）")
+            or (s.ghost and "跑尸跟随中（再按停止）")
             or (s.combat and "战斗跟随中（再按停止）" or "跟随中（再按停止）")
         show(title, hint(s))
         steerFollow(s, now)
@@ -964,6 +1112,7 @@ bindKey = function()
     end
     if type(SetOverrideBinding) == "function" then
         bindAction(AUTORUN_KEY, "TOGGLEAUTORUN", true)
+        bindAction(JUMP_KEY, "JUMP", true)
         bindAction(TURN_LEFT_KEY, "TURNLEFT", false)
         bindAction(TURN_RIGHT_KEY, "TURNRIGHT", false)
     end
@@ -980,6 +1129,9 @@ driver:SetScript("OnUpdate", function(_, dt)
     bindKey()
     if lastPaintedKind == KIND_AUTORUN and activeTurn == 0 and autorunSentAt
         and (GetTime() - autorunSentAt) >= (NAV_CFG.autorunHoldSec + 0.04) then
+        requestLauncher(KIND_IDLE)
+    elseif lastPaintedKind == KIND_JUMP and activeTurn == 0 and unstuck.jumpSentAt
+        and (GetTime() - unstuck.jumpSentAt) >= (NAV_CFG.jumpHoldSec + 0.04) then
         requestLauncher(KIND_IDLE)
     end
     if state == "OFF" then return end

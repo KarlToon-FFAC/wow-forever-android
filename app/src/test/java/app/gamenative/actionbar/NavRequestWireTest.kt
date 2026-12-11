@@ -7,7 +7,7 @@ import org.junit.Test
 
 class NavRequestWireTest {
     private val palette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF)
-    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000, 0x00FFFF, 0xFF00FF)
+    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
 
     private fun paint(seq: Int, kind: Int, ox: Int = NavRequestWire.OFFSET_X, oy: Int = 0, swap: Boolean = false): Pair<IntArray, Int> {
         val stride = ox + NavRequestWire.CELLS * NavRequestWire.CELL + 8
@@ -55,6 +55,11 @@ class NavRequestWireTest {
         val lookRight = NavRequestWire.decode(IntBuffer.wrap(pixels6), stride6, 4, stride6)!!
         assertEquals(7, lookRight.seq)
         assertEquals(NavRequestWire.KIND_LOOK_RIGHT, lookRight.kind)
+
+        val (pixels7, stride7) = paint(seq = 15, kind = NavRequestWire.KIND_JUMP)
+        val jump = NavRequestWire.decode(IntBuffer.wrap(pixels7), stride7, 4, stride7)!!
+        assertEquals(15, jump.seq)
+        assertEquals(NavRequestWire.KIND_JUMP, jump.kind)
     }
 
     @Test fun decodesMouselookTurnKindsFromTopRight1x1Strip() {

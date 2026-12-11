@@ -39,6 +39,8 @@ object NavigationAutoRun {
     const val CHORD = "ALT-CTRL-SHIFT-F12"
     /** Must match `AUTORUN_KEY` in Navigation.lua (override-bound to TOGGLEAUTORUN). */
     const val CHORD_AUTORUN = "ALT-CTRL-SHIFT-F11"
+    /** Must match `JUMP_KEY` in Navigation.lua (override-bound to JUMP). */
+    const val CHORD_JUMP = "ALT-CTRL-SHIFT-F10"
     /** Legacy alias kept for existing tests. */
     const val CHORD_STEER = CHORD_AUTORUN
     /** Must match `TURN_LEFT_KEY` in Navigation.lua (unmodified key bound to TURNLEFT). */
@@ -252,7 +254,7 @@ object NavigationAutoRun {
                 }
                 return
             }
-            NavRequestWire.KIND_CLICK, NavRequestWire.KIND_AUTORUN -> {
+            NavRequestWire.KIND_CLICK, NavRequestWire.KIND_AUTORUN, NavRequestWire.KIND_JUMP -> {
                 if (decoded.seq == lastSeq) return
                 lastSeq = decoded.seq
                 desiredTurnKey = null
@@ -266,6 +268,10 @@ object NavigationAutoRun {
                         NavRequestWire.KIND_AUTORUN -> {
                             recordDiag("INJECT", "tap_F11 seq=${decoded.seq}")
                             tapAutorunChord(xServer)
+                        }
+                        NavRequestWire.KIND_JUMP -> {
+                            recordDiag("INJECT", "tap_F10_jump seq=${decoded.seq}")
+                            tapJumpChord(xServer)
                         }
                     }
                 }
@@ -354,6 +360,7 @@ object NavigationAutoRun {
         NavRequestWire.KIND_TURN_RIGHT -> "TURN_R"
         NavRequestWire.KIND_LOOK_LEFT -> "LOOK_L"
         NavRequestWire.KIND_LOOK_RIGHT -> "LOOK_R"
+        NavRequestWire.KIND_JUMP -> "JUMP"
         else -> "K$kind"
     }
 
@@ -379,6 +386,8 @@ object NavigationAutoRun {
     internal fun tapChord(xServer: XServer) = tapModifiersAndKey(xServer, XKeycode.KEY_F12)
 
     internal fun tapAutorunChord(xServer: XServer) = tapModifiersAndKey(xServer, XKeycode.KEY_F11)
+
+    internal fun tapJumpChord(xServer: XServer) = tapModifiersAndKey(xServer, XKeycode.KEY_F10)
 
     internal fun tapSteerChord(xServer: XServer) = tapAutorunChord(xServer)
 

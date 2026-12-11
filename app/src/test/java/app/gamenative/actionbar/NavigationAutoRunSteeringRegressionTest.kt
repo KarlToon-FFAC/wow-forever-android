@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 class NavigationAutoRunSteeringRegressionTest {
     private val palette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF)
-    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000, 0x00FFFF, 0xFF00FF)
+    private val kindRgb = intArrayOf(0x000000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF0000, 0x00FFFF, 0xFF00FF, 0xFFFFFF)
 
     private class FakeWin32Input(
         override var isConnected: Boolean = true,
@@ -186,5 +186,23 @@ class NavigationAutoRunSteeringRegressionTest {
         verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_LEFT) }
         verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_F12, 0, false) }
         verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_F12) }
+    }
+
+    @Test
+    fun obstacleJumpRequestReleasesHeldTurnAndTapsJumpChordOncePerSequence() {
+        val (xServer, _) = mockServer(x11Right = false, winHeld = 0)
+        NavigationAutoRun.attachServer(xServer)
+
+        NavigationAutoRun.consumePixels(frameWith(1, NavRequestWire.KIND_TURN_RIGHT), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_RIGHT, 0, false) }
+
+        NavigationAutoRun.consumePixels(frameWith(2, NavRequestWire.KIND_JUMP), 128, 16, 128)
+        NavigationAutoRun.consumePixels(frameWith(2, NavRequestWire.KIND_JUMP), 128, 16, 128)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_RIGHT) }
+        verify(exactly = 1) { xServer.injectKeyPress(XKeycode.KEY_F10, 0, false) }
+        verify(exactly = 1) { xServer.injectKeyRelease(XKeycode.KEY_F10) }
     }
 }
