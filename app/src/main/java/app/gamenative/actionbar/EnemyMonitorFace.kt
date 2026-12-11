@@ -47,20 +47,30 @@ object EnemyMonitorFace {
     @Volatile
     private var lastAutoAtlasRequestMs = 0L
 
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    private val fillPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     }
-    private val nameShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = PorterDuffColorFilter(Color.BLACK, PorterDuff.Mode.SRC_IN)
+    private val strokePaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     }
-    private val nameTintPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val textPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        }
+    }
+    private val nameShadowPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = PorterDuffColorFilter(Color.BLACK, PorterDuff.Mode.SRC_IN)
+        }
+    }
+    private val nameTintPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    }
     private val nameTintFilters = HashMap<Int, PorterDuffColorFilter>(12)
-    private val tileRect = RectF()
-    private val innerRect = RectF()
-    private val nameBmpRect = RectF()
-    private val clipPath = Path()
+    private val tileRect by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+    private val innerRect by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+    private val nameBmpRect by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+    private val clipPath by lazy(LazyThreadSafetyMode.NONE) { Path() }
 
     private val previewEnemies = listOf(
         EnemySlot(
