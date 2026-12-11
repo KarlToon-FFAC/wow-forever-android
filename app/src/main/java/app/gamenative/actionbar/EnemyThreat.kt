@@ -15,6 +15,8 @@ internal object EnemyThreat {
     const val UNKNOWN = 0
     const val NOT_ON_TABLE = 1
     const val STATUS_0 = 2
+    const val STATUS_1 = 3
+    const val STATUS_2 = 4
     const val STATUS_3 = 5
     const val SECRET = 6
 
