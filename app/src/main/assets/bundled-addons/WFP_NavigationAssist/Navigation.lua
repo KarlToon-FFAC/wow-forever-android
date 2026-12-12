@@ -19,6 +19,7 @@
 --   Kind 6 = LOOK_RIGHT (relative pointer delta right while IsMouselooking() is true)
 --   Kind 7 = JUMP (release turn, tap ALT-CTRL-SHIFT-F10 -> JUMP for obstacle/shoreline/breath)
 local G = WFP_NavGeometry
+local OBS = WFP_NavObstacles
 local ADVISORY_PERIOD = 0.30
 local ACTIVE_PERIOD = 0.035
 local LOOKAHEAD_YD = 8
@@ -76,6 +77,27 @@ local routeCache = {
     dirty = true, subscribed = false, reroutePaused = false,
     journeyState = nil, journey = nil, settling = false,
     journeyOk = false, leg = nil, guidance = nil, offYards = nil,
+}
+local detour = {
+    active = false,
+    waypoints = nil,
+    index = 2,
+    point = nil,
+    rejoinPt = nil,
+    startedAt = nil,
+    cooldownAt = nil,
+    losCheckAt = nil,
+    replans = 0,
+    anchorX = nil,
+    anchorY = nil,
+    anchorAt = nil,
+    stallX = nil,
+    stallY = nil,
+    goalX = nil,
+    goalY = nil,
+    goalLevel = nil,
+    cont = nil,
+    level = nil,
 }
 
 local state, userHid, autorunOn, holdStop = "OFF", true, false, false
@@ -244,6 +266,21 @@ local function resetUnstuck()
     unstuck.jumpSentAt, unstuck.breathJumpAt = nil, nil
 end
 
+local function resetDetour()
+    detour.active = false
+    detour.waypoints = nil
+    detour.index = 2
+    detour.point = nil
+    detour.rejoinPt = nil
+    detour.startedAt = nil
+    detour.losCheckAt = nil
+    detour.replans = 0
+    detour.anchorX, detour.anchorY, detour.anchorAt = nil, nil, nil
+    detour.stallX, detour.stallY = nil, nil
+    detour.goalX, detour.goalY, detour.goalLevel = nil, nil, nil
+    detour.cont, detour.level = nil, nil
+end
+
 local function isTryingToMove()
     if type(IsPlayerMoving) ~= "function" then return nil end
     local ok, v = pcall(IsPlayerMoving)
@@ -345,15 +382,16 @@ detail:SetJustifyV("TOP")
 local refreshMinimapButton, stopFollow, bindKey
 local function closeHud()
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
-        userHid = true
         stopFollow("手动关闭")
     else
         userHid = true
         state = "OFF"
+        holdStop = false
+        stoppedReason = nil
         requestLauncher(KIND_IDLE)
+        hud:Hide()
+        if refreshMinimapButton then refreshMinimapButton() end
     end
-    hud:Hide()
-    if refreshMinimapButton then refreshMinimapButton() end
 end
 
 local closeBtn = CreateFrame("Button", "WFP_NavigationAssistClose", hud, "UIPanelCloseButton")
@@ -472,6 +510,7 @@ local function collect()
     end
     local active = api.Active()
     if active ~= true then
+        resetDetour()
         routeCache.guidance, routeCache.journey, routeCache.leg = nil, nil, nil
         routeCache.dirty = true
         flags.journeyWhy = "无活动路线"
@@ -483,6 +522,9 @@ local function collect()
         or not G.number(level) or not G.number(facing) then
         flags.unreadable = true
         return flags
+    end
+    if detour.active and (detour.cont ~= cont or detour.level ~= level) then
+        resetDetour()
     end
     local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     if not G.number(map) then flags.mapUnreadable = true; return flags end
@@ -521,12 +563,30 @@ local function collect()
     end
     local journeyState, journey = routeCache.journeyState, routeCache.journey
     local journeyOk, leg = routeCache.journeyOk, routeCache.leg
-    if not journeyOk then
-        flags.journeyWhy = leg
-        if not G.blockedJourney(journeyState, isGhost, true) and leg == "路线尚未就绪或已阻塞" then
-            flags.transientReroute = true
+    if detour.active then
+        if G.blockedJourney(journeyState, isGhost, true) then
+            resetDetour()
+        elseif journeyOk and leg and leg.to then
+            if not G.number(leg.to.level) or leg.to.level ~= detour.goalLevel then
+                resetDetour()
+            elseif detour.goalX and detour.goalY and G.number(leg.to.worldX) and G.number(leg.to.worldY) then
+                local gdx, gdy = leg.to.worldX - detour.goalX, leg.to.worldY - detour.goalY
+                if (gdx * gdx + gdy * gdy) > 225 then
+                    resetDetour()
+                end
+            end
         end
-        return flags
+    end
+    if not journeyOk then
+        if detour.active and not G.blockedJourney(journeyState, isGhost, true) then
+            leg = routeCache.leg
+        else
+            flags.journeyWhy = leg
+            if not G.blockedJourney(journeyState, isGhost, true) and leg == "路线尚未就绪或已阻塞" then
+                flags.transientReroute = true
+            end
+            return flags
+        end
     end
     -- GetUnitSpeed("player") is a Midnight 12.0 Secret Value during combat; estimate ground speed
     -- directly from world (x, y) deltas so entering combat never interrupts navigation.
@@ -559,10 +619,14 @@ local function collect()
         speed = (state == "FOLLOW" or autorunOn) and (cornerState.lastRunSpeed or 7) or 0
     end
     local speedReady = speedKnown or motionEst.ready
-    local goal = G.distance(x, y, leg.to, level)
-    if goal and goal <= ARRIVE_YD then flags.nearGoal = true; return flags end
+    local goal = leg and G.distance(x, y, leg.to, level) or nil
+    if goal and goal <= ARRIVE_YD then
+        resetDetour()
+        flags.nearGoal = true
+        return flags
+    end
     local offYd = routeCache.offYards
-    if offYd then
+    if offYd and not detour.active then
         if routeCache.settling and offYd > NAV_CFG.rerouteOffRouteYd and offYd <= NAV_CFG.settlingOffRouteMaxYd then
             -- AzerothGPS triggers off-route recalculation at 30 yd; on slower mobile CPUs wait for
             -- the fresh route from our current position instead of aborting or running backwards.
@@ -575,14 +639,31 @@ local function collect()
             flags.offRoute = true
             return flags
         end
+    elseif offYd and detour.active and offYd > NAV_CFG.settlingOffRouteMaxYd then
+        resetDetour()
+        flags.offRoute = true
+        return flags
     end
     local inAlign = (state == "ALIGN")
     local refSpeed = inAlign and math.max(speed, cornerState.lastRunSpeed or 7) or speed
     local point, meta
-    if type(G.steerTarget) == "function" then
-        point, meta = G.steerTarget(routeCache.guidance, x, y, level, refSpeed, inAlign)
-    else
-        point = G.nextPoint(routeCache.guidance, x, y, level, LOOKAHEAD_YD)
+    if detour.active and type(detour.waypoints) == "table" then
+        local detourGui = { waypoints = detour.waypoints, index = detour.index, point = detour.point }
+        if type(G.steerTarget) == "function" then
+            point, meta = G.steerTarget(detourGui, x, y, level, refSpeed, inAlign)
+        else
+            point = G.nextPoint(detourGui, x, y, level, LOOKAHEAD_YD)
+        end
+        if not point then
+            resetDetour()
+        end
+    end
+    if not point then
+        if type(G.steerTarget) == "function" then
+            point, meta = G.steerTarget(routeCache.guidance, x, y, level, refSpeed, inAlign)
+        else
+            point = G.nextPoint(routeCache.guidance, x, y, level, LOOKAHEAD_YD)
+        end
     end
     if not point then
         if routeCache.settling then
@@ -620,25 +701,32 @@ local function clearMotion()
     routeCache.reroutePaused, routeCache.dirty = false, true
     resetTurnTracking()
     resetUnstuck()
+    resetDetour()
+    detour.cooldownAt = nil
+    if OBS and type(OBS.clearContacts) == "function" then OBS.clearContacts() end
     previousFacing, lastProgress, lastX, lastY, startedAt = nil, nil, nil, nil, nil
 end
 
 stopFollow = function(reason)
     local was = state == "FOLLOW" or state == "ALIGN" or autorunOn
     logNav("STOP", string.format("prev=%s was=%d reason=%s %s", tostring(state), was and 1 or 0, tostring(reason), inputDiagSummary()))
-    state = userHid and "OFF" or "ADVISORY"
+    userHid = true
+    state = "OFF"
+    holdStop = false
+    stoppedReason = nil
     clearMotion()
     if not was then
         requestLauncher(KIND_IDLE)
-        show("GPS 导航", reason)
+        hud:Hide()
+        if refreshMinimapButton then refreshMinimapButton() end
+        if reason and reason ~= "" then say(reason) end
         return
     end
     local stopped = setAutorun(false)
     if not stopped then requestLauncher(KIND_IDLE) end
-    holdStop, stoppedReason = true, reason
-    local extra = stopped and "" or "\n自动奔跑未能关闭，请再按停止"
-    show("已停止", reason .. extra)
-    say("导航已停止：" .. reason .. (stopped and "" or "。自动奔跑未能关闭，请再按停止"))
+    hud:Hide()
+    if refreshMinimapButton then refreshMinimapButton() end
+    say("导航已停止：" .. tostring(reason or "") .. (stopped and "" or "。自动奔跑未能关闭，请再按停止"))
 end
 
 local function hint(s)
@@ -662,6 +750,9 @@ local function beginRun(s, now, silent)
     speedLowSince = nil
     lastX, lastY, lastProgress = s.x, s.y, now
     previousFacing = s.facing
+    if detour.active then
+        detour.anchorX, detour.anchorY, detour.anchorAt = s.x, s.y, now
+    end
     logNav("FOLLOW", string.format("err=%.1f dist=%.1f cte=%.2f fac=%.1f seq=%d %s",
         s.error, s.distance, s.cte or 0, math.deg(s.facing), navSeq, inputDiagSummary()))
     show("跟随中", "再按导航按钮或点停止\n" .. hint(s))
@@ -692,7 +783,7 @@ local function startFollow()
     if not ok or not flags.sample then
         show("未开始", why or "无可用步行路线")
         say(why or "无可用步行路线")
-        return
+        return false
     end
     local s = flags.sample
     local now = GetTime()
@@ -711,21 +802,37 @@ local function startFollow()
         show("转向对准中", hint(s))
         say("正在转向对准路线方向…")
         setTurn(s.error > 0 and 1 or -1, now, s.facing)
-        return
+        return true
     end
     beginRun(s, now, false)
+    return true
 end
 
 local function onToggle()
-    userHid = false
-    if state == "OFF" then state = "ADVISORY" end
-    hud:Show()
     logNav("TOGGLE", string.format("state=%s autorun=%d %s", tostring(state), autorunOn and 1 or 0, inputDiagSummary()))
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
         stopFollow("手动停止")
+        return
+    end
+    local wasShown = hud:IsShown()
+    clearStuckMouselook()
+    local ok = startFollow()
+    if ok then
+        userHid = false
+        hud:Show()
+        if refreshMinimapButton then refreshMinimapButton() end
+    elseif wasShown then
+        userHid = false
+        if state == "OFF" then state = "ADVISORY" end
+        hud:Show()
+        if refreshMinimapButton then refreshMinimapButton() end
     else
-        clearStuckMouselook()
-        startFollow()
+        userHid = true
+        state = "OFF"
+        holdStop = false
+        stoppedReason = nil
+        hud:Hide()
+        if refreshMinimapButton then refreshMinimapButton() end
     end
 end
 WFP_NavAssist_Toggle = onToggle
@@ -773,6 +880,95 @@ local function predictedStopError(steerErr, now)
     return signed
 end
 
+local function tryStartDetour(s, now, isReplan)
+    if not OBS or type(OBS.planDetour) ~= "function" then return false end
+    if detour.cooldownAt and (now - detour.cooldownAt) < 1.2 then return false end
+    if not routeCache.guidance then return false end
+    detour.cooldownAt = now
+    local plan = OBS.planDetour(s.cont, s.x, s.y, s.facing, routeCache.guidance, s.level,
+        isReplan and { stamp = false } or nil)
+    if not plan or type(plan.waypoints) ~= "table" or #plan.waypoints < 2 then
+        logNav("DETOUR_MISS", string.format("replan=%d spd=%.1f", isReplan and 1 or 0, s.speed or 0))
+        return false
+    end
+    detour.active = true
+    detour.waypoints = plan.waypoints
+    detour.index = plan.index or 2
+    detour.point = plan.point or plan.waypoints[2]
+    detour.rejoinPt = plan.rejoinPt or plan.waypoints[#plan.waypoints]
+    if not isReplan then
+        detour.startedAt = now
+        detour.replans = 0
+        detour.stallX, detour.stallY = s.x, s.y
+    else
+        detour.replans = detour.replans + 1
+    end
+    detour.losCheckAt = now
+    detour.anchorX, detour.anchorY, detour.anchorAt = s.x, s.y, now
+    detour.cont, detour.level = s.cont, s.level
+    local leg = routeCache.leg
+    if leg and leg.to and G.number(leg.to.worldX) and G.number(leg.to.worldY) and G.number(leg.to.level) then
+        detour.goalX, detour.goalY, detour.goalLevel = leg.to.worldX, leg.to.worldY, leg.to.level
+    else
+        detour.goalX, detour.goalY, detour.goalLevel = nil, nil, nil
+    end
+    resetUnstuck()
+    unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+    logNav("DETOUR_START", string.format("replan=%d wps=%d rdist=%.1f",
+        isReplan and 1 or 0, #plan.waypoints, plan.routeDist or 0))
+    return true
+end
+
+local function checkDetourRejoin(s, now)
+    if not detour.active then return false end
+    if detour.startedAt and (now - detour.startedAt) > 10.0 then
+        logNav("DETOUR_EXIT", "timeout")
+        resetDetour()
+        detour.cooldownAt = now
+        resetUnstuck()
+        unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        return true
+    end
+    if detour.rejoinPt then
+        local rdist = G.distance(s.x, s.y, detour.rejoinPt, s.level)
+        if rdist and rdist <= 4.0 then
+            logNav("DETOUR_EXIT", string.format("rejoin=%.2f", rdist))
+            resetDetour()
+            resetUnstuck()
+            unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+            return true
+        end
+    end
+    if routeCache.guidance and OBS and type(OBS.hasLineOfSight) == "function"
+        and detour.startedAt and (now - detour.startedAt) >= 0.80
+        and (not detour.losCheckAt or (now - detour.losCheckAt) >= 0.25) then
+        detour.losCheckAt = now
+        local pt = type(G.steerTarget) == "function"
+            and G.steerTarget(routeCache.guidance, s.x, s.y, s.level, s.speed, false)
+            or G.nextPoint(routeCache.guidance, s.x, s.y, s.level, LOOKAHEAD_YD)
+        if pt then
+            local dNow = G.distance(s.x, s.y, pt, s.level)
+            local dStall = (detour.stallX and detour.stallY)
+                and math.sqrt((pt.worldX - detour.stallX) * (pt.worldX - detour.stallX)
+                    + (pt.worldY - detour.stallY) * (pt.worldY - detour.stallY))
+                or 0
+            local movedFromStall = (detour.stallX and detour.stallY)
+                and math.sqrt((s.x - detour.stallX) * (s.x - detour.stallX)
+                    + (s.y - detour.stallY) * (s.y - detour.stallY))
+                or 0
+            if dNow and dNow >= 4.0 and dNow <= 22.0 and movedFromStall >= 2.5 and dNow + 0.5 < dStall
+                and OBS.hasLineOfSight(s.cont, s.x, s.y, pt.worldX, pt.worldY) then
+                logNav("DETOUR_EXIT", string.format("los d=%.1f", dNow))
+                resetDetour()
+                resetUnstuck()
+                unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- Three-stage closed-loop obstacle bypass + shoreline/underwater jump assist.
 -- Stage 1 (0.65s blocked): jump over low logs, roots, rocks, steps, or riverbank ledges.
 -- Stage 2 (+0.75s still blocked): steer 55 deg sideways around tree trunks, boulders, or posts.
@@ -802,6 +998,9 @@ local function updateUnstuck(s, now)
         if movedYd >= NAV_CFG.stuckMoveYd then
             unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
         elseif (now - unstuck.anchorAt) >= NAV_CFG.stuckProbeSec then
+            if tryStartDetour(s, now, false) then
+                return false
+            end
             unstuck.stage = 1
             unstuck.stageAt = now
             unstuck.side = math.abs(s.error) >= 3 and (s.error >= 0 and 1 or -1) or -unstuck.lastClearSide
@@ -866,9 +1065,68 @@ local function steerFollow(s, now)
         previousFacing = s.facing
         return
     end
-    if updateUnstuck(s, now) then
-        previousFacing = s.facing
-        return
+    if detour.active then
+        if s.swimming and isLosingBreath()
+            and (not unstuck.breathJumpAt or (now - unstuck.breathJumpAt) >= 0.45) then
+            unstuck.breathJumpAt = now
+            sendJump(now)
+            logNav("SWIM_SURFACE", string.format("spd=%.1f", s.speed or 0))
+            previousFacing = s.facing
+            return
+        end
+        if unstuck.jumpSentAt and (now - unstuck.jumpSentAt) < NAV_CFG.jumpHoldSec then
+            previousFacing = s.facing
+            return
+        end
+        if not startedAt or (now - startedAt) < 0.55 or not detour.anchorX or not detour.anchorAt then
+            detour.anchorX, detour.anchorY, detour.anchorAt = s.x, s.y, now
+        else
+            local ddx, ddy = s.x - detour.anchorX, s.y - detour.anchorY
+            local dmoved = math.sqrt(ddx * ddx + ddy * ddy)
+            if dmoved >= NAV_CFG.stuckMoveYd then
+                detour.anchorX, detour.anchorY, detour.anchorAt = s.x, s.y, now
+            elseif (now - detour.anchorAt) >= 0.75 then
+                if detour.replans < 2 then
+                    if not detour.cooldownAt or (now - detour.cooldownAt) >= 1.2 then
+                        if OBS and type(OBS.stampContact) == "function" then
+                            OBS.stampContact(s.cont, s.x, s.y, s.facing, 1.25)
+                        end
+                        if not tryStartDetour(s, now, true) then
+                            logNav("DETOUR_FALLBACK", "replan failed")
+                            resetDetour()
+                            resetUnstuck()
+                            unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+                        end
+                    end
+                else
+                    logNav("DETOUR_FALLBACK", "replan cap")
+                    resetDetour()
+                    resetUnstuck()
+                    unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+                end
+            end
+        end
+    else
+        if updateUnstuck(s, now) then
+            previousFacing = s.facing
+            return
+        end
+        if detour.active and type(detour.waypoints) == "table" then
+            local detourGui = { waypoints = detour.waypoints, index = detour.index, point = detour.point }
+            local dpt, dmeta = type(G.steerTarget) == "function"
+                and G.steerTarget(detourGui, s.x, s.y, s.level, s.speed, false)
+                or G.nextPoint(detourGui, s.x, s.y, s.level, LOOKAHEAD_YD)
+            if dpt then
+                local derr, ddist = G.heading(s.x, s.y, s.facing, dpt, s.level)
+                if derr then
+                    s.error = math.deg(derr)
+                    s.distance = ddist
+                    s.cte = dmeta and dmeta.cte or 0
+                    s.cornerDeg = dmeta and dmeta.cornerDeg or 0
+                    s.cornerLocked = dmeta and dmeta.locked or false
+                end
+            end
+        end
     end
     local steerErr = unstuck.biasDeg ~= 0 and math.deg(G.wrap(math.rad(s.error + unstuck.biasDeg))) or s.error
     local absErr = math.abs(steerErr)
@@ -1012,8 +1270,11 @@ local function update()
             -- When AutoRun is still pushing against an obstacle (IsPlayerMoving() == true), let the
             -- 3-stage unstuck controller jump/detour around it instead of aborting on speedLow.
             local trying = isTryingToMove()
-            local pushingObstacle = (trying == true) or (trying == nil and unstuck.stage > 0)
+            local pushingObstacle = (trying == true) or (trying == nil and (unstuck.stage > 0 or detour.active))
             local lowDebounce = s.speedKnown and SPEED_LOW_DEBOUNCE_SEC or NAV_CFG.combatSpeedLowSec
+            if trying == nil and unstuck.stage == 0 and not detour.active then
+                lowDebounce = math.max(lowDebounce, NAV_CFG.stuckProbeSec + 0.25)
+            end
             if s.speedReady and s.speed < 1 and not s.falling and not pushingObstacle then
                 speedLowSince = speedLowSince or now
                 abort.speedLow = (now - speedLowSince) >= lowDebounce
@@ -1032,7 +1293,23 @@ local function update()
         end
         local why = G.followAbort(abort, startedAt and (now - startedAt) or nil)
         if why or not s then stopFollow(why or "位置/方向不可读"); return end
-        local title = (unstuck.stage == 1 and "越障跳跃中（再按停止）")
+        if checkDetourRejoin(s, now) and routeCache.guidance then
+            local pt, meta = type(G.steerTarget) == "function"
+                and G.steerTarget(routeCache.guidance, s.x, s.y, s.level, s.speed, false)
+                or G.nextPoint(routeCache.guidance, s.x, s.y, s.level, LOOKAHEAD_YD)
+            if pt then
+                local err, dist = G.heading(s.x, s.y, s.facing, pt, s.level)
+                if err then
+                    s.error = math.deg(err)
+                    s.distance = dist
+                    s.cte = meta and meta.cte or 0
+                    s.cornerDeg = meta and meta.cornerDeg or 0
+                    s.cornerLocked = meta and meta.locked or false
+                end
+            end
+        end
+        local title = (detour.active and "本地绕障中（再按停止）")
+            or (unstuck.stage == 1 and "越障跳跃中（再按停止）")
             or (unstuck.stage >= 2 and "自动绕障中（再按停止）")
             or (s.swimming and "游泳跟随中（再按停止）")
             or (s.ghost and "跑尸跟随中（再按停止）")
@@ -1042,11 +1319,6 @@ local function update()
         return
     end
     local why = G.routeBlock(flags)
-    if holdStop then
-        local live = s and hint(s) or (why or "")
-        show("已停止", (stoppedReason or "") .. (live ~= "" and ("\n" .. live) or ""))
-        return
-    end
     if why then show("GPS 导航", why)
     elseif s then show("GPS 导航", hint(s) .. "\n按「导航自动奔跑」开始")
     else show("GPS 导航", "无可用步行路线") end
@@ -1064,9 +1336,6 @@ button("跟随", 16, function()
     onToggle()
 end)
 button("停止", 154, function()
-    userHid = false
-    if not hud:IsShown() then hud:Show() end
-    if state == "OFF" then state = "ADVISORY" end
     if state == "FOLLOW" or state == "ALIGN" or autorunOn then
         stopFollow("手动停止")
     else
@@ -1075,7 +1344,13 @@ button("停止", 154, function()
             autorunOn = true
             stopFollow("手动停止")
         else
-            show("GPS 导航", "当前没有自动奔跑")
+            userHid = true
+            state = "OFF"
+            holdStop = false
+            stoppedReason = nil
+            requestLauncher(KIND_IDLE)
+            hud:Hide()
+            if refreshMinimapButton then refreshMinimapButton() end
             say("当前没有自动奔跑")
         end
     end
@@ -1159,6 +1434,7 @@ mmBtn:SetScript("OnClick", function(_, btn)
             closeHud()
         else
             userHid = false
+            holdStop = false
             if state == "OFF" then state = "ADVISORY" end
             hud:Show()
             refreshMinimapButton()
@@ -1270,6 +1546,13 @@ SlashCmdList.WFPNAV = function(msg)
         if state == "FOLLOW" or state == "ALIGN" or autorunOn then
             stopFollow("手动停止")
         else
+            userHid = true
+            state = "OFF"
+            holdStop = false
+            stoppedReason = nil
+            requestLauncher(KIND_IDLE)
+            hud:Hide()
+            if refreshMinimapButton then refreshMinimapButton() end
             say("当前没有自动奔跑")
         end
     elseif msg == "off" then
@@ -1287,6 +1570,7 @@ SlashCmdList.WFPNAV = function(msg)
         end
     elseif msg == "on" or msg == "" then
         userHid = false
+        holdStop = false
         if state == "OFF" then state = "ADVISORY" end
         hud:Show()
         refreshMinimapButton()

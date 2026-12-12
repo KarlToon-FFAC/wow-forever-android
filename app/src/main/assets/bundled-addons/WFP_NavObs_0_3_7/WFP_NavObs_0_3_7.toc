@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: WFP NavObs 0 3-7
+## Notes: On-demand obstacle data for WFP_NavigationAssist.
+## Version: 0.3.0
+## LoadOnDemand: 1
+## Dependencies: WFP_NavigationAssist
+
+Data.lua

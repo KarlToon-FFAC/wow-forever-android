@@ -5,4 +5,5 @@
 ## SavedVariables: WFP_NavigationAssistDB
 ## OptionalDeps: AzerothGPS
 Geometry.lua
+Obstacles.lua
 Navigation.lua
