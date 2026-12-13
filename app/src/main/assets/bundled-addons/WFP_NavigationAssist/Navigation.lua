@@ -69,6 +69,7 @@ local cornerState = { lastRunSpeed = 7, lastAlignDoneAt = nil, resumeSilent = fa
 local motionEst = { x = nil, y = nil, at = nil, cont = nil, level = nil, speed = 0, ready = false }
 local unstuck = {
     anchorX = nil, anchorY = nil, anchorAt = nil,
+    progX = nil, progY = nil, progAt = nil,
     stage = 0, stageAt = nil, side = 1, biasDeg = 0,
     jumpSentAt = nil, lastClearSide = 1, breathJumpAt = nil,
 }
@@ -80,6 +81,8 @@ local routeCache = {
 }
 local detour = {
     active = false,
+    partial = false,
+    chain = 0,
     waypoints = nil,
     index = 2,
     point = nil,
@@ -262,12 +265,15 @@ end
 
 local function resetUnstuck()
     unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = nil, nil, nil
+    unstuck.progX, unstuck.progY, unstuck.progAt = nil, nil, nil
     unstuck.stage, unstuck.stageAt, unstuck.biasDeg = 0, nil, 0
     unstuck.jumpSentAt, unstuck.breathJumpAt = nil, nil
 end
 
 local function resetDetour()
     detour.active = false
+    detour.partial = false
+    detour.chain = 0
     detour.waypoints = nil
     detour.index = 2
     detour.point = nil
@@ -880,18 +886,20 @@ local function predictedStopError(steerErr, now)
     return signed
 end
 
-local function tryStartDetour(s, now, isReplan)
+local function tryStartDetour(s, now, isReplan, force)
     if not OBS or type(OBS.planDetour) ~= "function" then return false end
-    if detour.cooldownAt and (now - detour.cooldownAt) < 1.2 then return false end
+    if not force and detour.cooldownAt and (now - detour.cooldownAt) < 1.2 then return false end
     if not routeCache.guidance then return false end
     detour.cooldownAt = now
-    local plan = OBS.planDetour(s.cont, s.x, s.y, s.facing, routeCache.guidance, s.level,
+    local plan, why = OBS.planDetour(s.cont, s.x, s.y, s.facing, routeCache.guidance, s.level,
         isReplan and { stamp = false } or nil)
     if not plan or type(plan.waypoints) ~= "table" or #plan.waypoints < 2 then
-        logNav("DETOUR_MISS", string.format("replan=%d spd=%.1f", isReplan and 1 or 0, s.speed or 0))
+        logNav("DETOUR_MISS", string.format("replan=%d why=%s spd=%.1f",
+            isReplan and 1 or 0, tostring(why or "?"), s.speed or 0))
         return false
     end
     detour.active = true
+    detour.partial = plan.partial and true or false
     detour.waypoints = plan.waypoints
     detour.index = plan.index or 2
     detour.point = plan.point or plan.waypoints[2]
@@ -899,6 +907,7 @@ local function tryStartDetour(s, now, isReplan)
     if not isReplan then
         detour.startedAt = now
         detour.replans = 0
+        detour.chain = 0
         detour.stallX, detour.stallY = s.x, s.y
     else
         detour.replans = detour.replans + 1
@@ -914,8 +923,8 @@ local function tryStartDetour(s, now, isReplan)
     end
     resetUnstuck()
     unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
-    logNav("DETOUR_START", string.format("replan=%d wps=%d rdist=%.1f",
-        isReplan and 1 or 0, #plan.waypoints, plan.routeDist or 0))
+    logNav("DETOUR_START", string.format("replan=%d partial=%d chain=%d wps=%d rdist=%.1f",
+        isReplan and 1 or 0, detour.partial and 1 or 0, detour.chain, #plan.waypoints, plan.routeDist or 0))
     return true
 end
 
@@ -932,6 +941,14 @@ local function checkDetourRejoin(s, now)
     if detour.rejoinPt then
         local rdist = G.distance(s.x, s.y, detour.rejoinPt, s.level)
         if rdist and rdist <= 4.0 then
+            if detour.partial and detour.chain < 3 then
+                detour.chain = detour.chain + 1
+                if tryStartDetour(s, now, true, true) then
+                    logNav("DETOUR_CHAIN", string.format("chain=%d partial=%d",
+                        detour.chain, detour.partial and 1 or 0))
+                    return false
+                end
+            end
             logNav("DETOUR_EXIT", string.format("rejoin=%.2f", rdist))
             resetDetour()
             resetUnstuck()
@@ -986,18 +1003,43 @@ local function updateUnstuck(s, now)
     end
     if not startedAt or (now - startedAt) < 0.55 then
         unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
         return false
     end
     if not unstuck.anchorX or not unstuck.anchorAt then
         unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+        unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
         return false
+    end
+    if not unstuck.progX or not unstuck.progAt then
+        unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
     end
     local adx, ady = s.x - unstuck.anchorX, s.y - unstuck.anchorY
     local movedYd = math.sqrt(adx * adx + ady * ady)
     if unstuck.stage == 0 then
+        local stuckTriggered = false
         if movedYd >= NAV_CFG.stuckMoveYd then
             unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
         elseif (now - unstuck.anchorAt) >= NAV_CFG.stuckProbeSec then
+            stuckTriggered = true
+        end
+        local progEl = now - unstuck.progAt
+        if not stuckTriggered and progEl >= 1.4 then
+            local b = s.facing + math.rad(s.error or 0)
+            local pdx, pdy = s.x - unstuck.progX, s.y - unstuck.progY
+            local fwd = pdx * math.cos(b) + pdy * math.sin(b)
+            local net = math.sqrt(pdx * pdx + pdy * pdy)
+            local minFwd = math.max(1.2, 0.22 * (cornerState.lastRunSpeed or 7) * progEl)
+            unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
+            if fwd < minFwd and net < 2.5 then
+                logNav("UNSTUCK_SLIDE", string.format("fwd=%.2f net=%.2f el=%.2f spd=%.1f",
+                    fwd, net, progEl, s.speed or 0))
+                stuckTriggered = true
+            end
+        elseif stuckTriggered then
+            unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
+        end
+        if stuckTriggered then
             if tryStartDetour(s, now, false) then
                 return false
             end
@@ -1014,7 +1056,14 @@ local function updateUnstuck(s, now)
             logNav("UNSTUCK_OK", string.format("stage=1 moved=%.2f", movedYd))
             resetUnstuck()
             unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+            unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
         elseif (now - unstuck.stageAt) >= NAV_CFG.stage1Sec then
+            if OBS and type(OBS.stampContact) == "function" then
+                OBS.stampContact(s.cont, s.x, s.y, s.facing, 1.25)
+            end
+            if tryStartDetour(s, now, false, true) then
+                return false
+            end
             unstuck.stage = 2
             unstuck.stageAt = now
             unstuck.biasDeg = unstuck.side * NAV_CFG.stage2BiasDeg
@@ -1026,7 +1075,14 @@ local function updateUnstuck(s, now)
             logNav("UNSTUCK_OK", string.format("stage=2 side=%d moved=%.2f", unstuck.side, movedYd))
             resetUnstuck()
             unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+            unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
         elseif (now - unstuck.stageAt) >= NAV_CFG.stage2Sec then
+            if OBS and type(OBS.stampContact) == "function" then
+                OBS.stampContact(s.cont, s.x, s.y, s.facing, 1.25)
+            end
+            if tryStartDetour(s, now, false, true) then
+                return false
+            end
             unstuck.stage = 3
             unstuck.stageAt = now
             unstuck.side = -unstuck.side
@@ -1041,9 +1097,11 @@ local function updateUnstuck(s, now)
             logNav("UNSTUCK_OK", string.format("stage=3 side=%d moved=%.2f", unstuck.side, movedYd))
             resetUnstuck()
             unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+            unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
         elseif (now - unstuck.stageAt) >= NAV_CFG.stage3Sec then
             resetUnstuck()
             unstuck.anchorX, unstuck.anchorY, unstuck.anchorAt = s.x, s.y, now
+            unstuck.progX, unstuck.progY, unstuck.progAt = s.x, s.y, now
         end
     end
     return false
@@ -1086,7 +1144,7 @@ local function steerFollow(s, now)
             if dmoved >= NAV_CFG.stuckMoveYd then
                 detour.anchorX, detour.anchorY, detour.anchorAt = s.x, s.y, now
             elseif (now - detour.anchorAt) >= 0.75 then
-                if detour.replans < 2 then
+                if detour.replans < 3 then
                     if not detour.cooldownAt or (now - detour.cooldownAt) >= 1.2 then
                         if OBS and type(OBS.stampContact) == "function" then
                             OBS.stampContact(s.cont, s.x, s.y, s.facing, 1.25)
@@ -1308,7 +1366,7 @@ local function update()
                 end
             end
         end
-        local title = (detour.active and "本地绕障中（再按停止）")
+        local title = (detour.active and (detour.partial and "本地绕障中·寻找出口（再按停止）" or "本地绕障中（再按停止）"))
             or (unstuck.stage == 1 and "越障跳跃中（再按停止）")
             or (unstuck.stage >= 2 and "自动绕障中（再按停止）")
             or (s.swimming and "游泳跟随中（再按停止）")

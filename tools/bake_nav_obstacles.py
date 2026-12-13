@@ -554,7 +554,18 @@ class TileBaker:
         return not (max_x < wx0 or min_x > wx1 or max_y < wy0 or min_y > wy1)
 
     @staticmethod
-    def _rasterize_mesh(mat, verts_raw, tris, wx0: float, wx1: float, wy0: float, wy1: float, grid_walk, grid_steep) -> None:
+    def _rasterize_mesh(
+        mat,
+        verts_raw,
+        tris,
+        wx0: float,
+        wx1: float,
+        wy0: float,
+        wy1: float,
+        grid_walk,
+        grid_steep,
+        allow_walk: bool = True,
+    ) -> None:
         verts = [xform(mat, v) for v in verts_raw]
         for i0, i1, i2 in tris:
             p0, p1, p2 = verts[i0], verts[i1], verts[i2]
@@ -576,9 +587,11 @@ class TileBaker:
             nl2 = nx * nx + ny * ny + nz * nz
             if nl2 < 1e-12:
                 continue
-            is_steep = (nz * nz) < (0.3844 * nl2)
-            if not is_steep and nz < 0.0:
-                continue
+            # WoW player walkable slope limit is ~50 deg (cos^2(50 deg) = 0.413176).
+            is_steep = (nz * nz) < (0.4132 * nl2)
+            if not is_steep:
+                if not allow_walk or nz < 0.0:
+                    continue
             ix0 = max(0, int((tmin_x - wx0) * INV_CELL))
             ix1 = min(511, int((tmax_x - wx0) * INV_CELL))
             iy0 = max(0, int((tmin_y - wy0) * INV_CELL))
@@ -686,7 +699,7 @@ class TileBaker:
                                 ny = uz * p2x - p1x * vz
                                 nz = p1x * p2y - p1y * p2x
                                 nl2 = nx * nx + ny * ny + nz * nz
-                                quad_steep[qi * 4 + tri] = (nz * nz < 0.3844 * nl2) if nl2 > 1e-12 else False
+                                quad_steep[qi * 4 + tri] = (nz * nz < 0.4173 * nl2) if nl2 > 1e-12 else False
                     for qx, qy, tri, off_xy, u, v in _MCVT_CELL_MAP:
                         qi = qy * 8 + qx
                         if quad_hole[qi]:
@@ -821,7 +834,7 @@ class TileBaker:
                             dmat = make_doodad_world_mat(mat, dpos, dquat, dsc)
                             if not self._bbox_overlaps(dmat, mmin, mmax, wx_min, wx_max, wy_min, wy_max):
                                 continue
-                            self._rasterize_mesh(dmat, mverts, mtris, wx_min, wx_max, wy_min, wy_max, grid_walk, grid_steep)
+                            self._rasterize_mesh(dmat, mverts, mtris, wx_min, wx_max, wy_min, wy_max, grid_walk, grid_steep, False)
 
             mddf = obj.get("MDDF", b"")
             for i in range(0, len(mddf), 36):
@@ -842,7 +855,29 @@ class TileBaker:
                 mat = make_modf_mat((px, py, pz), (rx, ry, rz), sc)
                 if not self._bbox_overlaps(mat, mmin, mmax, wx_min, wx_max, wy_min, wy_max):
                     continue
-                self._rasterize_mesh(mat, mverts, mtris, wx_min, wx_max, wy_min, wy_max, grid_walk, grid_steep)
+                self._rasterize_mesh(mat, mverts, mtris, wx_min, wx_max, wy_min, wy_max, grid_walk, grid_steep, False)
+
+        # Catch sharp height discontinuities (>1.25 yd across 1.04 yd cell = >50 deg seam/ledge) between MCVT cells.
+        for lx in range(512):
+            row = lx << 9
+            has_nx = lx < 511
+            for ly in range(512):
+                idx = row | ly
+                z0 = grid_gz[idx]
+                if z0 is None:
+                    continue
+                if has_nx:
+                    nidx = ((lx + 1) << 9) | ly
+                    z1 = grid_gz[nidx]
+                    if z1 is not None and abs(z1 - z0) > 1.25:
+                        grid_tst[idx] = 1
+                        grid_tst[nidx] = 1
+                if ly < 511:
+                    nidx = row | (ly + 1)
+                    z1 = grid_gz[nidx]
+                    if z1 is not None and abs(z1 - z0) > 1.25:
+                        grid_tst[idx] = 1
+                        grid_tst[nidx] = 1
 
         wall_cells = set()
         for ax, ay, bx, by in wall_segs:
@@ -887,13 +922,12 @@ class TileBaker:
             else:
                 gwks = [z for z in wks if gz - 0.65 <= z <= gz + 2.55] if wks else None
                 ewks = [z for z in wks if z > gz + 2.55] if wks else None
-                fz_l = (sum(gwks) / len(gwks)) if gwks else gz
-                blk_l = (sts is not None) and any(z1 >= fz_l + 0.65 and z0 <= fz_l + 1.95 for z0, z1 in sts)
+                fz_l = min(gwks) if gwks else gz
+                blk_l = (sts is not None) and any(z1 >= fz_l + 0.58 and z0 <= fz_l + 1.95 for z0, z1 in sts)
                 if ewks and not gwks:
                     me = min(ewks)
-                    lay = [z for z in ewks if z <= me + 2.5]
-                    fz_h = sum(lay) / len(lay)
-                    blk_h = (sts is not None) and any(z1 >= fz_h + 0.65 and z0 <= fz_h + 1.95 for z0, z1 in sts)
+                    fz_h = me
+                    blk_h = (sts is not None) and any(z1 >= fz_h + 0.58 and z0 <= fz_h + 1.95 for z0, z1 in sts)
                     blocked[idx] = 1 if (blk_l or blk_h) else 0
                 else:
                     blocked[idx] = 1 if ((grid_tst[idx] and not gwks) or blk_l) else 0

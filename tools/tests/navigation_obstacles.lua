@@ -362,6 +362,7 @@ local function createMockEnv()
     function env.getJumpCount() return jumpCount end
     function env.resetJumpCount() jumpCount = 0 end
     function env.getPrinted() return printed end
+    function env.advanceTime(dt) now = now + dt end
     function env.frame(name) return framesByName[name] end
     function env.step(dt)
         now = now + dt
@@ -768,6 +769,143 @@ do
     assert(hud:IsShown(), "/wfpnav on must open standby HUD")
     SlashCmdList.WFPNAV("off")
     assert(not hud:IsShown(), "/wfpnav off must hide HUD")
+end
+
+-- =========================================================================
+-- Test 7: Concave V-corner apex escape when start + 4 cardinal neighbors are blocked
+-- =========================================================================
+do
+    OBS.resetCaches()
+    local grid = makeBlockedGrid()
+    local sx, sy = 400.5, 400.5
+    local cs = worldToCell(sx, sy)
+    -- Two thick walls converging forward (+X) to an apex at cs.gx + 2, cs.gy
+    for t = 0, 7 do
+        grid.blockGrid(cs.gx - 4 + t, cs.gy + 6 - t)
+        grid.blockGrid(cs.gx - 3 + t, cs.gy + 6 - t)
+        grid.blockGrid(cs.gx - 4 + t, cs.gy - 6 + t)
+        grid.blockGrid(cs.gx - 3 + t, cs.gy - 6 + t)
+    end
+    -- Also block the start cell AND all 4 orthogonal neighbors inside the V vertex
+    grid.blockGrid(cs.gx, cs.gy)
+    grid.blockGrid(cs.gx + 1, cs.gy)
+    grid.blockGrid(cs.gx - 1, cs.gy)
+    grid.blockGrid(cs.gx, cs.gy + 1)
+    grid.blockGrid(cs.gx, cs.gy - 1)
+    local p = grid.buildPackLoader(0, cs.rx, cs.ry)
+    grid.regions[p]()
+
+    local g = guidanceLine(sx, sy, sx + 120, sy)
+    local res, why = OBS.planDetour(0, sx, sy, 0, g, 1)
+    assert(res ~= nil, "concave V-corner must plan an escape detour, got why=" .. tostring(why))
+    local wps, rejoinPt = extractWaypoints(res)
+    for i = 2, #wps do
+        -- Inside ESCAPE_R (=3), steps may cross the adjacent blocked layer, then must stay clear
+        local c = worldToCell(wps[i].worldX, wps[i].worldY)
+        if math.max(math.abs(c.gx - cs.gx), math.abs(c.gy - cs.gy)) > 3 then
+            assert(not grid.isBlockedWorld(wps[i].worldX, wps[i].worldY),
+                "detour waypoint beyond escape radius must not sit in blocked cell")
+        end
+    end
+    assert(not grid.isBlockedWorld(wps[#wps].worldX, wps[#wps].worldY),
+        "rejoin waypoint must not sit in blocked cell")
+    assert(rejoinPt.worldX > sx + 5, "rejoinPt must clear past the V-corner vertex")
+end
+
+-- =========================================================================
+-- Test 8: Wide steep-slope belt (partial edge detour + chained crossing via gap)
+-- =========================================================================
+do
+    OBS.resetCaches()
+    local grid = makeBlockedGrid()
+    local sx, sy = 500.5, 500.5
+    -- Perpendicular slope/wall at x in [514, 520], spanning y in [420, 543] (wider than 64x64 window),
+    -- with the passable gap ~45 yd sideways at y >= 544.
+    for wx = 514.0, 520.5, 0.5 do
+        for wy = 420.0, 543.5, 0.5 do
+            grid.blockWorld(wx, wy)
+        end
+    end
+    local c = worldToCell(sx, sy)
+    local p = grid.buildPackLoader(0, c.rx, c.ry)
+    grid.regions[p]()
+
+    local g = guidanceLine(sx, sy, sx + 150, sy)
+    local plan1, why1 = OBS.planDetour(0, sx, sy, 0, g, 1, { stamp = false })
+    assert(plan1 ~= nil, "wide steep slope must produce partial boundary detour, got why=" .. tostring(why1))
+    assert(plan1.partial == true, "first plan across wider-than-window slope must set plan.partial=true")
+    local lateral = math.abs(plan1.rejoinPt.worldY - sy)
+    assert(lateral >= 20, "partial detour endpoint must shift laterally >= 20 yd, got " .. tostring(lateral))
+
+    local plan2, why2 = OBS.planDetour(0, plan1.rejoinPt.worldX, plan1.rejoinPt.worldY, math.pi / 2, g, 1, { stamp = false })
+    assert(plan2 ~= nil, "chained plan from partial endpoint must find the gap, got why=" .. tostring(why2))
+    assert(plan2.rejoinPt.worldX >= 522, "chained detour must pass through gap across slope, got x=" .. tostring(plan2.rejoinPt.worldX))
+end
+
+-- =========================================================================
+-- Test 9: Region LoadAddOn retry after cooldown (>5s)
+-- =========================================================================
+do
+    OBS.resetCaches()
+    WFP_NavObsData = {}
+    local retryEnv = createMockEnv()
+    dofile("app/src/main/assets/bundled-addons/WFP_NavigationAssist/Geometry.lua")
+    dofile("app/src/main/assets/bundled-addons/WFP_NavigationAssist/Obstacles.lua")
+    local R_OBS = assert(WFP_NavObstacles)
+
+    local grid = makeBlockedGrid()
+    for dy = -4, 4 do grid.blockWorld(110.5, 100.5 + dy) end
+    local c = worldToCell(100.5, 100.5)
+    local packName = grid.buildPackLoader(0, c.rx, c.ry)
+    -- Initially omit pack loader so LoadAddOn fails
+    local pFail, whyFail = R_OBS.planDetour(0, 100.5, 100.5, 0, guidanceLine(100.5, 100.5, 200.5, 100.5), 1, { stamp = false })
+    assert(pFail == nil and whyFail == "noregion", "missing region must return nil, 'noregion'")
+
+    -- Now make the pack available, advance clock > 5s, and retry
+    retryEnv.setPackLoader(packName, grid.regions[packName])
+    retryEnv.advanceTime(5.5)
+    local pOk, whyOk = R_OBS.planDetour(0, 100.5, 100.5, 0, guidanceLine(100.5, 100.5, 200.5, 100.5), 1, { stamp = false })
+    assert(pOk ~= nil, "region retry after >5s must load and succeed, got why=" .. tostring(whyOk))
+    assert(#retryEnv.getLoadCalls() >= 2, "must re-invoke LoadAddOn after cooldown expires")
+end
+
+-- =========================================================================
+-- Test 10: Wall-slide / +/-0.8 yd oscillation triggers LoadAddOn within ~2.5s
+-- =========================================================================
+do
+    local oscEnv = createMockEnv()
+    local grid = makeBlockedGrid()
+    for dy = -5, 5 do grid.blockWorld(112.5, 100.5 + dy) end
+    local packName = grid.buildPackLoader(0, 3, 3)
+    oscEnv.setPackLoader(packName, grid.regions[packName])
+
+    dofile("app/src/main/assets/bundled-addons/WFP_NavigationAssist/Geometry.lua")
+    dofile("app/src/main/assets/bundled-addons/WFP_NavigationAssist/Obstacles.lua")
+    dofile("app/src/main/assets/bundled-addons/WFP_NavigationAssist/Navigation.lua")
+
+    oscEnv.setGuidance(guidanceLine(100.5, 100.5, 220.5, 100.5))
+    oscEnv.setJourney({ legs = { { mode = "walk", yards = 120, to = { worldX = 220.5, worldY = 100.5, level = 1 } } } })
+    oscEnv.setPos(100.5, 100.5, 0)
+    oscEnv.setSpeed(7.0)
+    oscEnv.setPlayerMoving(true)
+
+    WFP_NavAssist_Toggle()
+    local loadedAtT = nil
+    -- Oscillate +/-0.8 yd (1.6 yd peak-to-peak across Y) every ~0.32s with speed=7.0
+    -- while making ~0 forward X progress -> resets movedYd>=1.10 anchor yet triggers UNSTUCK_SLIDE
+    for tick = 1, 70 do
+        local phase = tick % 16
+        local yOff = (phase < 8) and 0.8 or -0.8
+        oscEnv.setPos(100.5, 100.5 + yOff, 0)
+        oscEnv.setSpeed(7.0)
+        oscEnv.step(0.04)
+        if #oscEnv.getLoadCalls() > 0 then
+            loadedAtT = tick * 0.04
+            break
+        end
+    end
+    assert(loadedAtT ~= nil and loadedAtT <= 2.5,
+        "oscillation/wall-slide must trigger LoadAddOn within 2.5s, got t=" .. tostring(loadedAtT))
 end
 
 realPrint("navigation_obstacles: PASS")

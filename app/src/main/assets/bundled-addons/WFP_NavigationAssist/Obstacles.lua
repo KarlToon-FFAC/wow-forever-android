@@ -1,4 +1,4 @@
--- On-demand local obstacle map decoder & bounded 48x48 Octile A* detour planner.
+-- On-demand local obstacle map decoder & bounded 64x64 Octile A* detour planner.
 -- Zero CPU/memory overhead at login or during smooth cruising: packs are only loaded
 -- and micro-chunks decoded when Navigation.lua detects a stall / wall-slide.
 local G = WFP_NavGeometry
@@ -13,8 +13,11 @@ local MICRO_CELLS = 64
 
 local MAX_REGIONS = 2
 local MAX_CHUNKS = 8
-local WIN_SIZE = 48
-local WIN_HALF = 24
+local WIN_SIZE = 64
+local WIN_HALF = 32
+local ESCAPE_R = 3
+local ESCAPE_PENALTY = 3.0
+local REGION_RETRY_SEC = 5
 local MAX_CONTACTS = 16
 local DEFAULT_CONTACT_TTL = 14
 
@@ -189,10 +192,13 @@ end
 local function ensureRegion(cont, rx, ry)
     if rx < 0 or rx > 7 or ry < 0 or ry > 7 then return nil end
     local regionKey = string.format("%d:%d:%d", cont, rx, ry)
-    if regionStatus[regionKey] == false then return nil end
+    local now = getNow()
+    local status = regionStatus[regionKey]
+    if type(status) == "number" and now < status then return nil end
     local cached = regionCache[regionKey]
     if cached then
         cached.lastUsed = nextTick()
+        regionStatus[regionKey] = nil
         return cached
     end
     local dataRoot = WFP_NavObsData
@@ -214,10 +220,11 @@ local function ensureRegion(cont, rx, ry)
             raw = type(dataRoot) == "table" and dataRoot[regionKey] or nil
         end
         if type(raw) ~= "table" then
-            regionStatus[regionKey] = false
+            regionStatus[regionKey] = getNow() + REGION_RETRY_SEC
             return nil
         end
     end
+    regionStatus[regionKey] = nil
     while regionCount >= MAX_REGIONS do
         if evictOldest(regionCache) then
             regionCount = regionCount - 1
@@ -444,14 +451,44 @@ local function clipSegmentToAABB(ax, ay, bx, by, minX, maxX, minY, maxY, tMinSta
 end
 
 local function findPassableNear(grid, ox, oy)
-    if ox >= 0 and ox < WIN_SIZE and oy >= 0 and oy < WIN_SIZE and not grid[oy * WIN_SIZE + ox + 1] then
-        return ox, oy
+    for r = 0, 3 do
+        for dy = -r, r do
+            local ny = oy + dy
+            if ny >= 0 and ny < WIN_SIZE then
+                for dx = -r, r do
+                    if math.abs(dx) == r or math.abs(dy) == r then
+                        local nx = ox + dx
+                        if nx >= 0 and nx < WIN_SIZE and not grid[ny * WIN_SIZE + nx + 1] then
+                            return nx, ny
+                        end
+                    end
+                end
+            end
+        end
     end
-    for i = 1, 4 do
-        local d = DIRS[i]
-        local nx, ny = ox + d[1], oy + d[2]
-        if nx >= 0 and nx < WIN_SIZE and ny >= 0 and ny < WIN_SIZE and not grid[ny * WIN_SIZE + nx + 1] then
-            return nx, ny
+    return nil
+end
+
+local function findFarthestForwardWaypoint(guidance, x, y, level)
+    if type(guidance) ~= "table" then return nil end
+    local wps = guidance.waypoints
+    local startIdx, lastIdx = sameLevelSpan(wps, x, y, level, guidance.index)
+    if startIdx and lastIdx then
+        local bestSeg = projectPolyline(wps, startIdx, lastIdx, x, y, guidance.index)
+        for i = lastIdx, math.max(bestSeg + 1, startIdx), -1 do
+            local p = wps[i]
+            if type(p) == "table" and G.number(p.worldX) and G.number(p.worldY) then
+                local dx, dy = p.worldX - x, p.worldY - y
+                if (dx * dx + dy * dy) >= 1.0 then
+                    return p
+                end
+            end
+        end
+    end
+    if type(guidance.point) == "table" and G.distance(x, y, guidance.point, level) then
+        local dx, dy = guidance.point.worldX - x, guidance.point.worldY - y
+        if (dx * dx + dy * dy) >= 1.0 then
+            return guidance.point
         end
     end
     return nil
@@ -503,19 +540,23 @@ local function collectRejoinCandidates(guidance, x, y, level, gx0, gy0, grid)
                     local oy = math.floor(wy * INV_CELL) - gy0
                     local gox, goy = findPassableNear(grid, ox, oy)
                     if gox and not (gox == WIN_HALF and goy == WIN_HALF) then
-                        local key = goy * WIN_SIZE + gox + 1
                         local cwx, cwy = gridToWorld(gx0 + gox, gy0 + goy)
                         if gox == ox and goy == oy then
                             cwx, cwy = wx, wy
                         end
-                        local prev = byCell[key]
-                        if not prev or rDist > prev.routeDist then
-                            byCell[key] = {
-                                ox = gox, oy = goy,
-                                wx = cwx, wy = cwy,
-                                routeDist = rDist,
-                                distPlayer = dPlayer,
-                            }
+                        local cdx, cdy = cwx - x, cwy - y
+                        local cd2 = cdx * cdx + cdy * cdy
+                        if (cd2 >= 12.25) or (isFinalGoal and cd2 >= 2.25) then
+                            local key = goy * WIN_SIZE + gox + 1
+                            local prev = byCell[key]
+                            if not prev or rDist > prev.routeDist then
+                                byCell[key] = {
+                                    ox = gox, oy = goy,
+                                    wx = cwx, wy = cwy,
+                                    routeDist = rDist,
+                                    distPlayer = math.sqrt(cd2),
+                                }
+                            end
                         end
                     end
                 end
@@ -591,11 +632,25 @@ local function buildLocalGrid(cont, gx0, gy0, sx, sy, now)
     return grid, halo
 end
 
+local function reconstructCellPath(cameFrom, targetIdx)
+    local rev = {}
+    local node = targetIdx
+    while node do
+        local z = node - 1
+        rev[#rev + 1] = { z % WIN_SIZE, math.floor(z / WIN_SIZE) }
+        node = cameFrom[node]
+    end
+    local path = {}
+    for i = #rev, 1, -1 do
+        path[#path + 1] = rev[i]
+    end
+    return path
+end
+
 local function astarWindow(grid, halo, lsx, lsy, gxGoal, gyGoal)
     local startIdx = lsy * WIN_SIZE + lsx + 1
     local goalIdx = gyGoal * WIN_SIZE + gxGoal + 1
-    if startIdx == goalIdx then return { { lsx, lsy } } end
-    local startBlocked = grid[startIdx] == true
+    if startIdx == goalIdx then return { { lsx, lsy } }, nil end
     local gScore = {}
     local cameFrom = {}
     local closed = {}
@@ -603,6 +658,8 @@ local function astarWindow(grid, halo, lsx, lsy, gxGoal, gyGoal)
     local heapF = {}
     local heapPos = {}
     local heapSize = 0
+    local bestEdgeNode, bestEdgeH = nil, math.huge
+    local bestAnyNode, bestAnyH = nil, math.huge
 
     local function h(ox, oy)
         local dx = math.abs(gxGoal - ox)
@@ -678,30 +735,36 @@ local function astarWindow(grid, halo, lsx, lsy, gxGoal, gyGoal)
     gScore[startIdx] = 0
     pushOrUpdate(startIdx, h(lsx, lsy))
     local expanded = 0
-    while heapSize > 0 and expanded < 2304 do
+    local maxExpand = WIN_SIZE * WIN_SIZE
+    while heapSize > 0 and expanded < maxExpand do
         local cur = popMin()
         if not cur then break end
         if cur == goalIdx then
-            local rev = {}
-            local node = goalIdx
-            while node do
-                local z = node - 1
-                rev[#rev + 1] = { z % WIN_SIZE, math.floor(z / WIN_SIZE) }
-                node = cameFrom[node]
-            end
-            local path = {}
-            for i = #rev, 1, -1 do
-                path[#path + 1] = rev[i]
-            end
-            return path
+            return reconstructCellPath(cameFrom, goalIdx), nil
         end
         closed[cur] = true
         expanded = expanded + 1
         local cz = cur - 1
         local cx = cz % WIN_SIZE
         local cy = math.floor(cz / WIN_SIZE)
+        if not grid[cur] then
+            local sdx, sdy = cx - lsx, cy - lsy
+            if (sdx * sdx + sdy * sdy) >= 16 then
+                local curH = h(cx, cy)
+                local onEdge = (cx == 0 or cx == WIN_SIZE - 1 or cy == 0 or cy == WIN_SIZE - 1)
+                if onEdge then
+                    if curH < bestEdgeH then
+                        bestEdgeH = curH
+                        bestEdgeNode = cur
+                    end
+                end
+                if curH < bestAnyH then
+                    bestAnyH = curH
+                    bestAnyNode = cur
+                end
+            end
+        end
         local curG = gScore[cur]
-        local curBlocked = grid[cur] == true
         for d = 1, 8 do
             local dir = DIRS[d]
             local dx, dy, baseCost = dir[1], dir[2], dir[3]
@@ -710,27 +773,19 @@ local function astarWindow(grid, halo, lsx, lsy, gxGoal, gyGoal)
                 local nIdx = ny * WIN_SIZE + nx + 1
                 if not closed[nIdx] then
                     local nextBlocked = grid[nIdx] == true
-                    local allow = false
-                    if not nextBlocked then
-                        if dx ~= 0 and dy ~= 0 then
-                            local c1 = grid[cy * WIN_SIZE + (cx + dx) + 1] == true
-                            local c2 = grid[(cy + dy) * WIN_SIZE + cx + 1] == true
-                            if not c1 and not c2 then
-                                allow = true
-                            elseif cur == startIdx and startBlocked and (not c1 or not c2) then
-                                allow = true
-                            end
-                        else
-                            allow = true
+                    local escDist = math.max(math.abs(nx - lsx), math.abs(ny - lsy))
+                    local allow = (not nextBlocked) or (escDist <= ESCAPE_R)
+                    if allow and dx ~= 0 and dy ~= 0 then
+                        local c1 = grid[cy * WIN_SIZE + (cx + dx) + 1] == true
+                        local c2 = grid[(cy + dy) * WIN_SIZE + cx + 1] == true
+                        if c1 and c2 then
+                            allow = false
+                        elseif (c1 or c2) and escDist > ESCAPE_R then
+                            allow = false
                         end
-                    elseif startBlocked and cur == startIdx and nIdx ~= goalIdx then
-                        -- Allow 1-cell escape step from blocked start cell if surrounded by blocked neighbors.
-                        if dx == 0 or dy == 0 then allow = true end
-                    elseif curBlocked and curG < 1.5 and (dx == 0 or dy == 0) then
-                        allow = true
                     end
                     if allow then
-                        local step = baseCost + (halo[nIdx] and HALO_PENALTY or 0)
+                        local step = baseCost + (halo[nIdx] and HALO_PENALTY or 0) + (nextBlocked and ESCAPE_PENALTY or 0)
                         local tentG = curG + step
                         local prevG = gScore[nIdx]
                         if not prevG or tentG < prevG then
@@ -743,16 +798,20 @@ local function astarWindow(grid, halo, lsx, lsy, gxGoal, gyGoal)
             end
         end
     end
-    return nil
+    local partialPick = bestEdgeNode or bestAnyNode
+    if partialPick then
+        return nil, reconstructCellPath(cameFrom, partialPick)
+    end
+    return nil, nil
 end
 
 local function stringPullPath(grid, path)
     if #path <= 2 then return path end
     local pulled = { path[1] }
     local i = 1
-    if grid[path[1][2] * WIN_SIZE + path[1][1] + 1] then
-        pulled[#pulled + 1] = path[2]
-        i = 2
+    while i < #path and grid[path[i][2] * WIN_SIZE + path[i][1] + 1] do
+        i = i + 1
+        pulled[#pulled + 1] = path[i]
     end
     while i < #path do
         local best = i + 1
@@ -841,7 +900,7 @@ function OBS.hasLineOfSight(cont, x1, y1, x2, y2)
     local dx, dy = gx2 - gx1, gy2 - gy1
     local steps = math.max(math.abs(dx), math.abs(dy))
     if steps == 0 then return true end
-    if steps > 48 then return false end
+    if steps > WIN_SIZE then return false end
     local stepX = dx > 0 and 1 or -1
     local stepY = dy > 0 and 1 or -1
     local adx, ady = math.abs(dx), math.abs(dy)
@@ -875,16 +934,49 @@ function OBS.hasLineOfSight(cont, x1, y1, x2, y2)
     return cx == gx2 and cy == gy2
 end
 
+local function buildPlanFromPath(grid, gx0, gy0, x, y, level, rawPath, routeDist, now, isPartial, endWx, endWy)
+    local pulled = stringPullPath(grid, rawPath)
+    local lastCell = pulled[#pulled]
+    local rwx, rwy = endWx, endWy
+    if not rwx or not rwy then
+        rwx, rwy = gridToWorld(gx0 + lastCell[1], gy0 + lastCell[2])
+    end
+    local wps = { { worldX = x, worldY = y, level = level } }
+    for k = 2, #pulled - 1 do
+        local cell = pulled[k]
+        local wx, wy = gridToWorld(gx0 + cell[1], gy0 + cell[2])
+        wps[#wps + 1] = { worldX = wx, worldY = wy, level = level }
+    end
+    wps[#wps + 1] = { worldX = rwx, worldY = rwy, level = level }
+    return {
+        waypoints = wps,
+        index = 2,
+        point = wps[2],
+        rejoinPt = wps[#wps],
+        routeDist = routeDist or 0,
+        createdAt = now,
+        partial = isPartial and true or false,
+    }
+end
+
+local function isValidPartialPath(grid, path)
+    if type(path) ~= "table" or #path < 2 then return false end
+    local last = path[#path]
+    if grid[last[2] * WIN_SIZE + last[1] + 1] then return false end
+    local dx, dy = last[1] - WIN_HALF, last[2] - WIN_HALF
+    return (dx * dx + dy * dy) >= 16
+end
+
 function OBS.planDetour(cont, x, y, facing, guidance, level, opts)
     if not G.number(cont) or not G.number(x) or not G.number(y)
         or not G.number(facing) or not G.number(level) then
-        return nil
+        return nil, "nocand"
     end
     local sx, sy = worldToGrid(x, y)
     local tx, ty, rx, ry = gridToTileChunkBit(sx, sy)
-    if not tx then return nil end
+    if not tx then return nil, "noregion" end
     if not ensureRegion(cont, rx, ry) then
-        return nil
+        return nil, "noregion"
     end
     local now = getNow()
     pruneContacts(now)
@@ -894,41 +986,68 @@ function OBS.planDetour(cont, x, y, facing, guidance, level, opts)
     local gx0, gy0 = sx - WIN_HALF, sy - WIN_HALF
     local grid, halo = buildLocalGrid(cont, gx0, gy0, sx, sy, now)
     local cands = collectRejoinCandidates(guidance, x, y, level, gx0, gy0, grid)
-    if #cands == 0 then return nil end
+    if #cands > 0 then
+        local blockedCands = {}
+        for i = 1, #cands do
+            local c = cands[i]
+            if not segmentGridLOS(grid, WIN_HALF, WIN_HALF, c.ox, c.oy, true) then
+                blockedCands[#blockedCands + 1] = c
+            end
+        end
+        if #blockedCands > 0 then
+            cands = blockedCands
+        end
+    end
+    if #cands == 0 then
+        local fwdPt = findFarthestForwardWaypoint(guidance, x, y, level)
+        if not fwdPt then return nil, "nocand" end
+        local dx = (fwdPt.worldX - x) * INV_CELL
+        local dy = (fwdPt.worldY - y) * INV_CELL
+        if math.abs(dx) < 1e-4 and math.abs(dy) < 1e-4 then
+            return nil, "nocand"
+        end
+        local txEdge = dx > 0 and ((WIN_SIZE - 1 - WIN_HALF) / dx) or (dx < 0 and (-WIN_HALF / dx) or math.huge)
+        local tyEdge = dy > 0 and ((WIN_SIZE - 1 - WIN_HALF) / dy) or (dy < 0 and (-WIN_HALF / dy) or math.huge)
+        local tEdge = math.min(txEdge, tyEdge)
+        local edgeOx = math.max(0, math.min(WIN_SIZE - 1, math.floor(WIN_HALF + dx * tEdge + 0.5)))
+        local edgeOy = math.max(0, math.min(WIN_SIZE - 1, math.floor(WIN_HALF + dy * tEdge + 0.5)))
+        local fullEdge, partEdge = astarWindow(grid, halo, WIN_HALF, WIN_HALF, edgeOx, edgeOy)
+        local picked = fullEdge or partEdge
+        if isValidPartialPath(grid, picked) then
+            return buildPlanFromPath(grid, gx0, gy0, x, y, level, picked, 0, now, true, nil, nil), nil
+        end
+        return nil, "nopath"
+    end
     local tryIndices = { 1 }
-    if #cands >= 3 then
-        tryIndices[2] = math.ceil(#cands * 0.5)
-        tryIndices[3] = #cands
+    if #cands >= 4 then
+        tryIndices[2] = math.ceil(#cands / 3)
+        tryIndices[3] = math.ceil(#cands * 2 / 3)
+        tryIndices[4] = #cands
+    elseif #cands == 3 then
+        tryIndices[2] = 2
+        tryIndices[3] = 3
     elseif #cands == 2 then
         tryIndices[2] = 2
     end
     local tried = {}
+    local firstPartial = nil
     for _, ci in ipairs(tryIndices) do
         if not tried[ci] then
             tried[ci] = true
             local cand = cands[ci]
-            local rawPath = astarWindow(grid, halo, WIN_HALF, WIN_HALF, cand.ox, cand.oy)
+            local rawPath, partPath = astarWindow(grid, halo, WIN_HALF, WIN_HALF, cand.ox, cand.oy)
             if rawPath and #rawPath >= 2 then
-                local pulled = stringPullPath(grid, rawPath)
-                local wps = { { worldX = x, worldY = y, level = level } }
-                for k = 2, #pulled - 1 do
-                    local cell = pulled[k]
-                    local wx, wy = gridToWorld(gx0 + cell[1], gy0 + cell[2])
-                    wps[#wps + 1] = { worldX = wx, worldY = wy, level = level }
-                end
-                wps[#wps + 1] = { worldX = cand.wx, worldY = cand.wy, level = level }
-                return {
-                    waypoints = wps,
-                    index = 2,
-                    point = wps[2],
-                    rejoinPt = wps[#wps],
-                    routeDist = cand.routeDist,
-                    createdAt = now,
-                }
+                return buildPlanFromPath(grid, gx0, gy0, x, y, level, rawPath, cand.routeDist, now, false, cand.wx, cand.wy), nil
+            end
+            if not firstPartial and isValidPartialPath(grid, partPath) then
+                firstPartial = partPath
             end
         end
     end
-    return nil
+    if firstPartial then
+        return buildPlanFromPath(grid, gx0, gy0, x, y, level, firstPartial, 0, now, true, nil, nil), nil
+    end
+    return nil, "nopath"
 end
 
 function OBS.getCacheStats()
