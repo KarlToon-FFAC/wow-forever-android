@@ -108,6 +108,14 @@ public class RadialMenu {
     public boolean isLayerSwitch() { return layerSwitch; }
     public void setLayerSwitch(boolean layerSwitch) { this.layerSwitch = layerSwitch; }
     /**
+     * When set, the whole menu switches WoW's in-game chat channel (Say / Party / Guild / Raid /
+     * dynamic recent whisper replies) and immediately opens the Android soft keyboard.
+     * Mutually exclusive with nearbyEnemies / nearbyParty / raidMarkers / layerSwitch.
+     */
+    private boolean chatChannels;
+    public boolean isChatChannels() { return chatChannels; }
+    public void setChatChannels(boolean chatChannels) { this.chatChannels = chatChannels; }
+    /**
      * Default threat background per UnitThreatSituation status 0..3: green (low threat, not tanking),
      * yellow (high threat, not tanking), orange (tanking insecurely), red (tanking securely). Units not
      * on the player's threat table keep the menu's own background.
@@ -196,6 +204,10 @@ public class RadialMenu {
         public void setTargetLayer(ControlLayer layer) {
             targetLayer = (layer != null && layer.isSwitchable()) ? layer : null;
         }
+        /** Non-empty when this slot opens WoW chat in a specific channel (e.g. "/s ", "/p ", "/w Name "). */
+        private String chatCommand = "";
+        public String getChatCommand() { return chatCommand; }
+        public void setChatCommand(String command) { chatCommand = command != null ? command : ""; }
         private BindingCombo bindingCombo = BindingCombo.none();
 
         public String getWowIconKey() { return wowIconKey; }
@@ -242,11 +254,12 @@ public class RadialMenu {
         }
 
         public boolean isEnabled() {
-            return actionBarSlot > 0 || enemyIndex > 0 || partyIndex > 0 || raidMark > 0 || targetLayer != null || !bindingCombo.isEmpty();
+            return actionBarSlot > 0 || enemyIndex > 0 || partyIndex > 0 || raidMark > 0 || targetLayer != null || !chatCommand.isEmpty() || !bindingCombo.isEmpty();
         }
 
         public String getDisplayLabel() {
             if (!label.isEmpty()) return label;
+            if (!chatCommand.isEmpty()) return app.gamenative.chat.ChatChannelPreset.defaultLabel(chatCommand);
             if (targetLayer != null) return layerLabel(targetLayer);
             if (raidMark > 0) return raidMarkLabel(raidMark);
             if (enemyIndex > 0) return enemyLabel(enemyIndex);
@@ -263,6 +276,7 @@ public class RadialMenu {
             if (partyIndex != 0) object.put("partyIndex", partyIndex);
             if (raidMark != 0) object.put("raidMark", raidMark);
             if (targetLayer != null) object.put("targetLayer", targetLayer.name());
+            if (!chatCommand.isEmpty()) object.put("chatCommand", chatCommand);
             if (!wowIconKey.isEmpty()) object.put("wowIcon", wowIconKey);
             object.put("binding", getBinding().name());
             if (!bindingCombo.isSingleBinding()) {
@@ -282,6 +296,7 @@ public class RadialMenu {
                 ControlLayer parsedLayer = ControlLayer.fromProfile(targetLayerName, null);
                 slot.setTargetLayer(parsedLayer);
             }
+            slot.setChatCommand(object.optString("chatCommand", ""));
             slot.setWowIconKey(object.optString("wowIcon", ""));
             slot.setLabel(object.optString("label", ""));
             if (object.has("bindings")) {
@@ -364,6 +379,7 @@ public class RadialMenu {
             if (nearbyParty) object.put("nearbyParty", true);
             if (raidMarkers) object.put("raidMarkers", true);
             if (layerSwitch) object.put("layerSwitch", true);
+            if (chatChannels) object.put("chatChannels", true);
             if (!tapBindingCombo.isEmpty()) object.put("tapBinding", tapBindingCombo.toJsonValue());
             if (!threatDisplay) object.put("threatDisplay", false);
             if (!nameplatePreview) object.put("nameplatePreview", false);
@@ -420,6 +436,7 @@ public class RadialMenu {
         menu.setRaidMarkers(!menu.isNearbyEnemies() && object.optBoolean("raidMarkers", false));
         menu.setNearbyParty(!menu.isNearbyEnemies() && !menu.isRaidMarkers() && object.optBoolean("nearbyParty", false));
         menu.setLayerSwitch(!menu.isNearbyEnemies() && !menu.isRaidMarkers() && !menu.isNearbyParty() && object.optBoolean("layerSwitch", false));
+        menu.setChatChannels(!menu.isNearbyEnemies() && !menu.isRaidMarkers() && !menu.isNearbyParty() && !menu.isLayerSwitch() && object.optBoolean("chatChannels", false));
         if (object.has("tapBinding")) {
             menu.setTapBindingCombo(BindingCombo.fromJsonValue(object.opt("tapBinding")));
         }

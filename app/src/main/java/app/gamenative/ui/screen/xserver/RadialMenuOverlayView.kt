@@ -165,6 +165,7 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
             drawSlice(canvas, startAngle, sweep, active, partyLook(slots[index], active), threat, isCurrentLayer)
             if (threat?.glow == true) drawThreatGlow(canvas, slicePath)
             if (slots[index].enemyIndex > 0) drawEnemyRim(canvas, slots[index].enemyIndex, startAngle, sweep)
+            else if (slots[index].chatCommand.isNotEmpty()) drawChatRim(canvas, slots[index].chatCommand, startAngle, sweep)
             drawSlotLabel(canvas, slots[index], index, sweep, clampedCenterX, clampedCenterY, active, threat, isCurrentLayer)
         }
 
@@ -501,6 +502,17 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
         innerArcBounds.set(centerX - innerRadiusPx, centerY - innerRadiusPx, centerX + innerRadiusPx, centerY + innerRadiusPx)
     }
 
+    /** A rim band in the WoW chat channel colour so Say / Party / Guild / Raid / Whisper read at a glance. */
+    private fun drawChatRim(canvas: Canvas, chatCommand: String, startAngle: Float, sweep: Float) {
+        val inset = 3.5f * density
+        innerArcBounds.set(arcBounds.left + inset, arcBounds.top + inset, arcBounds.right - inset, arcBounds.bottom - inset)
+        strokePaint.color = app.gamenative.chat.ChatChannelPreset.accentColor(chatCommand)
+        strokePaint.strokeWidth = 4f * density
+        val gap = min(3f, sweep * .1f)
+        canvas.drawArc(innerArcBounds, startAngle + gap, (sweep - 2 * gap).coerceAtMost(359.9f), false, strokePaint)
+        innerArcBounds.set(centerX - innerRadiusPx, centerY - innerRadiusPx, centerX + innerRadiusPx, centerY + innerRadiusPx)
+    }
+
     private fun enemyColor(enemy: Int): Int {
         val color = EnemyPalette.color(enemy)
         return if (EnemySync.slot(enemy) != null) color else Color.argb(110, Color.red(color), Color.green(color), Color.blue(color))
@@ -679,6 +691,11 @@ internal class RadialMenuOverlayView(context: Context) : View(context) {
                 canvas.drawRect(cellBounds.left + corner, cellBounds.top + 1.5f * density,
                     cellBounds.right - corner, cellBounds.top + 1.5f * density + band, fillPaint)
                 enemyBandBottom = cellBounds.top + 1.5f * density + band
+            } else if (slot.chatCommand.isNotEmpty()) {
+                fillPaint.color = app.gamenative.chat.ChatChannelPreset.accentColor(slot.chatCommand)
+                val band = min(4f * density, grid.cellHeight * .1f)
+                canvas.drawRect(cellBounds.left + corner, cellBounds.top + 1.5f * density,
+                    cellBounds.right - corner, cellBounds.top + 1.5f * density + band, fillPaint)
             }
             slicePath.rewind()
             slicePath.addRoundRect(cellBounds, corner, corner, Path.Direction.CW)

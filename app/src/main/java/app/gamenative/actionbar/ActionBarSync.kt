@@ -180,6 +180,7 @@ object ActionBarSync {
             val hintRightX = grid?.takeIf { it.isPerimeter }?.let { it.originX + it.gridW }
             NavigationAutoRun.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped, hintRightX)
             SoftKeyboardAssist.consumePixels(ints, w, h, stride, grid?.originX, grid?.originY, grid?.isSwapped, hintRightX)
+            app.gamenative.chat.ChatWhisperSync.consumePixels(ints, w, h, stride, grid?.isSwapped, hintRightX)
             EnemyNameAtlas.consumePixels(ints, w, h, stride, grid?.isSwapped)
         }
     }

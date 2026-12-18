@@ -18,6 +18,9 @@ object SoftKeyboardAssist {
 
     private val main by lazy { android.os.Handler(Looper.getMainLooper()) }
     @Volatile private var lastFocused: Boolean? = null
+
+    /** True while WFP_SoftKeyboard reports an in-game EditBox currently holds keyboard focus. */
+    val isEditFocused: Boolean get() = lastFocused == true
     @Volatile private var lastSeq = 0
     private val framesSeen = AtomicLong()
     private val framesDecoded = AtomicLong()

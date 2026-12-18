@@ -251,6 +251,38 @@ class IMEInputReceiver internal constructor(
         }
     }
 
+    /**
+     * Switches WoW's in-game chat channel (e.g. `/s `, `/p `, `/g `, `/w 玩家名 `, `/r `) and
+     * opens the Android soft keyboard in one step so the player can immediately type and send.
+     */
+    fun openChatChannel(command: String, clearExistingFocus: Boolean = false) {
+        if (command.isEmpty()) return
+        showKeyboard()
+        enqueue {
+            if (clearExistingFocus) {
+                for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    xServer.keyboard.onKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ESCAPE))
+                }
+                delay(45)
+            }
+            for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                xServer.keyboard.onKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ENTER))
+            }
+            delay(50)
+            if (command.all { charToKeyDispatch(it) != null } || unicodeInput == null) {
+                typeText(command)
+            } else if (unicodeInput.invoke(command)) {
+                incompleteText = false
+            } else {
+                incompleteText = true
+                app.gamenative.ui.util.SnackbarManager.show(context.getString(app.gamenative.R.string.game_ime_failed))
+            }
+            if (clearExistingFocus) {
+                showKeyboard()
+            }
+        }
+    }
+
     fun hideKeyboard() {
         val generation = ++showGeneration
         post {

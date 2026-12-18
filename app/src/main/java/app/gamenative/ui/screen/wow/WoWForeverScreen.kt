@@ -1522,6 +1522,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, gpu: GpuProfile, scr
                 pool.submit<Unit> { app.gamenative.actionbar.GamepadCursorFixAddon.install(appContext, addonsDir) },
                 pool.submit<Unit> { app.gamenative.actionbar.NavigationAssistAddon.install(appContext, addonsDir) },
                 pool.submit<Unit> { app.gamenative.actionbar.SoftKeyboardAddon.install(appContext, addonsDir) },
+                pool.submit<Unit> { app.gamenative.chat.ChatChannelAddon.install(appContext, addonsDir) },
                 pool.submit<Unit> {
                     app.gamenative.actionbar.OrientationAssistAddon.install(
                         appContext, addonsDir, portraitSizeForAddon, landscapeSizeForAddon,
