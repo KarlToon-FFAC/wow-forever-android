@@ -68,6 +68,14 @@ data class CombatStateSnapshot(
     val targetEnemyIndex: Int? = null,
     /** Key token for the player's "target nearest enemy" (Tab) binding, 0 if unknown. */
     val cycleTargetKeyToken: Int = 0,
+    /** Coarse distance tier (0=unknown, 1=<=10yd, 2=<=20yd, 3=<=30yd, 4=<=40yd, 5=>40yd) of current target. */
+    val targetDistanceTier: Int = 0,
+    /** Coarse distance tier of the nearest visible enemy (0=unknown, 1..5). */
+    val nearestEnemyDistanceTier: Int = 0,
+    /** Normalized screen X (0..1, 0.5=center) of current target's nameplate marker, or null if not visible. */
+    val targetMarkerNormX: Float? = null,
+    /** Normalized screen Y (0..1) of current target's nameplate marker, or null if not visible. */
+    val targetMarkerNormY: Float? = null,
     /** Live action bar slot states keyed by logical slot id (1..106). */
     val slots: Map<Int, ActionSlotState> = emptyMap(),
 ) {
@@ -140,6 +148,9 @@ object LiveCombatStateProvider : CombatStateProvider {
         val inCombat = (combat?.inCombat == true) || (enemies?.inCombat == true)
         val hasTarget = (combat?.hasTarget == true) || (enemies?.hasTarget == true)
         val targetCanAttack = combat?.targetCanAttack ?: (enemies?.targetIndex?.let { it > 0 } ?: false)
+        val targetIdx = enemies?.targetIndex?.takeIf { it > 0 }
+        val targetSlot = targetIdx?.let { idx -> liveEnemies.firstOrNull { it.index == idx } }
+        val markerPos = AutoEngageMarkerTracker.targetNormPosition(targetIdx, nowMs)
 
         return CombatStateSnapshot(
             timestampMs = nowMs,
@@ -166,8 +177,12 @@ object LiveCombatStateProvider : CombatStateProvider {
             attackingPlayerCount = attackingPlayer.size,
             nearestEnemyIndex = nearestEnemy?.index,
             attackingPlayerEnemyIndex = topAttacker?.index,
-            targetEnemyIndex = enemies?.targetIndex?.takeIf { it > 0 },
+            targetEnemyIndex = targetIdx,
             cycleTargetKeyToken = enemies?.cycleKey ?: 0,
+            targetDistanceTier = targetSlot?.distanceTier ?: 0,
+            nearestEnemyDistanceTier = nearestEnemy?.distanceTier ?: 0,
+            targetMarkerNormX = markerPos?.first,
+            targetMarkerNormY = markerPos?.second,
             slots = slots,
         )
     }

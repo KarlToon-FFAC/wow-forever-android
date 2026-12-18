@@ -1192,7 +1192,7 @@ public class ControlElement {
         else {
             BindingCombo bindingCombo = getBindingComboAt(0);
             Binding binding = bindingCombo.getPrimaryBinding();
-            if (bindingCombo.isSingleBinding() && (binding.isTargetNameplateClick() || binding.isNavigationAutoRun())) return binding.shortLabel();
+            if (bindingCombo.isSingleBinding() && (binding.isTargetNameplateClick() || binding.isNavigationAutoRun() || binding.isCombatAssist())) return binding.shortLabel();
             String text = bindingCombo.toString().replace("NUMPAD ", "NP").replace("BUTTON ", "").replace("SHOW KEYBOARD", "KEY");
             if (text.length() > 7) {
                 String[] parts = text.split(" ");
@@ -1982,6 +1982,7 @@ public class ControlElement {
             if (combo.contains(Binding.NAVIGATION_AUTO_RUN)
                     || combo.contains(Binding.COMBAT_ASSIST_TAP)
                     || combo.contains(Binding.COMBAT_ASSIST_TOGGLE)
+                    || combo.contains(Binding.COMBAT_AUTO_ENGAGE_TOGGLE)
                     || combo.contains(Binding.CLICK_TARGET_NAMEPLATE_LEFT)
                     || combo.contains(Binding.CLICK_TARGET_NAMEPLATE_RIGHT)) {
                 return true;

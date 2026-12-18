@@ -94,6 +94,7 @@ object NavigationAutoRun {
     private var lastSeq = 0
     @Volatile private var desiredTurnKey: XKeycode? = null
     @Volatile private var heldTurnKey: XKeycode? = null
+    @Volatile private var externalSteeringActive = false
     private var lastMouselookSteerMs = 0L
 
     // Diagnostic telemetry (thread-safe ring buffer + counters, exported on demand).
@@ -118,6 +119,7 @@ object NavigationAutoRun {
             val now = clock()
             if (lastPressMs == Long.MIN_VALUE || now - lastPressMs >= REPEAT_GUARD_MS) {
                 lastPressMs = now
+                app.gamenative.combat.CombatAssistController.stopAutoEngage("已切换至 GPS 导航")
                 recordDiag("BTN_TOGGLE", "custom=${handler != null} srv=${server != null} ${serverStateSummary(server)}")
                 val custom = handler
                 if (custom != null) {
@@ -169,6 +171,7 @@ object NavigationAutoRun {
         lastSeq = 0
         desiredTurnKey = null
         heldTurnKey = null
+        externalSteeringActive = false
         lastMouselookSteerMs = 0L
         framesSeen.set(0)
         framesDecoded.set(0)
@@ -213,6 +216,7 @@ object NavigationAutoRun {
             }
         }
         val xServer = server ?: return
+        if (externalSteeringActive) return
         when (decoded.kind) {
             NavRequestWire.KIND_IDLE -> {
                 lastSeq = 0
@@ -390,6 +394,47 @@ object NavigationAutoRun {
     internal fun tapJumpChord(xServer: XServer) = tapModifiersAndKey(xServer, XKeycode.KEY_F10)
 
     internal fun tapSteerChord(xServer: XServer) = tapAutorunChord(xServer)
+
+    /**
+     * Coordinates steering ownership with Auto-Engage Combat so GPS nav and Auto-Engage never
+     * fight over LEFT/RIGHT turn keys.
+     */
+    @JvmStatic fun setExternalSteeringActive(active: Boolean) {
+        externalSteeringActive = active
+        if (!active) {
+            desiredTurnKey = null
+            server?.let { releaseTurn(it, "ext_end") }
+        } else {
+            desiredTurnKey = null
+            server?.let { releaseTurn(it, "ext_takeover") }
+        }
+    }
+
+    /** Reuses NavigationAutoRun's mouselook-safe steering & watchdog for Auto-Engage pursuit. */
+    @JvmStatic fun holdExternalTurn(xServer: XServer, left: Boolean) {
+        val key = if (left) XKeycode.KEY_LEFT else XKeycode.KEY_RIGHT
+        desiredTurnKey = key
+        holdTurn(xServer, key)
+    }
+
+    /** Releases any turn key held by Auto-Engage. */
+    @JvmStatic fun releaseExternalTurn(xServer: XServer, why: String = "auto_engage") {
+        desiredTurnKey = null
+        releaseTurn(xServer, why)
+    }
+
+    /**
+     * Triggers an obstacle-clearance jump. Uses WFP_NavigationAssist's override-bound JUMP chord
+     * when the addon is actively streaming, and falls back to Space otherwise.
+     */
+    @JvmStatic fun tapExternalJump(xServer: XServer) {
+        if (framesDecoded.get() > 0L) {
+            tapJumpChord(xServer)
+        } else {
+            xServer.injectKeyPress(XKeycode.KEY_SPACE, 0, false)
+            xServer.injectKeyRelease(XKeycode.KEY_SPACE)
+        }
+    }
 
     internal fun holdTurn(xServer: XServer, key: XKeycode) {
         if (desiredTurnKey != key) {

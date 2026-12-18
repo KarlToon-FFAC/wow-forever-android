@@ -30,9 +30,19 @@ object CombatProfileJson {
         put("autoTargetMode", profile.autoTargetMode.name)
         put("pauseWhileCasting", profile.pauseWhileCasting)
         put("continuousOnlyInCombat", profile.continuousOnlyInCombat)
+        put("autoEngage", autoEngageToJson(profile.autoEngage))
         put("rules", JSONArray().apply {
             profile.rules.forEach { put(ruleToJson(it)) }
         })
+    }
+
+    private fun autoEngageToJson(cfg: AutoEngageConfig): JSONObject = JSONObject().apply {
+        put("engageDistanceYards", cfg.engageDistanceYards)
+        put("postKillBehavior", cfg.postKillBehavior.name)
+        put("preferAttackingPlayer", cfg.preferAttackingPlayer)
+        put("obstacleAvoidanceEnabled", cfg.obstacleAvoidanceEnabled)
+        put("rangeCheckSlotId", cfg.rangeCheckSlotId)
+        put("maxApproachMs", cfg.maxApproachMs)
     }
 
     fun import(jsonText: String): ParseResult {
@@ -64,6 +74,10 @@ object CombatProfileJson {
             ?: return ParseResult.Error("无效的 autoTargetMode：$autoTargetName")
         val pauseWhileCasting = root.optBoolean("pauseWhileCasting", true)
         val continuousOnlyInCombat = root.optBoolean("continuousOnlyInCombat", false)
+        val autoEngage = when (val ae = autoEngageFromJson(root.optJSONObject("autoEngage"))) {
+            is AutoEngageResult.Ok -> ae.config
+            is AutoEngageResult.Err -> return ParseResult.Error(ae.message)
+        }
 
         val rulesArray = root.optJSONArray("rules")
             ?: return ParseResult.Error("缺少必填字段：rules（规则列表）")
@@ -86,6 +100,41 @@ object CombatProfileJson {
                 pauseWhileCasting = pauseWhileCasting,
                 continuousOnlyInCombat = continuousOnlyInCombat,
                 rules = rules,
+                autoEngage = autoEngage,
+            ),
+        )
+    }
+
+    private sealed class AutoEngageResult {
+        data class Ok(val config: AutoEngageConfig) : AutoEngageResult()
+        data class Err(val message: String) : AutoEngageResult()
+    }
+
+    private fun autoEngageFromJson(obj: JSONObject?): AutoEngageResult {
+        if (obj == null) return AutoEngageResult.Ok(AutoEngageConfig())
+        val yards = obj.optInt("engageDistanceYards", 5)
+        if (yards !in 2..45) {
+            return AutoEngageResult.Err("autoEngage.engageDistanceYards 超出允许范围（2..45 码）")
+        }
+        val postKillName = obj.optString("postKillBehavior", PostKillBehavior.STOP_AFTER_KILL.name)
+        val postKill = PostKillBehavior.entries.firstOrNull { it.name == postKillName }
+            ?: return AutoEngageResult.Err("无效的 autoEngage.postKillBehavior：$postKillName")
+        val rangeSlot = obj.optInt("rangeCheckSlotId", 0)
+        if (rangeSlot != 0 && ActionBarSlot.valid(rangeSlot) == 0) {
+            return AutoEngageResult.Err("autoEngage.rangeCheckSlotId 超出允许范围（0 或有效动作条格号）")
+        }
+        val maxApproachMs = obj.optLong("maxApproachMs", 15_000L)
+        if (maxApproachMs < 2_000L || maxApproachMs > 60_000L) {
+            return AutoEngageResult.Err("autoEngage.maxApproachMs 超出允许范围（2000..60000 ms）")
+        }
+        return AutoEngageResult.Ok(
+            AutoEngageConfig(
+                engageDistanceYards = yards,
+                postKillBehavior = postKill,
+                preferAttackingPlayer = obj.optBoolean("preferAttackingPlayer", true),
+                obstacleAvoidanceEnabled = obj.optBoolean("obstacleAvoidanceEnabled", true),
+                rangeCheckSlotId = rangeSlot,
+                maxApproachMs = maxApproachMs,
             ),
         )
     }
