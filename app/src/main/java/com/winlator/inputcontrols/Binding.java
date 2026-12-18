@@ -16,7 +16,7 @@ public enum Binding {
     // Portrait control function: follow the current AzerothGPS walking route with auto-run. Not a keyboard key.
     NAVIGATION_AUTO_RUN,
     // Semi-auto combat assist: single-tap one decision cycle, or toggle locked continuous fire.
-    COMBAT_ASSIST_TAP, COMBAT_ASSIST_TOGGLE;
+    COMBAT_ASSIST_TAP, COMBAT_ASSIST_TOGGLE, COMBAT_AUTO_ENGAGE_TOGGLE;
     public final XKeycode keycode;
     private static final WeakHashMap<XServer, Integer> tildeShiftHolds = new WeakHashMap<>();
 
@@ -106,6 +106,8 @@ public enum Binding {
                 return "输出辅助（单按）";
             case COMBAT_ASSIST_TOGGLE:
                 return "输出辅助（锁定连发）";
+            case COMBAT_AUTO_ENGAGE_TOGGLE:
+                return "自动接敌打怪（开关）";
             case GAMEPAD_BUTTON_L1:
                 return "BUTTON LB";
             case GAMEPAD_BUTTON_R1:
@@ -250,7 +252,7 @@ public enum Binding {
 
     /** Triggers semi-auto combat assist (single tap or continuous fire toggle). Handled by the app. */
     public boolean isCombatAssist() {
-        return this == COMBAT_ASSIST_TAP || this == COMBAT_ASSIST_TOGGLE;
+        return this == COMBAT_ASSIST_TAP || this == COMBAT_ASSIST_TOGGLE || this == COMBAT_AUTO_ENGAGE_TOGGLE;
     }
 
     /** Short face text for an on-screen button bound to this action. */
@@ -266,6 +268,8 @@ public enum Binding {
                 return "输出";
             case COMBAT_ASSIST_TOGGLE:
                 return "连发";
+            case COMBAT_AUTO_ENGAGE_TOGGLE:
+                return "自动打怪";
             default:
                 return toString();
         }

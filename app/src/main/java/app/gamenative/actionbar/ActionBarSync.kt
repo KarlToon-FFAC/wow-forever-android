@@ -163,6 +163,16 @@ object ActionBarSync {
         if (callback == null) hitScan.set(null) else hitScan.updateAndGet { if (it?.callback === callback) null else it }
     }
     internal fun takeHitScan(): PreviewScan? = hitScan.getAndSet(null)
+
+    /** Independent one-shot marker scan for Auto-Engage nameplate steering (never replaces click/preview/hit scans). */
+    fun interface AutoEngageScanCallback {
+        fun onMarkers(markers: Map<Int, ScreenPoint>, frameWidth: Int, frameHeight: Int, originX: Int, originY: Int)
+    }
+    private val autoEngageScan = java.util.concurrent.atomic.AtomicReference<AutoEngageScanCallback?>()
+    @JvmStatic fun requestAutoEngageScan(callback: AutoEngageScanCallback) { autoEngageScan.set(callback) }
+    @JvmStatic fun cancelAutoEngageScan(callback: AutoEngageScanCallback? = null) {
+        if (callback == null) autoEngageScan.set(null) else autoEngageScan.compareAndSet(callback, null)
+    }
     /** Duration of the last preview scan (ns) and whether it was regional, for diagnostics. */
     @Volatile var lastPreviewScanNanos = 0L
         private set
@@ -195,13 +205,14 @@ object ActionBarSync {
         val scan = if (large) markerScan.getAndSet(null) else null
         val preview = if (large) previewScan.getAndSet(null) else null
         val hit = if (large) hitScan.getAndSet(null) else null
-        // A click scan needs the whole frame; preview/hit alone may look only near last markers.
-        val region = if (scan != null) null else when {
+        val autoEngage = if (large) autoEngageScan.getAndSet(null) else null
+        // A click or auto-engage scan needs the whole frame; preview/hit alone may look only near last markers.
+        val region = if (scan != null || autoEngage != null) null else when {
             preview != null && hit != null -> unionScanRegion(preview.region, hit.region)
             preview != null -> preview.region
             else -> hit?.region
         }
-        if (scan != null || preview != null || hit != null) {
+        if (scan != null || preview != null || hit != null || autoEngage != null) {
             var delivered = false
             synchronized(pixmap.renderLock) {
                 val native = pixmap.texture as? NativeTexture
@@ -221,12 +232,14 @@ object ActionBarSync {
                     scan?.onMarkers(found)
                     preview?.callback?.onMarkers(found, region)
                     hit?.callback?.onMarkers(found, region)
+                    autoEngage?.onMarkers(found, width, height, originX, originY)
                 }
             }
             if (!delivered) {
                 scan?.onMarkers(emptyMap())
                 preview?.callback?.onMarkers(emptyMap(), region)
                 hit?.callback?.onMarkers(emptyMap(), region)
+                autoEngage?.onMarkers(emptyMap(), width, height, originX, originY)
             }
         }
         if (!enabled || (now < nextRead[path] && !EnemySync.fast) || width < screenWidth * .6 || height < screenHeight * .6) return

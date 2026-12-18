@@ -71,6 +71,8 @@ import app.gamenative.actionbar.PowerType
 import app.gamenative.combat.AuraMatchType
 import app.gamenative.combat.AuraScope
 import app.gamenative.combat.AutoTargetMode
+import app.gamenative.combat.EngageRangePreset
+import app.gamenative.combat.PostKillBehavior
 import app.gamenative.combat.CombatActionSpec
 import app.gamenative.combat.CombatAssistController
 import app.gamenative.combat.CombatCondition
@@ -138,7 +140,7 @@ internal fun CombatAssistConfigDialog(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "可在按键布局中绑定「输出辅助（单按）」或「输出辅助（锁定连发）」",
+                            text = "可在按键布局中绑定「输出辅助（单按）」「锁定连发」或「自动接敌打怪（开关）」",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -318,6 +320,92 @@ internal fun CombatAssistConfigDialog(
                             label = "锁定连发仅在战斗中生效",
                             checked = editingProfile.continuousOnlyInCombat,
                             onCheckedChange = { persist(editingProfile.copy(continuousOnlyInCombat = it)) },
+                        )
+                    }
+
+                    // Auto-Engage Combat settings
+                    SectionCard(title = "一键自动接敌打怪") {
+                        val ae = editingProfile.autoEngage
+                        Text(
+                            text = "一键自动选敌 → 靠近至有效射程（含转向与绕障）→ 停步按当前策略输出；再按一次或手动移动立即停止",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text("接敌距离预设（近战 / 远程）", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            EngageRangePreset.entries.forEach { preset ->
+                                SelectChip(
+                                    label = preset.displayName,
+                                    selected = ae.engageDistanceYards == preset.yards,
+                                    onClick = {
+                                        persist(editingProfile.copy(autoEngage = ae.copy(engageDistanceYards = preset.yards)))
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = ae.engageDistanceYards.toString(),
+                                onValueChange = { raw ->
+                                    val v = raw.filter { it.isDigit() }.toIntOrNull()
+                                    if (v != null && v in 2..45) {
+                                        persist(editingProfile.copy(autoEngage = ae.copy(engageDistanceYards = v)))
+                                    }
+                                },
+                                label = { Text("自定义接敌距离(2-45码)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = ae.rangeCheckSlotId.toString(),
+                                onValueChange = { raw ->
+                                    val v = raw.filter { it.isDigit() }.toIntOrNull()
+                                    if (v != null && v in 0..106) {
+                                        persist(editingProfile.copy(autoEngage = ae.copy(rangeCheckSlotId = v)))
+                                    }
+                                },
+                                label = { Text("测距格号(0=自动)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("击杀当前目标后行为", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PostKillBehavior.entries.forEach { behavior ->
+                                SelectChip(
+                                    label = behavior.displayName,
+                                    selected = ae.postKillBehavior == behavior,
+                                    onClick = {
+                                        persist(editingProfile.copy(autoEngage = ae.copy(postKillBehavior = behavior)))
+                                    },
+                                )
+                            }
+                        }
+                        ToggleRow(
+                            label = "优先接正在打自己的怪",
+                            checked = ae.preferAttackingPlayer,
+                            onCheckedChange = {
+                                persist(editingProfile.copy(autoEngage = ae.copy(preferAttackingPlayer = it)))
+                            },
+                        )
+                        ToggleRow(
+                            label = "靠近受阻时自动跳越与侧向绕障",
+                            checked = ae.obstacleAvoidanceEnabled,
+                            onCheckedChange = {
+                                persist(editingProfile.copy(autoEngage = ae.copy(obstacleAvoidanceEnabled = it)))
+                            },
                         )
                     }
 

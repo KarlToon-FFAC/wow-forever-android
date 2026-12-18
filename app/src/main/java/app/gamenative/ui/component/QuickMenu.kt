@@ -847,6 +847,7 @@ fun QuickMenu(
                                         SharedMechanicsQuickMenuTab(
                                             modifier = Modifier.fillMaxSize(),
                                             orientation = orientation,
+                                            onDismiss = onDismiss,
                                         )
                                     }
 
@@ -2092,6 +2093,7 @@ private fun SwipeWheelDirectionToggle(container: Container) {
 private fun SharedMechanicsQuickMenuTab(
     modifier: Modifier = Modifier,
     orientation: OrientationQuickMenuState = OrientationQuickMenuState(),
+    onDismiss: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var mode by remember { mutableStateOf(app.gamenative.actionbar.EnemyTargeting.mode(context)) }
@@ -2141,12 +2143,12 @@ private fun SharedMechanicsQuickMenuTab(
         )
         NameplateClickButtonRow()
         ControlClickHapticsRows()
-        CombatAssistQuickMenuSection()
+        CombatAssistQuickMenuSection(onDismiss = onDismiss)
     }
 }
 
 @Composable
-private fun CombatAssistQuickMenuSection() {
+private fun CombatAssistQuickMenuSection(onDismiss: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(context) {
         app.gamenative.combat.CombatAssistController.initialize(context)
@@ -2155,17 +2157,58 @@ private fun CombatAssistQuickMenuSection() {
     var showConfig by remember { mutableStateOf(false) }
     QuickMenuItemRow(
         item = QuickMenuItem(
+            id = -3,
+            icon = Icons.Default.GpsFixed,
+            labelResId = R.string.combat_auto_engage_title,
+            accentColor = PluviaTheme.colors.accentPurple,
+        ),
+        isActive = uiState.autoEngageEnabled,
+        onClick = {
+            if (uiState.autoEngageEnabled) {
+                app.gamenative.combat.CombatAssistController.stopAutoEngage("已从快捷菜单停止")
+            } else {
+                onDismiss()
+                app.gamenative.combat.CombatAssistController.setQuickMenuOpen(false)
+                app.gamenative.combat.CombatAssistController.setAutoEngage(true)
+            }
+        },
+    )
+    QuickMenuToggleRow(
+        title = "击杀后继续接下一个最近敌人",
+        subtitle = if (uiState.postKillBehavior == app.gamenative.combat.PostKillBehavior.CONTINUE_NEXT_ENEMY) {
+            "当前：打完后自动寻找并靠近下一个最近敌人（接敌距离 ${uiState.engageDistanceYards} 码）"
+        } else {
+            "当前：打完当前目标自动停止（接敌距离 ${uiState.engageDistanceYards} 码）"
+        },
+        enabled = uiState.postKillBehavior == app.gamenative.combat.PostKillBehavior.CONTINUE_NEXT_ENEMY,
+        accentColor = PluviaTheme.colors.accentPurple,
+        onToggle = {
+            val next = if (uiState.postKillBehavior == app.gamenative.combat.PostKillBehavior.CONTINUE_NEXT_ENEMY) {
+                app.gamenative.combat.PostKillBehavior.STOP_AFTER_KILL
+            } else {
+                app.gamenative.combat.PostKillBehavior.CONTINUE_NEXT_ENEMY
+            }
+            app.gamenative.combat.CombatAssistController.updatePostKillBehavior(next)
+        },
+    )
+    QuickMenuItemRow(
+        item = QuickMenuItem(
             id = -2,
             icon = Icons.Default.Settings,
             labelResId = R.string.combat_assist_config_title,
             accentColor = PluviaTheme.colors.accentPurple,
         ),
-        isActive = uiState.continuousEnabled,
+        isActive = uiState.continuousEnabled || uiState.autoEngageEnabled,
         onClick = { showConfig = true },
     )
+    val statusSuffix = when {
+        uiState.autoEngageEnabled -> " · 自动打怪：${uiState.autoEngagePhase.displayName}"
+        uiState.continuousEnabled -> " · 连发运行中"
+        uiState.autoEngageStatus.isNotBlank() -> " · ${uiState.autoEngageStatus}"
+        else -> " · 可在按键布局中绑定单按、锁定连发或自动接敌打怪"
+    }
     Text(
-        text = "当前方案：" + uiState.activeProfileName +
-            (if (uiState.continuousEnabled) " · 连发运行中" else " · 可在按键布局中绑定单按或锁定连发"),
+        text = "当前方案：" + uiState.activeProfileName + statusSuffix,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp),

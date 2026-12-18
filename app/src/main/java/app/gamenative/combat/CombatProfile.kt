@@ -120,6 +120,40 @@ data class CombatRule(
     val minIntervalMs: Long = 0L,
 )
 
+enum class PostKillBehavior(val displayName: String) {
+    STOP_AFTER_KILL("打完当前目标自动停止"),
+    CONTINUE_NEXT_ENEMY("继续接下一个最近敌人");
+}
+
+enum class EngageRangePreset(val displayName: String, val yards: Int) {
+    MELEE("近战（5码）", 5),
+    SHORT_RANGED("中近程（20码）", 20),
+    RANGED("远程（28码）", 28);
+
+    companion object {
+        fun matching(yards: Int): EngageRangePreset? = entries.firstOrNull { it.yards == yards }
+    }
+}
+
+/**
+ * Settings for one-key Auto-Engage Combat mode (acquire enemy -> approach with steering/obstacle
+ * avoidance -> stop at effective range -> fight -> post-kill stop or continue).
+ */
+data class AutoEngageConfig(
+    /** Effective engage distance in yards (melee ~5, ranged ~25-30, allowed 2..45). */
+    val engageDistanceYards: Int = 5,
+    /** Whether to stop cleanly after current target dies or chain to the next nearest enemy. */
+    val postKillBehavior: PostKillBehavior = PostKillBehavior.STOP_AFTER_KILL,
+    /** Prioritize enemies currently attacking the player when acquiring a target. */
+    val preferAttackingPlayer: Boolean = true,
+    /** Enable staged jump + lateral detour obstacle avoidance when approach stalls. */
+    val obstacleAvoidanceEnabled: Boolean = true,
+    /** Optional WoW action bar slot (1..106) used for exact spell range checks; 0 = auto-detect from rules. */
+    val rangeCheckSlotId: Int = 0,
+    /** Max duration spent approaching a single target before aborting/switching (ms). */
+    val maxApproachMs: Long = 15_000L,
+)
+
 data class CombatProfile(
     val id: String,
     val name: String,
@@ -131,6 +165,7 @@ data class CombatProfile(
     /** When true, continuous fire waits until the player is in combat. Single-tap still works. */
     val continuousOnlyInCombat: Boolean = false,
     val rules: List<CombatRule> = emptyList(),
+    val autoEngage: AutoEngageConfig = AutoEngageConfig(),
 )
 
 /** Starter templates so mobile users can start immediately or customize from clear examples. */
@@ -201,6 +236,10 @@ object CombatProfileTemplates {
         autoTargetMode = AutoTargetMode.NEAREST,
         pauseWhileCasting = true,
         continuousOnlyInCombat = false,
+        autoEngage = AutoEngageConfig(
+            engageDistanceYards = EngageRangePreset.RANGED.yards,
+            postKillBehavior = PostKillBehavior.STOP_AFTER_KILL,
+        ),
         rules = listOf(
             CombatRule(
                 id = "c_def",

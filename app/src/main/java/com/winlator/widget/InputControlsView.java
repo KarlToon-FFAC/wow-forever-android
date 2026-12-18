@@ -2705,6 +2705,9 @@ public class InputControlsView extends View {
         if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return;
         if (app.gamenative.actionbar.NavigationAutoRun.handle(binding, isActionDown)) return;
         if (app.gamenative.combat.CombatAssistController.handle(binding, isActionDown)) return;
+        if (isActionDown && app.gamenative.combat.CombatAssistController.isManualMovementBinding(binding)) {
+            app.gamenative.combat.CombatAssistController.onManualMovementInput();
+        }
 
         if (binding == Binding.GYRO_MODIFIER) {
             setGyroModifierPressed(source, isActionDown);

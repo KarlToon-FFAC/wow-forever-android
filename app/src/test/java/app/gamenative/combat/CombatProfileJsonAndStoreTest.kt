@@ -111,4 +111,52 @@ class CombatProfileJsonAndStoreTest {
         store.deleteProfile(caster.id)
         assertNull(store.boundProfileId(mage))
     }
+
+    @Test
+    fun autoEngageConfigJsonRoundTripValidationAndBackwardsCompat() {
+        val profile = CombatProfile(
+            id = "ae_ranged",
+            name = "猎人自动接敌",
+            autoEngage = AutoEngageConfig(
+                engageDistanceYards = 28,
+                postKillBehavior = PostKillBehavior.CONTINUE_NEXT_ENEMY,
+                preferAttackingPlayer = false,
+                obstacleAvoidanceEnabled = true,
+                rangeCheckSlotId = 3,
+                maxApproachMs = 12_000L,
+            ),
+            rules = listOf(
+                CombatRule(id = "r1", name = "奥术射击", action = CombatActionSpec.ActionBarSlot(3)),
+            ),
+        )
+        val json = CombatProfileJson.export(profile)
+        val parsed = CombatProfileJson.import(json)
+        assertTrue(parsed is CombatProfileJson.ParseResult.Success)
+        assertEquals(profile.autoEngage, (parsed as CombatProfileJson.ParseResult.Success).profile.autoEngage)
+
+        // Store persistence round-trip
+        val storage = InMemoryStorage()
+        val store1 = CombatProfileStore(storage)
+        store1.saveProfile(profile)
+        val store2 = CombatProfileStore(storage)
+        val loaded = store2.listProfiles().first { it.id == "ae_ranged" }
+        assertEquals(profile.autoEngage, loaded.autoEngage)
+
+        // Legacy v1 JSON without autoEngage field still imports with defaults
+        val legacy = CombatProfileJson.import("""{"schemaVersion":1,"name":"legacy","rules":[]}""")
+        assertTrue(legacy is CombatProfileJson.ParseResult.Success)
+        assertEquals(AutoEngageConfig(), (legacy as CombatProfileJson.ParseResult.Success).profile.autoEngage)
+
+        // Invalid engageDistanceYards / postKillBehavior rejected cleanly
+        assertTrue(
+            CombatProfileJson.import(
+                """{"schemaVersion":1,"name":"bad","autoEngage":{"engageDistanceYards":99},"rules":[]}""",
+            ) is CombatProfileJson.ParseResult.Error,
+        )
+        assertTrue(
+            CombatProfileJson.import(
+                """{"schemaVersion":1,"name":"bad","autoEngage":{"postKillBehavior":"UNKNOWN"},"rules":[]}""",
+            ) is CombatProfileJson.ParseResult.Error,
+        )
+    }
 }
