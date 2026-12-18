@@ -273,6 +273,29 @@ EL.row = TH.row + 8
 EL.start = EL.row * cols
 EL.CELLS = 4 + EL.ENTRIES * (2 + EL.NAME_BYTES) + 1
 rows = math.max(rows, EL.row + math.ceil(EL.CELLS / cols))
+-- Combat vitals & Buff/Debuff trailer (strictly below EnemyLabelWire so no older offset moves).
+local CB = {
+    MAGIC = 0xC0B,
+    VERSION = 1,
+    UNKNOWN_PCT = 101,
+    NO_TARGET_PCT = 102,
+    AURA_SLOTS = 24,
+    CELLS = 4 + 4 + 24 * 4 + 1,
+    due = 0,
+    dirty = true,
+    bars = {},
+    auras = {},
+    lastFlags = 0,
+    lastPlayerHp = 101,
+    lastPlayerPower = 101,
+    lastTargetHp = 102,
+    lastSecondary = 0,
+    lastAuraHeader = 0,
+}
+CB.row = EL.row + math.ceil(EL.CELLS / cols)
+CB.start = CB.row * cols
+CB.stripRow = CB.row + math.ceil(CB.CELLS / cols)
+rows = math.max(rows, CB.stripRow + 1)
 local G2 = {w = 720, h = 720, sizeCells = {}}
 function G2.cellPos(i)
     if i < 20 then return i, 0 end
@@ -1730,6 +1753,272 @@ local function mouseNameplates()
     local ok, v = pcall(get, "GamePadOverlapMouseMs")
     if ok and v ~= nil and tostring(v) ~= "0" then pcall(set, "GamePadOverlapMouseMs", "0") end
 end
+
+-- Combat vitals & Buff/Debuff relay (player resource, player/target HP, player buffs/debuffs,
+-- target debuffs). Read-only & combat-safe under WoW 1.60.1 secret-value protection: any secret
+-- number falls back to StatusBar pixel strips (CB.bars[0..2]) without throwing Lua errors.
+function CB.hashName(name)
+    if type(name) ~= "string" then return 0 end
+    local trimmed = name:match("^%s*(.-)%s*$")
+    if not trimmed or trimmed == "" then return 0 end
+    local h = 17
+    for i = 1, #trimmed do
+        local b = trimmed:byte(i)
+        if b >= 65 and b <= 90 then b = b + 32 end
+        h = (h * 31 + b) % 4093
+    end
+    if h == 0 then h = 1 end
+    return h
+end
+
+function CB.durationBucket(remaining)
+    if remaining == nil then return 31 end
+    if remaining <= 0 then return 0 end
+    local sec = math.max(1, math.floor(remaining + 0.5))
+    if sec <= 20 then return sec end
+    if sec <= 25 then return 21 end
+    if sec <= 30 then return 22 end
+    if sec <= 40 then return 23 end
+    if sec <= 50 then return 24 end
+    if sec <= 60 then return 25 end
+    if sec <= 90 then return 26 end
+    if sec <= 120 then return 27 end
+    if sec <= 180 then return 28 end
+    if sec <= 300 then return 29 end
+    return 30
+end
+
+function CB.strip(idx)
+    local bar = CB.bars[idx]
+    if bar then return bar end
+    local back = snapTex(f:CreateTexture(nil, "OVERLAY"))
+    back:SetColorTexture(0, 0, 0, 1)
+    local x, y = G2.stripPos(17 + #slots + idx)
+    back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)
+    back:SetSize(18, 1)
+    bar = CreateFrame("StatusBar", nil, f)
+    bar:SetPoint("TOPLEFT", f, "TOPLEFT", x + 1, -y)
+    bar:SetSize(16, 1)
+    bar:SetStatusBarTexture(white8); bar:SetStatusBarColor(1, 1, 1, 1)
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0)
+    bar._back = back
+    CB.bars[idx] = bar
+    return bar
+end
+
+function CB.driveHealthStrip(idx, unit)
+    local bar = CB.strip(idx)
+    if UnitHealth and UnitHealthMax and pcall(function()
+        bar:SetMinMaxValues(0, UnitHealthMax(unit)); bar:SetValue(UnitHealth(unit))
+    end) then return end
+    local scale = CurveConstants and CurveConstants.ScaleTo100
+    if UnitHealthPercent and scale and pcall(function()
+        bar:SetMinMaxValues(0, 100); bar:SetValue(UnitHealthPercent(unit, false, scale))
+    end) then return end
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0)
+end
+
+function CB.drivePowerStrip(idx, unit, powerType)
+    local bar = CB.strip(idx)
+    if UnitPower and UnitPowerMax and pcall(function()
+        bar:SetMinMaxValues(0, UnitPowerMax(unit, powerType)); bar:SetValue(UnitPower(unit, powerType))
+    end) then return end
+    local scale = CurveConstants and CurveConstants.ScaleTo100
+    if UnitPowerPercent and scale and pcall(function()
+        bar:SetMinMaxValues(0, 100); bar:SetValue(UnitPowerPercent(unit, powerType, false, scale))
+    end) then return end
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0)
+end
+
+function CB.readHealthPct(unit, stripIdx)
+    if readable(UnitIsDeadOrGhost, unit) == true then
+        if CB.bars[stripIdx] then CB.bars[stripIdx]:SetMinMaxValues(0, 1); CB.bars[stripIdx]:SetValue(0) end
+        return 0
+    end
+    local cur, max = readable(UnitHealth, unit), readable(UnitHealthMax, unit)
+    if type(cur) == "number" and type(max) == "number" and max > 0 then
+        return math.max(0, math.min(100, math.floor(cur / max * 100 + 0.5)))
+    end
+    if UnitHealthPercent then
+        local scale = CurveConstants and CurveConstants.ScaleTo100
+        local pct = readable(UnitHealthPercent, unit, false, scale)
+        if type(pct) == "number" then
+            return math.max(0, math.min(100, math.floor(pct + 0.5)))
+        end
+    end
+    pcall(CB.driveHealthStrip, stripIdx, unit)
+    return CB.UNKNOWN_PCT
+end
+
+function CB.readPowerPct(unit, powerType, stripIdx)
+    local cur, max = readable(UnitPower, unit, powerType), readable(UnitPowerMax, unit, powerType)
+    if type(cur) == "number" and type(max) == "number" then
+        if max <= 0 then return 0 end
+        return math.max(0, math.min(100, math.floor(cur / max * 100 + 0.5)))
+    end
+    if UnitPowerPercent then
+        local scale = CurveConstants and CurveConstants.ScaleTo100
+        local pct = readable(UnitPowerPercent, unit, powerType, false, scale)
+        if type(pct) == "number" then
+            return math.max(0, math.min(100, math.floor(pct + 0.5)))
+        end
+    end
+    pcall(CB.drivePowerStrip, stripIdx, unit, powerType)
+    return CB.UNKNOWN_PCT
+end
+
+function CB.readSecondaryPower()
+    -- Try common secondary power types (ComboPoints=4, SoulShards=7, HolyPower=9, Chi=12).
+    local types = {4, 7, 9, 12}
+    for _, pt in ipairs(types) do
+        local cur, max = readable(UnitPower, "player", pt), readable(UnitPowerMax, "player", pt)
+        if type(cur) == "number" and type(max) == "number" and max > 0 and max <= 20 then
+            local c = math.max(0, math.min(63, math.floor(cur)))
+            local m = math.max(0, math.min(63, math.floor(max)))
+            return c + m * 64
+        end
+    end
+    if GetComboPoints then
+        local ok, cp = pcall(GetComboPoints, "player", "target")
+        if ok and public(cp) and type(cp) == "number" and cp > 0 then
+            return math.min(63, math.floor(cp)) + 5 * 64
+        end
+    end
+    return 0
+end
+
+function CB.collectAuras(unit, filter, kind, limit, out, now)
+    local count, sawSecret = 0, false
+    local getByIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+    for i = 1, 40 do
+        if count >= limit or #out >= CB.AURA_SLOTS then break end
+        local spellId, name, stacks, expTime, duration
+        if getByIndex then
+            local ok, aura = pcall(getByIndex, unit, i, filter)
+            if not ok then break end
+            if aura == nil then break end
+            if not public(aura) or type(aura) ~= "table" then
+                sawSecret = true
+            else
+                if public(aura.spellId) and type(aura.spellId) == "number" then spellId = aura.spellId
+                elseif aura.spellId ~= nil then sawSecret = true end
+                if public(aura.name) and type(aura.name) == "string" then name = aura.name
+                elseif aura.name ~= nil then sawSecret = true end
+                local apps = aura.applications
+                if public(apps) and type(apps) == "number" then stacks = apps end
+                if public(aura.expirationTime) and type(aura.expirationTime) == "number" then expTime = aura.expirationTime
+                elseif aura.expirationTime ~= nil then sawSecret = true end
+                if public(aura.duration) and type(aura.duration) == "number" then duration = aura.duration end
+            end
+        elseif UnitAura then
+            local ok, n, _, st, _, dur, exp, _, _, _, sid = pcall(UnitAura, unit, i, filter)
+            if not ok or n == nil then break end
+            if public(n) and type(n) == "string" then name = n else sawSecret = true end
+            if public(sid) and type(sid) == "number" then spellId = sid end
+            if public(st) and type(st) == "number" then stacks = st end
+            if public(exp) and type(exp) == "number" then expTime = exp end
+            if public(dur) and type(dur) == "number" then duration = dur end
+        else
+            break
+        end
+        if (spellId and spellId > 0) or (name and name ~= "") then
+            local sid = (spellId and spellId > 0) and (math.floor(spellId) % 16777216) or 0
+            local nh = CB.hashName(name)
+            local st = (stacks and stacks > 0) and math.min(31, math.floor(stacks)) or 0
+            local remBucket
+            if expTime == nil then
+                remBucket = (duration == 0) and 0 or 31
+            elseif expTime <= 0 or (duration and duration <= 0) then
+                remBucket = 0
+            else
+                remBucket = CB.durationBucket(math.max(0.1, expTime - now))
+            end
+            out[#out + 1] = {kind = kind, spellId = sid, nameHash = nh, stacks = st, bucket = remBucket}
+            count = count + 1
+        end
+    end
+    return count, sawSecret
+end
+
+function CB.update(now)
+    local inCombat = (InCombatLockdown() or readable(UnitAffectingCombat, "player") == true) and true or false
+    local hasTarget = readable(UnitExists, "target") == true
+    local targetCanAttack = hasTarget and readable(UnitCanAttack, "player", "target") == true or false
+    local targetDead = hasTarget and readable(UnitIsDeadOrGhost, "target") == true or false
+    local playerDead = readable(UnitIsDeadOrGhost, "player") == true
+    local casting = false
+    if UnitCastingInfo then
+        local ok, n = pcall(UnitCastingInfo, "player")
+        if ok and n ~= nil then casting = true end
+    end
+    if not casting and UnitChannelInfo then
+        local ok, n = pcall(UnitChannelInfo, "player")
+        if ok and n ~= nil then casting = true end
+    end
+    local pType = readable(UnitPowerType, "player")
+    if type(pType) ~= "number" or pType < 0 then pType = 0 end
+    local wirePowerType = pType <= 14 and math.floor(pType) or 15
+
+    local playerHp = CB.readHealthPct("player", 0)
+    local playerPower = CB.readPowerPct("player", pType, 1)
+    local targetHp = hasTarget and CB.readHealthPct("target", 2) or CB.NO_TARGET_PCT
+    local secondary = CB.readSecondaryPower()
+
+    local auras = {}
+    local sawSecret = false
+    local bCnt, s1 = CB.collectAuras("player", "HELPFUL", 1, 12, auras, now)
+    local dCnt, s2 = CB.collectAuras("player", "HARMFUL", 2, 6, auras, now)
+    local tdCnt, s3 = 0, false
+    if hasTarget and not targetDead then
+        tdCnt, s3 = CB.collectAuras("target", "HARMFUL|PLAYER", 3, 6, auras, now)
+        if tdCnt == 0 and not s3 then
+            tdCnt, s3 = CB.collectAuras("target", "HARMFUL", 3, 6, auras, now)
+        end
+    end
+    sawSecret = s1 or s2 or s3
+
+    local flags = (inCombat and 1 or 0)
+        + (hasTarget and 2 or 0)
+        + (targetCanAttack and 4 or 0)
+        + (targetDead and 8 or 0)
+        + (playerDead and 16 or 0)
+        + (casting and 32 or 0)
+        + (sawSecret and 64 or 0)
+        + wirePowerType * 128
+
+    CB.lastFlags = flags
+    CB.lastAuraHeader = math.min(31, bCnt + dCnt) + math.min(31, tdCnt) * 32
+    CB.lastPlayerHp = playerHp
+    CB.lastPlayerPower = playerPower
+    CB.lastTargetHp = targetHp
+    CB.lastSecondary = secondary
+    CB.auras = auras
+end
+
+function CB.publish(now)
+    if CB.dirty or now >= CB.due then
+        CB.dirty = false
+        CB.due = now + 0.1
+        pcall(CB.update, now)
+    end
+    local pos, sum = CB.start, 0
+    local function emit(v) put(pos, v); pos = pos + 1; sum = (sum * 31 + v) % 4093 end
+    emit(CB.MAGIC); emit(CB.VERSION); emit(CB.lastFlags); emit(CB.lastAuraHeader)
+    emit(CB.lastPlayerHp); emit(CB.lastPlayerPower); emit(CB.lastTargetHp); emit(CB.lastSecondary)
+    for i = 1, CB.AURA_SLOTS do
+        local a = CB.auras[i]
+        if a then
+            emit(math.floor(a.spellId / 4096) % 4096)
+            emit(a.spellId % 4096)
+            emit(a.nameHash % 4096)
+            emit((a.kind % 4) + (a.stacks % 32) * 4 + (a.bucket % 32) * 128)
+        else
+            emit(0); emit(0); emit(0); emit(0)
+        end
+    end
+    put(pos, sum)
+end
+
 local beat, elapsed, dirty=0,0,true
 local function publish()
     beat=(beat+1)%4096
@@ -1763,6 +2052,7 @@ local function publish()
         if now >= PT.due then PT.due = now + .25; pcall(PT.update) end
         PT.publish()
     end
+    CB.publish(now)
 end
 TH.events = {UNIT_THREAT_LIST_UPDATE=true, UNIT_THREAT_SITUATION_UPDATE=true, UNIT_TARGET=true,
     PLAYER_ENTER_COMBAT=true, PLAYER_LEAVE_COMBAT=true, START_AUTOREPEAT_SPELL=true, STOP_AUTOREPEAT_SPELL=true,
@@ -1798,7 +2088,10 @@ f:SetScript("OnEvent", function(_, event, unit)
         targetSeq, targetUrgent = (targetSeq+1)%256, true
         if partyEnabled then PT.due = 0 end
     end
-    if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty,TH.dirty=true,true,true; return end
+    if event=="UNIT_POWER_UPDATE" or event=="UNIT_POWER_FREQUENT" or event=="UNIT_AURA" or event=="UNIT_DISPLAYPOWER" then
+        CB.dirty = true; dirty = true; return
+    end
+    if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_DISABLED" then enemyDirty,dirty,TH.dirty,CB.dirty=true,true,true,true; return end
     if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_NAME_UPDATE" or event=="PARTY_MEMBERS_CHANGED" then PT.due,dirty=0,true; return end
     -- Health changes refresh the roster at once. Unit events are registered for the party only; a
     -- client without RegisterUnitEvent delivers every unit, so the token is filtered here.
@@ -1819,7 +2112,11 @@ f:SetScript("OnEvent", function(_, event, unit)
     end
     barsDirty,enemyDirty,dirty=true,true,true
 end)
-for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UPDATE_BINDINGS","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_TARGET_CHANGED","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","UPDATE_BONUS_ACTIONBAR","ACTIONBAR_UPDATE_COOLDOWN","UPDATE_SHAPESHIFT_FORMS","UPDATE_SHAPESHIFT_FORM","UPDATE_SHAPESHIFT_COOLDOWN","SPELL_UPDATE_COOLDOWN","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
+for _,event in ipairs({"UNIT_POWER_UPDATE","UNIT_POWER_FREQUENT","UNIT_AURA","UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_DISPLAYPOWER"}) do
+    if f.RegisterUnitEvent then pcall(f.RegisterUnitEvent,f,event,"player","target")
+    else pcall(f.RegisterEvent,f,event) end
+end
 if partyEnabled then
     for _,event in ipairs({"GROUP_ROSTER_UPDATE","UNIT_NAME_UPDATE","PARTY_MEMBERS_CHANGED","UNIT_THREAT_LIST_UPDATE","PLAYER_TARGET_CHANGED"}) do pcall(f.RegisterEvent,f,event) end
     for _,event in ipairs({"UNIT_HEALTH","UNIT_MAXHEALTH","UNIT_CONNECTION","UNIT_THREAT_SITUATION_UPDATE"}) do
@@ -1922,6 +2219,7 @@ function G2.scale()
     for e, bar in pairs(PT.bars) do moveStrip(e, bar) end
     for k, bar in pairs(TH.bars) do moveStrip(5 + (k - 1), bar) end
     for i, bar in pairs(strips) do moveStrip(17 + i, bar) end
+    for idx, bar in pairs(CB.bars) do moveStrip(17 + #slots + idx, bar) end
     for i, cd in pairs(dials) do
         local x, y = G2.dialPos(i)
         cd._back:ClearAllPoints(); cd._back:SetPoint("TOPLEFT", f, "TOPLEFT", x, -y)

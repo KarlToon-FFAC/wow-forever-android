@@ -80,7 +80,10 @@ class PhysicalControllerHandler(
     private var radialMenuOpenerDeviceId = UNKNOWN_DEVICE_ID
 
     init {
-        xServer?.let { app.gamenative.actionbar.NavigationAutoRun.attachServer(it) }
+        xServer?.let {
+            app.gamenative.actionbar.NavigationAutoRun.attachServer(it)
+            app.gamenative.combat.CombatAssistController.attachServer(it)
+        }
         xServer?.let { app.gamenative.actionbar.RaidMarks.attachServer(it) }
         xServer?.let { app.gamenative.actionbar.EnemyNameAtlas.attachServer(it) }
     }
@@ -784,6 +787,7 @@ class PhysicalControllerHandler(
         if (binding == Binding.NONE) return
         if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return
         if (app.gamenative.actionbar.NavigationAutoRun.handle(binding, isActionDown)) return
+        if (app.gamenative.combat.CombatAssistController.handle(binding, isActionDown)) return
 
         if (binding == Binding.GYRO_MODIFIER) {
             setGyroModifierPressed(sourceDeviceId, sourceKeyCode, sourceController, isActionDown)

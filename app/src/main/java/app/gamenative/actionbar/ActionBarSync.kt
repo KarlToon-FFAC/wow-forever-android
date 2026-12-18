@@ -33,6 +33,27 @@ object ActionBarSync {
         trackers.forEach { it.clear() }
         EnemySync.reset()
         PartySync.reset()
+        CombatSync.reset()
+    }
+
+    internal fun allReadings(now: Long = SystemClock.uptimeMillis()): Map<Int, SlotReading> {
+        val snap = snapshot ?: return emptyMap()
+        val age = now - snap.observed
+        if (age >= 650) return emptyMap()
+        val out = HashMap<Int, SlotReading>()
+        for (slot in 1 until snap.frame.slots.size) {
+            val value = snap.frame.slots[slot] ?: continue
+            val tracked = trackers[slot].estimate(value, now)
+            out[slot] = when {
+                tracked != null -> value.copy(seconds = tracked.first, remaining = tracked.second)
+                value.seconds <= 0f -> value
+                else -> {
+                    val seconds = (value.seconds - age / 1000f).coerceAtLeast(0f)
+                    value.copy(seconds = seconds, remaining = value.remaining * seconds / value.seconds)
+                }
+            }
+        }
+        return out
     }
 
     internal fun reading(slot: Int): SlotReading? {
@@ -242,6 +263,7 @@ object ActionBarSync {
                 for (id in decoded.slots.indices) decoded.slots[id]?.let { trackers[id].observe(it, now) }
                 EnemySync.update(decoded.enemies, now)
                 PartySync.update(decoded.party, now)
+                CombatSync.update(decoded.combat, now)
             }
         }
     }

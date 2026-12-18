@@ -28,7 +28,7 @@ internal data class WowCharacter(val name: String, val realm: String, val player
 internal data class CharacterSample(val character: WowCharacter?)
 internal data class BarFrame(val heartbeat: Int, val slots: Array<SlotReading?>, val dismissKey: Int = 0,
                              val identity: CharacterSample? = null, val enemies: EnemyFrame? = null,
-                             val party: PartyFrame? = null)
+                             val party: PartyFrame? = null, val combat: CombatFrame? = null)
 
 internal fun wireSum(sum: Int, value: Int) = (sum * 31 + value) % 4093
 
@@ -202,6 +202,9 @@ internal class WireGrid private constructor(
     fun threatStripFill(i: Int, legacyThreatRow: Int): Float =
         if (isPerimeter) perimeterStripFill(5 + i) else stripFill(legacyThreatRow + i / 4, i % 4 * 16)
 
+    fun combatStripFill(i: Int, slotCount: Int, legacyCombatStripRow: Int): Float =
+        if (isPerimeter) perimeterStripFill(17 + slotCount + i) else stripFill(legacyCombatStripRow + i / 4, i % 4 * 16)
+
     fun actionDialArea(i: Int, legacyDialRow: Int): Float =
         if (isPerimeter) perimeterDialArea(i) else dialArea(legacyDialRow + i / 16 * 8, i % 16 * 4)
 
@@ -335,7 +338,8 @@ internal object ActionBarWire {
             EnemyLabelWire.decode(grid, EnemyLabelWire.start(count)),
         )
         return BarFrame(beat, readings, dismissKey, identity, enemies,
-            PartyWire.decode(grid, PartyWire.start(count)))
+            PartyWire.decode(grid, PartyWire.start(count)),
+            CombatWire.decode(grid, count))
     }
 
     /**
