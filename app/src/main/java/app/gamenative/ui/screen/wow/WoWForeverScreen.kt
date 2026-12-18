@@ -131,6 +131,9 @@ fun WoWForeverScreen(
     var versionStatus by remember { mutableStateOf<WowClientDownloader.VersionCheckResult?>(null) }
     var pinnedVersion by remember { mutableStateOf(BuildPin.load(context)) }
     var showVersionPicker by remember { mutableStateOf(false) }
+    var rollbackBuilds by remember { mutableStateOf(WowClientDownloader.availableRollbackBuilds()) }
+    var isRefreshingRollbackBuilds by remember { mutableStateOf(false) }
+    var rollbackRefreshFailed by remember { mutableStateOf(false) }
     var isUpdating by remember { mutableStateOf(false) }
     var updateStatusText by remember { mutableStateOf("") }
     var appUpdate by remember { mutableStateOf<AppUpdater.Release?>(null) }
@@ -391,15 +394,33 @@ fun WoWForeverScreen(
         }
     }
 
+    fun refreshRollbackBuilds(forceRefresh: Boolean = true) {
+        if (isRefreshingRollbackBuilds) return
+        isRefreshingRollbackBuilds = true
+        rollbackRefreshFailed = false
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                WowClientDownloader.fetchRollbackBuilds(forceRefresh = forceRefresh)
+            }
+            rollbackBuilds = result.builds
+            rollbackRefreshFailed = !result.fromRemote
+            isRefreshingRollbackBuilds = false
+        }
+    }
+
+    LaunchedEffect(showVersionPicker) {
+        if (showVersionPicker) refreshRollbackBuilds(forceRefresh = true)
+    }
+
     /** Reinstalls the pinned build's client, for an install that has moved past it. */
-    fun performRollback(version: String) {
+    fun performRollback(version: String, builds: List<WowClientDownloader.KnownBuild> = rollbackBuilds) {
         if (isUpdating || isLaunching) return
         isUpdating = true
         errorMessage = null
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    WowClientDownloader.installKnownBuild(File(gamePath), version) { msg ->
+                    WowClientDownloader.installKnownBuild(File(gamePath), version, builds) { msg ->
                         scope.launch(Dispatchers.Main) { updateStatusText = msg }
                     }
                 }
@@ -745,6 +766,7 @@ fun WoWForeverScreen(
                             checkFiles()
                             checkVersionStatus()
                             checkAppUpdate(refresh = true)
+                            refreshRollbackBuilds(forceRefresh = true)
                         }
                         if (!files.needsInstall) {
                             LinkButton("游戏目录", Icons.Default.FolderOpen) { folderPicker.launch(null) }
@@ -802,7 +824,7 @@ fun WoWForeverScreen(
                             }
                             checkVersionStatus()
                         }
-                        if (WowClientDownloader.KNOWN_BUILDS.any { it.version != installedVersion() }) {
+                        if (rollbackBuilds.any { it.version != installedVersion() }) {
                             LinkButton("版本回退", Icons.Default.Restore, enabled = !isLaunching && !isUpdating) {
                                 showVersionPicker = true
                             }
@@ -928,6 +950,7 @@ fun WoWForeverScreen(
 
     if (showVersionPicker) {
         val installed = installedVersion()
+        val pickerScroll = rememberScrollState()
         AlertDialog(
             onDismissRequest = { showVersionPicker = false },
             title = { Text(text = "选择要回退到的版本", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = WowGold) },
@@ -938,25 +961,61 @@ fun WoWForeverScreen(
                             "回退后自动锁定该版本，想回新版本就解除锁定再点更新。",
                         fontSize = 13.sp, color = Color(0xFFE2E8F0), lineHeight = 18.sp,
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    WowClientDownloader.KNOWN_BUILDS.forEach { build ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        isRefreshingRollbackBuilds -> {
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (build.version == installed) "${build.version}（当前）" else build.version,
-                                modifier = Modifier.weight(1f),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (build.version == installed) WowMuted else Color(0xFFE2E8F0),
+                                text = "正在从 wago.tools 拉取最新历史版本…",
+                                fontSize = 12.sp,
+                                color = WowGold,
                             )
-                            TextButton(
-                                onClick = {
-                                    showVersionPicker = false
-                                    performRollback(build.version)
-                                },
-                                enabled = build.version != installed && !isUpdating && !isLaunching,
-                            ) { Text("回退", color = if (build.version == installed) WowMuted else WowGold) }
+                        }
+                        rollbackRefreshFailed -> {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "在线刷新失败，当前显示内置/缓存版本列表，可稍后重试。",
+                                fontSize = 12.sp,
+                                color = WowMuted,
+                            )
                         }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(pickerScroll),
+                    ) {
+                        rollbackBuilds.forEach { build ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (build.version == installed) "${build.version}（当前）" else build.version,
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (build.version == installed) WowMuted else Color(0xFFE2E8F0),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        showVersionPicker = false
+                                        performRollback(build.version, rollbackBuilds)
+                                    },
+                                    enabled = build.version != installed && !isUpdating && !isLaunching,
+                                ) { Text("回退", color = if (build.version == installed) WowMuted else WowGold) }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { refreshRollbackBuilds(forceRefresh = true) },
+                    enabled = !isRefreshingRollbackBuilds,
+                ) {
+                    Text(
+                        text = if (isRefreshingRollbackBuilds) "刷新中…" else "刷新列表",
+                        color = if (isRefreshingRollbackBuilds) WowMuted else WowGold,
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = { showVersionPicker = false }) { Text("关闭", color = WowGold) } },

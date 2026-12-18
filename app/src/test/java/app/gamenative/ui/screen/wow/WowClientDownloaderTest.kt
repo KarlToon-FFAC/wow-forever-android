@@ -305,10 +305,10 @@ class WowClientDownloaderTest {
             assertEquals(32, it.cdnConfig.length)
             assertTrue(it.version.startsWith("1.60.1."))
         }
-        // Newest rollback target: previous live wowf before 1.60.1.71309 (wago.tools keys).
-        assertEquals("1.60.1.71139", builds.first().version)
-        assertEquals("7a16decda3672d84db0d34d0784fda98", builds.first().buildConfig)
-        assertEquals("bc770ae1ebe031a20b2866af12988469", builds.first().cdnConfig)
+        // Built-in fallback includes the latest live build and immediate previous build (1.60.1.71427).
+        assertEquals("1.60.1.71542", builds.first().version)
+        assertTrue(builds.any { it.version == "1.60.1.71427" && it.buildConfig == "8ef148828ac83e009f604e5db1c4eddb" && it.cdnConfig == "70e598164d88576a660e53c6fb610a17" })
+        assertTrue(builds.any { it.version == "1.60.1.71139" && it.buildConfig == "7a16decda3672d84db0d34d0784fda98" && it.cdnConfig == "bc770ae1ebe031a20b2866af12988469" })
         assertTrue(builds.any { it.version == "1.60.1.70959" })
     }
 
@@ -343,5 +343,63 @@ class WowClientDownloaderTest {
         assertEquals("1.60.1.71309", target?.localVersion)
     }
 
-}
 
+    @Test
+    fun parseWagoBuilds_sortsNewestFirstAndFiltersInvalidEntries() {
+        val payload = """
+            {
+              "wow": [
+                {"version": "11.0.7.99999", "build_config": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "cdn_config": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+              ],
+              "wowf": [
+                {"version": "1.60.1.71309", "build_config": "666c7832e5a35439957638c4004bca20", "cdn_config": "d62668fcba550c5f435c22a6ae12f861"},
+                {"version": "1.60.1.71542", "build_config": "8974DB196B2E67B4609F41CE1A88F552", "cdn_config": "8044126C1A45EF3846D8090A08FEECB0"},
+                {"version": "1.60.1.71427", "build_config": "8ef148828ac83e009f604e5db1c4eddb", "cdn_config": "70e598164d88576a660e53c6fb610a17"},
+                {"version": "1.60.1.71427", "build_config": "00000000000000000000000000000000", "cdn_config": "00000000000000000000000000000000"},
+                {"version": "1.60.1.71999", "build_config": "not-a-hex-key", "cdn_config": "70e598164d88576a660e53c6fb610a17"},
+                {"version": "", "build_config": "8ef148828ac83e009f604e5db1c4eddb", "cdn_config": "70e598164d88576a660e53c6fb610a17"}
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = WowClientDownloader.parseWagoBuilds(payload)
+        assertEquals(listOf("1.60.1.71542", "1.60.1.71427", "1.60.1.71309"), parsed.map { it.version })
+        assertEquals("8974db196b2e67b4609f41ce1a88f552", parsed[0].buildConfig)
+        assertEquals("8ef148828ac83e009f604e5db1c4eddb", parsed[1].buildConfig)
+    }
+
+    @Test
+    fun mergeKnownBuilds_prefersRemoteKeysAndPreservesDescendingOrder() {
+        val remote = listOf(
+            WowClientDownloader.KnownBuild("1.60.1.71600", "11111111111111111111111111111111", "22222222222222222222222222222222"),
+            WowClientDownloader.KnownBuild("1.60.1.71542", "33333333333333333333333333333333", "44444444444444444444444444444444"),
+        )
+        val merged = WowClientDownloader.mergeKnownBuilds(remote, WowClientDownloader.KNOWN_BUILDS)
+        assertEquals("1.60.1.71600", merged[0].version)
+        assertEquals("1.60.1.71542", merged[1].version)
+        assertEquals("33333333333333333333333333333333", merged[1].buildConfig)
+        assertEquals("1.60.1.71427", merged[2].version)
+        val nums = merged.map { it.version.substringAfterLast('.').toInt() }
+        assertEquals(nums.sortedDescending(), nums)
+    }
+
+    @Test
+    fun rollbackTarget_supportsDynamicallyFetchedBuildNotInFallbackList() {
+        val root = tempFolder.newFolder("rollback_dynamic")
+        val buildInfo = File(root, ".build.info")
+        buildInfo.writeText(
+            "Branch!STRING:0|Active!DEC:1|Build Key!HEX:16|CDN Key!HEX:16|Install Key!HEX:16|IM Size!DEC:4|CDN Path!STRING:0|CDN Hosts!STRING:0|CDN Servers!STRING:0|Tags!STRING:0|Version!STRING:0|Product!STRING:0\n" +
+                "us|1|8974db196b2e67b4609f41ce1a88f552|8044126c1a45ef3846d8090a08feecb0|||tpr/wow|level3.blizzard.com us.cdn.blizzard.com||?|1.60.1.71650|wowf\n"
+        )
+        val dynamicBuilds = listOf(
+            WowClientDownloader.KnownBuild("1.60.1.71650", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            WowClientDownloader.KnownBuild("1.60.1.71600", "cccccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddd"),
+        )
+        val target = WowClientDownloader.rollbackTarget(buildInfo, "1.60.1.71600", dynamicBuilds)
+        assertNotNull(target)
+        assertEquals("1.60.1.71600", target?.remoteVersion)
+        assertEquals("cccccccccccccccccccccccccccccccc", target?.remoteBuildConfig)
+        assertEquals("dddddddddddddddddddddddddddddddd", target?.remoteCdnConfig)
+        assertEquals("1.60.1.71650", target?.localVersion)
+    }
+}

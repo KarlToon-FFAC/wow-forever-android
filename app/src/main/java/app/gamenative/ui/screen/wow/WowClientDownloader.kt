@@ -2,6 +2,7 @@ package app.gamenative.ui.screen.wow
 
 import app.gamenative.utils.Net
 import okhttp3.Request
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -47,6 +48,10 @@ object WowClientDownloader {
         "LT", "LU", "LV", "MT", "NL", "NO", "PL", "PT", "RO", "RU", "SE", "SI", "SK", "UA", "TR",
     )
 
+    private const val WAGO_BUILDS_URL = "https://wago.tools/api/builds"
+    private const val ROLLBACK_CACHE_TTL_MS = 5 * 60_000L
+    private val HEX_32 = Regex("^[0-9a-fA-F]{32}$")
+
     private val patchHttp by lazy {
         Net.http.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS)
@@ -55,16 +60,31 @@ object WowClientDownloader {
             .build()
     }
 
+    private val buildsHttp by lazy {
+        Net.http.newBuilder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
     /** A client build the launcher can reinstall, with the two CDN keys that name it. */
     internal data class KnownBuild(val version: String, val buildConfig: String, val cdnConfig: String)
 
+    /** Result of fetching the rollback build history. */
+    internal data class RollbackBuildsResult(val builds: List<KnownBuild>, val fromRemote: Boolean)
+
     /**
-     * Recent builds, newest first, from wago.tools' public build history. A freshly published build can be refused
-     * at the login screen for a while — 1.60.1.71037 was on 2026-11-21, while 1.60.1.70959 logged in with the same
-     * credential — so the launcher lets the player pick an earlier build. The CDN keeps serving them.
-     * Newest rollback target is 1.60.1.71139 (wago wowf, immediately before live 1.60.1.71309).
+     * Built-in fallback builds, newest first, from wago.tools' public build history.
+     * Used offline or before the first live fetch completes; [fetchRollbackBuilds] refreshes the full
+     * wowf history dynamically from wago.tools so newly published builds and the previous live build
+     * are always available without waiting for an app release.
      */
     internal val KNOWN_BUILDS = listOf(
+        KnownBuild("1.60.1.71542", "8974db196b2e67b4609f41ce1a88f552", "8044126c1a45ef3846d8090a08feecb0"),
+        KnownBuild("1.60.1.71427", "8ef148828ac83e009f604e5db1c4eddb", "70e598164d88576a660e53c6fb610a17"),
+        KnownBuild("1.60.1.71346", "c92e92629e8cc3b3e5c28db0b6429cc4", "4e089d8f35fa4c3213ab4b3acf81e3e8"),
+        KnownBuild("1.60.1.71309", "666c7832e5a35439957638c4004bca20", "d62668fcba550c5f435c22a6ae12f861"),
         KnownBuild("1.60.1.71139", "7a16decda3672d84db0d34d0784fda98", "bc770ae1ebe031a20b2866af12988469"),
         KnownBuild("1.60.1.70959", "ad887adcf63b8746155dd40e1930b80f", "96bea67d7d87c3dacb917be74097eaa6"),
         KnownBuild("1.60.1.70938", "3627b099867bfde3e37a17cf44f69cdc", "3363ac656da5f261cdc675ab28b2744c"),
@@ -73,6 +93,98 @@ object WowClientDownloader {
         KnownBuild("1.60.1.70840", "6ca8f0e6eae877c8346388d55601a1bc", "6aee492112bf17a47b7aae8e30447df2"),
         KnownBuild("1.60.1.70790", "9006ba6948388dd0d4a0578e64b8a92e", "b19054257ba969b8b65cbc3cf5aa1556"),
     )
+
+    @Volatile
+    private var cachedRollbackBuilds: List<KnownBuild> = KNOWN_BUILDS
+
+    @Volatile
+    private var lastRollbackFetchMs: Long = 0L
+
+    internal fun availableRollbackBuilds(): List<KnownBuild> = cachedRollbackBuilds
+
+    internal fun compareVersionDescending(a: String, b: String): Int {
+        val partsA = a.split('.')
+        val partsB = b.split('.')
+        val maxLen = maxOf(partsA.size, partsB.size)
+        for (i in 0 until maxLen) {
+            val segA = partsA.getOrNull(i)
+            val segB = partsB.getOrNull(i)
+            val numA = segA?.toLongOrNull()
+            val numB = segB?.toLongOrNull()
+            val cmp = when {
+                numA != null && numB != null -> numB.compareTo(numA)
+                segA == null && segB == null -> 0
+                segA == null -> 1
+                segB == null -> -1
+                else -> segB.compareTo(segA)
+            }
+            if (cmp != 0) return cmp
+        }
+        return 0
+    }
+
+    internal fun parseWagoBuilds(json: String, product: String = TARGET_PRODUCT): List<KnownBuild> {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+        val array = root.optJSONArray(product) ?: return emptyList()
+        val byVersion = LinkedHashMap<String, KnownBuild>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val version = item.optString("version").trim()
+            val buildConfig = item.optString("build_config").trim().lowercase(Locale.US)
+            val cdnConfig = item.optString("cdn_config").trim().lowercase(Locale.US)
+            if (version.isBlank() || !HEX_32.matches(buildConfig) || !HEX_32.matches(cdnConfig)) continue
+            byVersion.putIfAbsent(version, KnownBuild(version, buildConfig, cdnConfig))
+        }
+        return byVersion.values.sortedWith { a, b -> compareVersionDescending(a.version, b.version) }
+    }
+
+    internal fun mergeKnownBuilds(
+        remote: List<KnownBuild>,
+        fallback: List<KnownBuild> = KNOWN_BUILDS,
+    ): List<KnownBuild> {
+        val byVersion = LinkedHashMap<String, KnownBuild>()
+        for (build in remote) byVersion.putIfAbsent(build.version, build)
+        for (build in fallback) byVersion.putIfAbsent(build.version, build)
+        return byVersion.values.sortedWith { a, b -> compareVersionDescending(a.version, b.version) }
+    }
+
+    /**
+     * Fetches the live wowf build history from wago.tools and merges it with [KNOWN_BUILDS], newest first.
+     * Passing [forceRefresh] = true bypasses both the in-memory TTL and HTTP cache.
+     */
+    internal fun fetchRollbackBuilds(forceRefresh: Boolean = false): RollbackBuildsResult {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && lastRollbackFetchMs > 0L && (now - lastRollbackFetchMs) < ROLLBACK_CACHE_TTL_MS) {
+            return RollbackBuildsResult(cachedRollbackBuilds, fromRemote = true)
+        }
+        val request = Request.Builder()
+            .url(WAGO_BUILDS_URL)
+            .header("User-Agent", "WoW-Forever-Portrait")
+            .header("Accept", "application/json")
+            .header("Cache-Control", "no-cache")
+            .build()
+        return try {
+            buildsHttp.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Timber.w("fetchRollbackBuilds: HTTP %d from %s", response.code, WAGO_BUILDS_URL)
+                    return RollbackBuildsResult(cachedRollbackBuilds, fromRemote = false)
+                }
+                val body = response.body?.string().orEmpty()
+                val remote = parseWagoBuilds(body, TARGET_PRODUCT)
+                if (remote.isEmpty()) {
+                    Timber.w("fetchRollbackBuilds: empty wowf build list from %s", WAGO_BUILDS_URL)
+                    return RollbackBuildsResult(cachedRollbackBuilds, fromRemote = false)
+                }
+                val merged = mergeKnownBuilds(remote, KNOWN_BUILDS)
+                cachedRollbackBuilds = merged
+                lastRollbackFetchMs = now
+                RollbackBuildsResult(merged, fromRemote = true)
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "fetchRollbackBuilds failed")
+            RollbackBuildsResult(cachedRollbackBuilds, fromRemote = false)
+        }
+    }
 
     data class VersionCheckResult(
         val localVersion: String,
@@ -193,8 +305,14 @@ object WowClientDownloader {
      * not one of them or already installed. Kept apart from [checkVersion] so a rollback never depends on the
      * patch server, which only ever advertises the newest build.
      */
-    internal fun rollbackTarget(buildInfo: File, version: String): VersionCheckResult? {
-        val known = KNOWN_BUILDS.firstOrNull { it.version == version } ?: return null
+    internal fun rollbackTarget(
+        buildInfo: File,
+        version: String,
+        builds: List<KnownBuild> = cachedRollbackBuilds,
+    ): VersionCheckResult? {
+        val known = builds.firstOrNull { it.version == version }
+            ?: KNOWN_BUILDS.firstOrNull { it.version == version }
+            ?: return null
         val row = runCatching { activeBuild(buildInfo) }.getOrNull() ?: return null
         val localVersion = row["Version"] ?: return null
         if (localVersion == version) return null
@@ -212,8 +330,13 @@ object WowClientDownloader {
     }
 
     /** Installs a known-good build's client binaries and build info in place of the current one. */
-    fun installKnownBuild(gameRoot: File, version: String, onStatus: (String) -> Unit) {
-        val target = rollbackTarget(File(gameRoot, BUILD_INFO), version)
+    internal fun installKnownBuild(
+        gameRoot: File,
+        version: String,
+        builds: List<KnownBuild> = cachedRollbackBuilds,
+        onStatus: (String) -> Unit,
+    ) {
+        val target = rollbackTarget(File(gameRoot, BUILD_INFO), version, builds)
             ?: throw IOException("No known-good build $version to fall back to")
         onStatus("回退到 ${target.remoteVersion}…")
         updateGame(gameRoot, target, onStatus)
