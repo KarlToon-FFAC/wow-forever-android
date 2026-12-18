@@ -513,12 +513,12 @@ class RadialMenuCoordinator(
     }
 
     private fun openAt(point: PointF, menu: RadialMenu, source: Opener, openerTop: Float? = null): Boolean {
-        if (openMenu != null || (!menu.isNearbyEnemies && !menu.isNearbyParty && !menu.isRaidMarkers && !menu.isLayerSwitch && menu.enabledSlots.isEmpty())) return false
+        if (openMenu != null || (!menu.isNearbyEnemies && !menu.isNearbyParty && !menu.isRaidMarkers && !menu.isLayerSwitch && !menu.isChatChannels && menu.enabledSlots.isEmpty())) return false
         cancelEnemySeek()
         // A nearby-enemies menu takes one cell per unit visible right now; the layout then stays
         // fixed while the finger is down, and release re-checks that the unit is still there.
         val slots = radialSelectionSlots(menu, app.gamenative.actionbar.EnemySync.nearby(),
-            app.gamenative.actionbar.PartySync.present())
+            app.gamenative.actionbar.PartySync.present(), app.gamenative.chat.ChatWhisperSync.recentTargets())
         inputControlsView?.let { overlayView.setControlsStyle(it.primaryColor, it.secondaryColor) }
         inputControlsView?.setRadialMenuOpen(true)
         openMenu = menu
@@ -573,7 +573,8 @@ class RadialMenuCoordinator(
         browsedSelection = false
         activeTouchPointerId = MotionEvent.INVALID_POINTER_ID
         if (commit && slot != null) {
-            if (slot.targetLayer != null) inputControlsView?.selectControlLayer(slot.targetLayer)
+            if (slot.chatCommand.isNotEmpty()) app.gamenative.chat.ChatChannelDispatcher.activate(slot.chatCommand)
+            else if (slot.targetLayer != null) inputControlsView?.selectControlLayer(slot.targetLayer)
             else if (slot.enemyIndex > 0) startEnemySeek(slot.enemyIndex)
             else if (slot.raidMark > 0) app.gamenative.actionbar.RaidMarks.apply(slot.raidMark)
             else dispatchBinding(
@@ -1000,7 +1001,12 @@ internal fun radialSelectionSlots(
     menu: RadialMenu,
     nearby: List<app.gamenative.actionbar.EnemySlot>,
     party: List<app.gamenative.actionbar.PartyMember> = emptyList(),
+    recentWhispers: List<String> = emptyList(),
 ): List<RadialMenu.Slot> {
+    // Chat channel switcher: Say / Party / Guild / Raid + dynamic recent whisper replies.
+    if (menu.isChatChannels && !menu.isNearbyEnemies && !menu.isRaidMarkers && !menu.isNearbyParty && !menu.isLayerSwitch) {
+        return app.gamenative.chat.ChatChannelPreset.buildRadialSlots(recentWhispers)
+    }
     // Control layer switcher: switch persistently between Base / A / B / C / D.
     if (menu.isLayerSwitch && !menu.isNearbyEnemies && !menu.isRaidMarkers && !menu.isNearbyParty) {
         return listOf(ControlLayer.BASE, ControlLayer.A, ControlLayer.B, ControlLayer.C, ControlLayer.D).map { layer ->

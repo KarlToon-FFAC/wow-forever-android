@@ -549,6 +549,12 @@
           "binding": "KEY_F5"
         }
       ]
+    },
+    {
+      "id": "chat",
+      "name": "发言频道",
+      "style": "WHEEL",
+      "chatChannels": true
     }
   ]
 }

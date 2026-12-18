@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: 发言频道与私聊回传
+## Notes: 监听最近私聊对象并回传给安卓端，用于发言频道径向菜单动态生成「回复 XX」选项。
+## Version: 1.0.0
+ChatChannels.lua

@@ -89,6 +89,7 @@ private enum class RadialMenuMode(val chipLabel: String) {
     NEARBY_ENEMIES("周围敌方"),
     NEARBY_PARTY("当前队伍"),
     RAID_MARKERS("团队标记"),
+    CHAT_CHANNELS("发言频道"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -144,6 +145,7 @@ fun RadialMenuSettingsContent(
                                 menu.isNearbyEnemies -> NEARBY_ENEMIES_TITLE
                                 menu.isRaidMarkers -> RAID_MARKERS_TITLE
                                 menu.isNearbyParty -> NEARBY_PARTY_TITLE
+                                menu.isChatChannels -> CHAT_CHANNELS_TITLE
                                 else -> stringResource(R.string.radial_menu_slot_count_subtitle, menu.slots.size)
                             })
                         },
@@ -207,6 +209,9 @@ internal const val RAID_MARKERS_TITLE = "团队标记（星星 / 月亮等）"
 internal const val LAYER_SWITCH_TITLE = "切换屏幕控件层（基础 / A / B / C / D）"
 internal const val LAYER_SWITCH_HINT =
     "打开后固定显示 基础层 / A 层 / B 层 / C 层 / D 层，滑入松手即可持久切换当前按键层，不影响上半屏触控。"
+internal const val CHAT_CHANNELS_TITLE = "发言频道（本地 / 队伍 / 公会 / 团队 / 动态私聊回复）"
+internal const val CHAT_CHANNELS_HINT =
+    "打开后快速切换 本地(/s) / 队伍(/p) / 公会(/g) / 团队(/ra) 与动态「回复 XX」私聊对象，选完自动打开聊天框并弹出手机键盘。"
 internal const val RAID_MARKERS_HINT =
     "打开后九格固定为清除 + 八个游戏内置团队标记，点选后对当前目标打标记（安全宏 /tm）。"
 internal const val NEARBY_PARTY_HINT =
@@ -297,6 +302,7 @@ private fun RadialMenuEditor(
     var raidMarkers by remember(menu) { mutableStateOf(menu.isRaidMarkers && !menu.isNearbyEnemies) }
     var nearbyParty by remember(menu) { mutableStateOf(menu.isNearbyParty && !menu.isNearbyEnemies && !menu.isRaidMarkers) }
     var layerSwitch by remember(menu) { mutableStateOf(menu.isLayerSwitch && !menu.isNearbyEnemies && !menu.isRaidMarkers && !menu.isNearbyParty) }
+    var chatChannels by remember(menu) { mutableStateOf(menu.isChatChannels && !menu.isNearbyEnemies && !menu.isRaidMarkers && !menu.isNearbyParty && !menu.isLayerSwitch) }
     var tapBinding by remember(menu) { mutableStateOf(menu.tapBindingCombo) }
     var threatDisplay by remember(menu) { mutableStateOf(menu.isThreatDisplay) }
     var enemyNameOnly by remember(menu) { mutableStateOf(menu.isEnemyNameOnly) }
@@ -327,6 +333,7 @@ private fun RadialMenuEditor(
         raidMarkers -> RadialMenuMode.RAID_MARKERS
         nearbyParty -> RadialMenuMode.NEARBY_PARTY
         layerSwitch -> RadialMenuMode.LAYER_SWITCH
+        chatChannels -> RadialMenuMode.CHAT_CHANNELS
         else -> RadialMenuMode.CUSTOM
     }
 
@@ -335,6 +342,7 @@ private fun RadialMenuEditor(
         raidMarkers = mode == RadialMenuMode.RAID_MARKERS
         nearbyParty = mode == RadialMenuMode.NEARBY_PARTY
         layerSwitch = mode == RadialMenuMode.LAYER_SWITCH
+        chatChannels = mode == RadialMenuMode.CHAT_CHANNELS
         if (mode == RadialMenuMode.RAID_MARKERS) menuStyle = RadialMenu.Style.GRID
     }
 
@@ -361,6 +369,7 @@ private fun RadialMenuEditor(
             isRaidMarkers = raidMarkers && !nearbyEnemies
             isNearbyParty = nearbyParty && !nearbyEnemies && !raidMarkers
             isLayerSwitch = layerSwitch && !nearbyEnemies && !raidMarkers && !nearbyParty
+            isChatChannels = chatChannels && !nearbyEnemies && !raidMarkers && !nearbyParty && !layerSwitch
             tapBindingCombo = tapBinding
             isThreatDisplay = threatDisplay
             isEnemyNameOnly = enemyNameOnly
@@ -484,6 +493,7 @@ private fun RadialMenuEditor(
                     RadialMenuMode.NEARBY_ENEMIES -> NEARBY_ENEMIES_HINT
                     RadialMenuMode.NEARBY_PARTY -> NEARBY_PARTY_HINT
                     RadialMenuMode.RAID_MARKERS -> RAID_MARKERS_HINT
+                    RadialMenuMode.CHAT_CHANNELS -> CHAT_CHANNELS_HINT
                 }
                 Text(
                     text = modeDesc,
