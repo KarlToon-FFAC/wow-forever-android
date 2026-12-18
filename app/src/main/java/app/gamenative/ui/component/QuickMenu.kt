@@ -71,6 +71,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -2140,6 +2141,41 @@ private fun SharedMechanicsQuickMenuTab(
         )
         NameplateClickButtonRow()
         ControlClickHapticsRows()
+        CombatAssistQuickMenuSection()
+    }
+}
+
+@Composable
+private fun CombatAssistQuickMenuSection() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(context) {
+        app.gamenative.combat.CombatAssistController.initialize(context)
+    }
+    val uiState by app.gamenative.combat.CombatAssistController.uiState.collectAsState()
+    var showConfig by remember { mutableStateOf(false) }
+    QuickMenuItemRow(
+        item = QuickMenuItem(
+            id = -2,
+            icon = Icons.Default.Settings,
+            labelResId = R.string.combat_assist_config_title,
+            accentColor = PluviaTheme.colors.accentPurple,
+        ),
+        isActive = uiState.continuousEnabled,
+        onClick = { showConfig = true },
+    )
+    Text(
+        text = "当前方案：" + uiState.activeProfileName +
+            (if (uiState.continuousEnabled) " · 连发运行中" else " · 可在按键布局中绑定单按或锁定连发"),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (showConfig) {
+        app.gamenative.ui.screen.xserver.CombatAssistConfigDialog(
+            onDismiss = { showConfig = false },
+        )
     }
 }
 

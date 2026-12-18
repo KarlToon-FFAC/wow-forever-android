@@ -751,4 +751,5 @@
     <string name="landscape_joystick_left">Left stick</string>
     <string name="landscape_joystick_right">Right stick</string>
     <string name="joystick_zone_editor_hint">Drag a zone to move it; drag edges or corners to resize</string>
+    <string name="combat_assist_config_title">半自动输出辅助配置</string>
 </resources>

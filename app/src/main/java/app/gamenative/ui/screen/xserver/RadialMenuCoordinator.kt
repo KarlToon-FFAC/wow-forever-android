@@ -874,6 +874,7 @@ class RadialMenuCoordinator(
         if (binding == Binding.NONE || binding == Binding.OPEN_RADIAL_MENU) return
         if (app.gamenative.actionbar.TargetNameplateClick.handle(binding, isActionDown)) return
         if (app.gamenative.actionbar.NavigationAutoRun.handle(binding, isActionDown)) return
+        if (app.gamenative.combat.CombatAssistController.handle(binding, isActionDown)) return
         if (binding == Binding.OPEN_NAVIGATION_MENU) {
             if (isActionDown) openQuickMenu()
             return

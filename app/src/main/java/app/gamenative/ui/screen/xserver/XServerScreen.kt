@@ -623,8 +623,18 @@ fun XServerScreen(
     val liveCharacter by app.gamenative.actionbar.ActionBarSync.character.collectAsState()
     var manualCharacter by remember(container, wowLayoutAccount) { mutableStateOf<app.gamenative.actionbar.WowCharacter?>(null) }
     val wowCharacter = liveCharacter ?: manualCharacter
+    LaunchedEffect(context) {
+        app.gamenative.combat.CombatAssistController.initialize(context)
+    }
     LaunchedEffect(liveCharacter) {
         if (liveCharacter != null) manualCharacter = null
+        app.gamenative.combat.CombatAssistController.onCharacterChanged(liveCharacter)
+    }
+    LaunchedEffect(showQuickMenu) {
+        app.gamenative.combat.CombatAssistController.setQuickMenuOpen(showQuickMenu)
+    }
+    LaunchedEffect(isEditMode, showElementEditor) {
+        app.gamenative.combat.CombatAssistController.setEditModeOpen(isEditMode || showElementEditor)
     }
     var bindingRevision by remember { mutableIntStateOf(0) }
     var lastResolvedLayout by remember(container) { mutableStateOf<Triple<app.gamenative.actionbar.WowCharacter?, LayoutOrientation, Int?>?>(null) }
@@ -1827,10 +1837,12 @@ fun XServerScreen(
                     Lifecycle.Event.ON_PAUSE -> {
                         Timber.d("Pausing PerformanceHudView for lifecycle event: $event")
                         hud.pause()
+                        app.gamenative.combat.CombatAssistController.setAppPaused(true)
                     }
                     Lifecycle.Event.ON_RESUME -> {
                         Timber.d("Resuming PerformanceHudView for lifecycle event: $event")
                         hud.resume()
+                        app.gamenative.combat.CombatAssistController.setAppPaused(false)
                     }
                     else -> Unit
                 }
@@ -2104,6 +2116,7 @@ fun XServerScreen(
                 PluviaApp.imeInputReceiver = imeReceiver
                 if (container.id == CONTAINER_ID) {
                     SoftKeyboardAssist.listener = SoftKeyboardAssist.Listener { focused ->
+                        app.gamenative.combat.CombatAssistController.setSoftKeyboardFocused(focused)
                         val anchorView = PluviaApp.touchpadView ?: frameLayout
                         // Hide on the next frame with higher priority so blur beats a late show.
                         if (focused) {

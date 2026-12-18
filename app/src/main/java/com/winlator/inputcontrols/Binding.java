@@ -14,7 +14,9 @@ public enum Binding {
     // WoW: click the current target's nameplate with the left or right mouse button.
     CLICK_TARGET_NAMEPLATE_LEFT, CLICK_TARGET_NAMEPLATE_RIGHT,
     // Portrait control function: follow the current AzerothGPS walking route with auto-run. Not a keyboard key.
-    NAVIGATION_AUTO_RUN;
+    NAVIGATION_AUTO_RUN,
+    // Semi-auto combat assist: single-tap one decision cycle, or toggle locked continuous fire.
+    COMBAT_ASSIST_TAP, COMBAT_ASSIST_TOGGLE;
     public final XKeycode keycode;
     private static final WeakHashMap<XServer, Integer> tildeShiftHolds = new WeakHashMap<>();
 
@@ -100,6 +102,10 @@ public enum Binding {
                 return "点击当前目标姓名板（右键）";
             case NAVIGATION_AUTO_RUN:
                 return "导航自动奔跑";
+            case COMBAT_ASSIST_TAP:
+                return "输出辅助（单按）";
+            case COMBAT_ASSIST_TOGGLE:
+                return "输出辅助（锁定连发）";
             case GAMEPAD_BUTTON_L1:
                 return "BUTTON LB";
             case GAMEPAD_BUTTON_R1:
@@ -151,7 +157,7 @@ public enum Binding {
     }
 
     public void inject(XServer xServer, boolean isActionDown) {
-        if (this == NAVIGATION_AUTO_RUN) {
+        if (this == NAVIGATION_AUTO_RUN || isCombatAssist()) {
             return;
         }
         else if (this == KEY_TILDE) {
@@ -229,7 +235,7 @@ public enum Binding {
     public boolean isExtra() {
         return this == OPEN_NAVIGATION_MENU || this == SHOW_KEYBOARD || this == ALT_ENTER ||
                 this == OPEN_RADIAL_MENU || this == GYRO_MODIFIER || isTargetNameplateClick() ||
-                isNavigationAutoRun();
+                isNavigationAutoRun() || isCombatAssist();
     }
 
     /** Clicks the current target's nameplate; handled by the app, never sent to the game as input. */
@@ -242,6 +248,11 @@ public enum Binding {
         return this == NAVIGATION_AUTO_RUN;
     }
 
+    /** Triggers semi-auto combat assist (single tap or continuous fire toggle). Handled by the app. */
+    public boolean isCombatAssist() {
+        return this == COMBAT_ASSIST_TAP || this == COMBAT_ASSIST_TOGGLE;
+    }
+
     /** Short face text for an on-screen button bound to this action. */
     public String shortLabel() {
         switch (this) {
@@ -251,6 +262,10 @@ public enum Binding {
                 return "目标右键";
             case NAVIGATION_AUTO_RUN:
                 return "导航";
+            case COMBAT_ASSIST_TAP:
+                return "输出";
+            case COMBAT_ASSIST_TOGGLE:
+                return "连发";
             default:
                 return toString();
         }
